@@ -8,7 +8,7 @@
     "outDir": "dist",
     "jsx": "react-jsx",
     "jsxImportSource": "tskb",
-    "strict": false,
+    "strict": true,
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,
     "resolveJsonModule": true,
