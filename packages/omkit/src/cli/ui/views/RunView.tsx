@@ -160,6 +160,15 @@ export function statusStrip(s: RunSummary): string {
   return parts.join("  ·  ");
 }
 
+/** The finished tally, a part per outcome that happened: `✓ 3 ok`, `✗ 1 failed`, `⊘ 1 cancelled`. */
+export function tallyParts(s: RunSummary): string[] {
+  return [
+    s.ok ? `✓ ${s.ok} ok` : "",
+    s.failed ? `✗ ${s.failed} failed` : "",
+    s.cancelled ? `⊘ ${s.cancelled} cancelled` : "",
+  ].filter(Boolean);
+}
+
 /**
  * The running nodes under the root, most recently active first — the order {@link RunSummary}
  * keeps — so whatever is talking right now stays on screen when the rest collapse.
@@ -235,13 +244,7 @@ export function RunView({
   const now = Date.now();
   const stopping = phase === "stopping";
   const strip = summary ? statusStrip(summary) : "";
-  const tally = summary
-    ? [
-        summary.ok ? `✓ ${summary.ok} ok` : "",
-        summary.failed ? `✗ ${summary.failed} failed` : "",
-        summary.cancelled ? `⊘ ${summary.cancelled} cancelled` : "",
-      ].filter(Boolean)
-    : [];
+  const tally = summary ? tallyParts(summary) : [];
 
   return (
     <Box

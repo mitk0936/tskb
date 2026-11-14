@@ -184,7 +184,7 @@ export const server = action("server")
 const s = server(4000); // calling launches it and returns the live Activity
 ```
 
-`.args(schema)` types the call site; launching an action in code neither validates nor prompts. The exception is an action run as an MCP tool: the JSON an assistant sends is parsed through the same schema, so `.default()`s are filled and bad values are refused before the body runs. Prompting for arguments is an om-level feature.
+`.args(schema)` types the call site; launching an action in code neither validates nor prompts. When every field is optional the argument can be left out, and the body receives `{}`. A `.default()` field stays required in code, because defaults are only applied when args are parsed. The exception is an action run as an MCP tool: the JSON an assistant sends is parsed through the same schema, so `.default()`s are filled and bad values are refused before the body runs. Prompting for arguments is an om-level feature.
 
 An Action also exposes `actionName`, `definedAt` (`file:line` of its `.run`), `description` and `mcp`, for tooling.
 
@@ -404,16 +404,16 @@ const blob = await prompt({
 
 The `omkit` bin works on a project described by a `tsconfig.omkit.json` that includes your `oms/` and `actions/`. Pass `--tsconfig <path>` to use another config.
 
-| Command               | What it does                                                                                                                                                                              |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `omkit` / `omkit run` | Interactive picker: search oms by name or summary, see the highlighted one's summary, file and the actions it calls, then run it, watch its milestones live, and answer prompts in place. |
-| `omkit run <om>`      | Run one om by name or file path, with your terminal attached.                                                                                                                             |
-| `omkit ls`            | List the discovered oms and actions (a static scan; it never imports your code). `--describe` adds summaries and MCP exposure.                                                            |
-| `omkit check`         | Typecheck the project (`tsc --noEmit`).                                                                                                                                                   |
-| `omkit init`          | Scaffold `tsconfig.omkit.json`, `oms/dev.ts` and `actions/hello.ts`. Never overwrites existing files.                                                                                     |
-| `omkit skill`         | Generate `.claude/skills/omkit-runs/SKILL.md`; see [Skill file](#skill-file). `--check` fails when it is out of date.                                                                     |
-| `omkit mcp`           | Serve the project over MCP on stdio.                                                                                                                                                      |
-| `omkit help`          | Print the command overview (also `--help` / `-h`).                                                                                                                                        |
+| Command               | What it does                                                                                                                                                                                                                                                                                          |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `omkit` / `omkit run` | Interactive picker: fuzzy-search oms by name or summary, see the highlighted one's summary, file and the actions it calls, then run it, watch its milestones live, and answer prompts in place. When it ends or you stop it, a result panel shows the outcome and last logs; `ctrl+n` picks a new om. |
+| `omkit run <om>`      | Run one om by name or file path, with your terminal attached.                                                                                                                                                                                                                                         |
+| `omkit ls`            | List the discovered oms and actions (a static scan; it never imports your code). `--describe` adds summaries and MCP exposure.                                                                                                                                                                        |
+| `omkit check`         | Typecheck the project (`tsc --noEmit`).                                                                                                                                                                                                                                                               |
+| `omkit init`          | Scaffold `tsconfig.omkit.json`, `oms/dev.ts` and `actions/hello.ts`. Never overwrites existing files.                                                                                                                                                                                                 |
+| `omkit skill`         | Generate `.claude/skills/omkit-runs/SKILL.md`; see [Skill file](#skill-file). `--check` fails when it is out of date.                                                                                                                                                                                 |
+| `omkit mcp`           | Serve the project over MCP on stdio.                                                                                                                                                                                                                                                                  |
+| `omkit help`          | Print the command overview (also `--help` / `-h`).                                                                                                                                                                                                                                                    |
 
 Both run paths start the om in its own child process. The picker **supervises** it, piping its output into the live view and answering its prompts. `omkit run <om>` runs it **bare**, handing it your terminal.
 

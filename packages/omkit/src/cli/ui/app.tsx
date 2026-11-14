@@ -2,9 +2,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import { Box, Text, useApp, useInput } from "ink";
-import { RunModel, type RunNode, type RunSummary } from "../../output/RunModel.ts";
+import { RunModel, type RunLine, type RunNode, type RunSummary } from "../../output/RunModel.ts";
 import { OmList } from "./views/OmList.tsx";
-import { RunView, formatDuration, type RunPhase } from "./views/RunView.tsx";
+import { RunView, formatDuration, nodeLabel, type RunPhase } from "./views/RunView.tsx";
+import { RunResult, type FinishedRun, type ResultLine } from "./views/RunResult.tsx";
 import { recapLines, shellLine } from "./views/shellLines.ts";
 import { Scrollback, type ScrollChunk, type ScrollLine } from "./views/Scrollback.tsx";
 import { Spinner } from "./Spinner.tsx";
@@ -30,6 +31,7 @@ const REDRAW_MS = 80;
 interface Current {
   readonly om: DiscoveredOm;
   readonly session: RunSession;
+  readonly model: RunModel;
   readonly startedAt: number;
 }
 
@@ -44,20 +46,55 @@ const sameOm = (a: DiscoveredOm, b: DiscoveredOm): boolean =>
 
 const clock = (at: number): string => new Date(at).toTimeString().slice(0, 8);
 
+/** The key line between runs: on the result panel, or on the picker. */
+function idleHint(onResult: boolean, last: Last | undefined): string {
+  return [
+    onResult ? "ctrl+n new om" : "↑↓ move · enter run",
+    last ? `ctrl+r rerun ${last.om.name} · ctrl+o report` : "",
+    "ctrl+c quit",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+const resultLine = ({ node, text }: RunLine): ResultLine => ({
+  from: node.path.includes("/") ? nodeLabel(node) : "om",
+  text,
+});
+
+/** What the result panel says about a finished run. */
+function finishedRun(cur: Current, v: Verdict, took: string, stopped: boolean): FinishedRun {
+  const error = v.ok ? undefined : cur.model.firstError();
+  return {
+    name: cur.om.name,
+    outcome: !v.ok ? "failed" : stopped ? "stopped" : "ok",
+    took,
+    finishedAt: clock(Date.now()),
+    summary: cur.model.summary(),
+    ...(error && { error: resultLine(error) }),
+    // the error has its own row
+    recent: cur.model
+      .recent()
+      .filter((l) => l.text !== error?.text)
+      .map(resultLine),
+  };
+}
+
 /**
- * The interactive shell: pick an om, watch it run, stop it, and come back to the picker for the
- * next — the process stays up until you quit. Every run is a fresh supervised child, so a rerun
+ * The interactive shell: pick an om, watch it run, read how it ended, and go back to the picker
+ * for the next — the process stays up until you quit. Every run is a fresh supervised child, so a rerun
  * always executes the current code of the om and its actions; only the picker's list comes from
  * discovery, which is redone in the background each time a run ends.
  *
  * The screen is two parts. Above, the scrollback ({@link Scrollback}): each run's header, its
  * milestones, and its verdict with the recap block a bare run prints — written once, kept by the
- * terminal. Below, the live part, the only thing redrawn: the picker, or the run box
- * ({@link RunView}) with the running nodes, a prompt, and the key line.
+ * terminal. Below, the live part, the only thing redrawn: the picker, the run box
+ * ({@link RunView}) with the running nodes, a prompt, and the key line, or — once a run has
+ * ended — the result panel ({@link RunResult}), which holds until `ctrl+n` opens the picker.
  *
  * Stopping is always a graceful teardown — the child reaps its process tree and reports a verdict
- * — and nothing here exits or moves on before that verdict. `esc` stops and returns to the
- * picker; `ctrl+c` stops and then quits, and quits straight away from the picker.
+ * — and nothing here exits or moves on before that verdict. `esc` stops and shows the result;
+ * `ctrl+c` stops and then quits, and quits straight away between runs.
  */
 export function App({
   client,
@@ -84,6 +121,7 @@ export function App({
   const [summary, setSummary] = useState<RunSummary | undefined>();
   const [prompt, setPrompt] = useState<PromptRequest | undefined>();
   const [last, setLast] = useState<Last | undefined>();
+  const [result, setResult] = useState<FinishedRun | undefined>();
   const [quitting, setQuitting] = useState(false);
 
   // Refs so key handlers and session callbacks see live values, not a stale render closure.
@@ -163,7 +201,10 @@ export function App({
     exit();
   };
 
-  /** The run settled: its verdict and recap go to the scrollback, then the picker comes back. */
+  /**
+   * The run settled: its verdict and recap go to the scrollback, and it holds on the result
+   * panel, so the end of a run can't be missed behind a redrawn picker.
+   */
   const finish = (cur: Current, v: Verdict): void => {
     const stopped = phaseRef.current === "stopping";
     const took = formatDuration(Date.now() - cur.startedAt);
@@ -180,6 +221,7 @@ export function App({
     const done: Last = { om: cur.om, verdict: v };
     lastRef.current = done;
     setLast(done);
+    setResult(finishedRun(cur, v, took, stopped));
     currentRef.current = undefined;
     setCurrent(undefined);
     setPrompt(undefined);
@@ -200,8 +242,9 @@ export function App({
     const startedAt = Date.now();
     say([{ text: om.name, bold: true, rule: { right: clock(startedAt) } }]);
     const session = client.run(om.file);
-    const cur: Current = { om, session, startedAt };
+    const cur: Current = { om, session, model, startedAt };
     currentRef.current = cur;
+    setResult(undefined);
     enterPhase("running");
 
     // Every entry lands in the model immediately; the screen catches up on its own cadence.
@@ -302,6 +345,13 @@ export function App({
     );
   };
 
+  /** The ctrl keys that act between runs. */
+  const idleKeys: Partial<Record<string, () => void>> = {
+    r: rerun,
+    o: openReport,
+    n: () => setResult(undefined),
+  };
+
   // In raw mode Ctrl+C is a keystroke, not a signal. During a run every stop key only *requests*
   // the teardown: repeated presses are a deliberate no-op, and nothing exits before the child has
   // reaped its tree and reported — force-exiting mid-teardown would orphan its process tree
@@ -319,8 +369,7 @@ export function App({
       if (key.escape && !prompt) stop(false);
       return;
     }
-    if (key.ctrl && input === "r") rerun();
-    else if (key.ctrl && input === "o") openReport();
+    if (key.ctrl) idleKeys[input]?.();
   });
 
   const hint = current
@@ -329,13 +378,7 @@ export function App({
       : prompt
         ? "enter answer · ctrl+c stop and quit"
         : "esc stop · ctrl+c stop and quit"
-    : [
-        "↑↓ move · enter run",
-        last ? `ctrl+r rerun ${last.om.name} · ctrl+o report` : "",
-        "ctrl+c quit",
-      ]
-        .filter(Boolean)
-        .join(" · ");
+    : idleHint(result !== undefined, last);
 
   return (
     <>
@@ -355,6 +398,11 @@ export function App({
               setPrompt(undefined);
             }}
           />
+          <Text dimColor>{hint}</Text>
+        </Box>
+      ) : result ? (
+        <Box flexDirection="column">
+          <RunResult run={result} />
           <Text dimColor>{hint}</Text>
         </Box>
       ) : (

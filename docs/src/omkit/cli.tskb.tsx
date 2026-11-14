@@ -24,7 +24,7 @@ declare global {
 
     interface Modules {
       "omkit.cli.ui.app": Module<{
-        desc: "The interactive shell's state machine: pick → run → back to the picker, until you quit; owns the stop, rerun, open-report, and quit keys.";
+        desc: "The interactive shell's state machine: pick → run → result → back to the picker, until you quit; owns the stop, new-om, rerun, open-report, and quit keys.";
         type: typeof import("packages/omkit/src/cli/ui/app.js");
       }>;
     }

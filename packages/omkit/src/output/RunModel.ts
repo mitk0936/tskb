@@ -26,6 +26,15 @@ export interface RunSummary {
   readonly cancelled: number;
 }
 
+/** One line a node said, with the node that said it. */
+export interface RunLine {
+  readonly node: RunNode;
+  readonly text: string;
+}
+
+/** How many of a run's last lines to keep, for an account of how it ended. */
+export const RECENT_LINES = 6;
+
 /** How many milestone lines to keep. Older lines fall off the top so a long run can't grow without bound. */
 export const MILESTONE_CAP = 500;
 
@@ -48,6 +57,8 @@ export class RunModel {
   private readonly _nodes = new Map<string, MutableNode>();
   private readonly _milestones: string[] = [];
   private seq = 0;
+  private readonly _recent: { node: MutableNode; text: string }[] = [];
+  private _firstError?: { node: MutableNode; text: string };
 
   /** Apply one entry: update node/tag state, append its milestone line (if any), and return it. */
   apply(entry: LogEntry): Rendered | null {
@@ -59,7 +70,14 @@ export class RunModel {
     this.transition(node, entry);
     if (isActivity(entry)) {
       const line = entry.message.split("\n", 1)[0]!.trim();
-      if (line) node.last = line;
+      if (line) {
+        node.last = line;
+        this._recent.push({ node, text: line });
+        if (this._recent.length > RECENT_LINES) this._recent.shift();
+        if (entry.level === "error" && entry.source === "error") {
+          this._firstError ??= { node, text: line };
+        }
+      }
     }
     const rendered = format(entry, node.tags);
     if (rendered) this.push(rendered.text);
@@ -75,6 +93,16 @@ export class RunModel {
   node(nodeId: string): RunNode | undefined {
     const n = this._nodes.get(nodeId);
     return n && view(n);
+  }
+
+  /** The last lines any node said, oldest first — what a finished run ended on. */
+  recent(): readonly RunLine[] {
+    return this._recent.map((l) => ({ node: view(l.node), text: l.text }));
+  }
+
+  /** The first error of the run: the cause, where later ones are usually its fallout. */
+  firstError(): RunLine | undefined {
+    return this._firstError && { node: view(this._firstError.node), text: this._firstError.text };
   }
 
   /** The capped tail of milestone lines, oldest first. */

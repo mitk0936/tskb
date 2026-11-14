@@ -1,5 +1,6 @@
 import { useRef, useState, type ReactElement, type ReactNode } from "react";
 import { Box, Text, useInput } from "ink";
+import { fuzzyFilter } from "../fuzzy.ts";
 
 /** Hard cap on visible rows, regardless of `max`. */
 const MAX_VISIBLE = 15;
@@ -8,7 +9,7 @@ export interface SearchableListProps<T> {
   items: T[];
   /** Stable React key per item. */
   getKey: (item: T) => string;
-  /** Text the type-to-filter search matches against (case-insensitive substring). */
+  /** Text the type-to-filter search matches against, fuzzily (see {@link fuzzyFilter}). */
   getSearchText: (item: T) => string;
   /** Draw one row; `selected` is the highlighted item. */
   renderRow: (item: T, selected: boolean) => ReactNode;
@@ -28,8 +29,8 @@ export interface SearchableListProps<T> {
 }
 
 /**
- * A searchable, arrow-navigable list with a scrolling viewport. Owns search, selection, and
- * windowing; the caller owns row rendering via {@link SearchableListProps.renderRow}. The
+ * A searchable, arrow-navigable list with a scrolling viewport. Typing filters fuzzily and puts
+ * the best match first. Owns search, selection, and windowing; the caller owns row rendering via {@link SearchableListProps.renderRow}. The
  * `search:` line and the `+N more` footer only appear once the list overflows the viewport
  * (or the user starts typing), so short lists stay a plain arrow list.
  */
@@ -54,10 +55,7 @@ export function SearchableList<T>({
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(initialIndex);
 
-  const match = (q: string): T[] => {
-    const needle = q.toLowerCase();
-    return needle ? items.filter((it) => getSearchText(it).toLowerCase().includes(needle)) : items;
-  };
+  const match = (q: string): T[] => fuzzyFilter(items, q, getSearchText);
   const clampIndex = (i: number, len: number): number => Math.min(i, Math.max(0, len - 1));
 
   useInput((input, key) => {

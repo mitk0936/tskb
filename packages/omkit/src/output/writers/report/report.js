@@ -1226,11 +1226,6 @@
         .attr("transform", (n) => `translate(${pos.get(n.id).x},${pos.get(n.id).y})`)
         .style("cursor", "pointer")
         .on("click", (ev, n) => select(n.id))
-        .on("dblclick", (ev, n) => {
-          ev.stopPropagation();
-          setView("timeline");
-          focusNode(n);
-        })
         .on("mouseenter", (ev, n) => showTip(ev, nodeTip(n), true))
         .on("mousemove", (ev) => moveTip(ev))
         .on("mouseleave", hideTip);

@@ -9,6 +9,14 @@ export type ZodTypeLike = z.ZodType;
 /** The TypeScript type a schema validates to. */
 export type InferSchema<S extends ZodTypeLike> = z.infer<S>;
 
+/**
+ * What calling an action declared with `.args(schema)` takes: one typed argument, which can be
+ * left out when the schema needs nothing. Left out rather than `undefined` — the body reads an
+ * object, and the launch supplies an empty one only when no argument was passed at all.
+ */
+export type ActionArgs<S extends ZodTypeLike> =
+  Record<never, never> extends InferSchema<S> ? [] | [InferSchema<S>] : [InferSchema<S>];
+
 /** A value an action's exec may return: a result, or a promise of one. */
 export type Awaitable<T> = T | Promise<T>;
 
@@ -332,7 +340,7 @@ export interface ActionBuilderEvents<
   ): Action<Args, Result, Events, Handle, Summary>;
 }
 
-/** After `.args(schema)`: `.run` takes exactly one typed argument. */
+/** After `.args(schema)`: `.run`'s body takes one typed argument, and callers {@link ActionArgs}. */
 export interface ActionBuilderArgs<
   S extends ZodTypeLike,
   Events extends object,
@@ -348,7 +356,7 @@ export interface ActionBuilderArgs<
   ref<H>(): ActionBuilderArgs<S, Events, H, Summary>;
   run<Result>(
     body: (ctx: ActionContext<Events, Handle>, args: InferSchema<S>) => Awaitable<Result>
-  ): Action<[InferSchema<S>], Result, Events, Handle, Summary>;
+  ): Action<ActionArgs<S>, Result, Events, Handle, Summary>;
 }
 
 /** The exec signature bound by `.run(...)` (arg types erased at the boundary). */

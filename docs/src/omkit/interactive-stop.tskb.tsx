@@ -23,8 +23,8 @@ export default (
     </P>
     <P>
       So every stop in {AppModule} is a graceful cancel. The app asks the child to stop. The child
-      shuts down what it started and reports a verdict. Only then does the app go back to the picker
-      or quit. Pressing the key again does nothing. Do not add a force-quit path.
+      shuts down what it started and reports a verdict. Only then does the app show the result or
+      quit. Pressing the key again does nothing. Do not add a force-quit path.
     </P>
     <P>
       An om that returns while its daemons are still running shows as <em>up</em> until you stop it.
@@ -42,7 +42,7 @@ export default (
       <Step node={SystemFolder} label="kills every process the run started" />
       <Step node={SupervisorExport} label="sends the verdict up the channel" />
       <Step node={RunSessionExport} label="resolves the verdict" />
-      <Step node={AppModule} label="goes back to the picker, or quits" />
+      <Step node={AppModule} label="shows the result, or quits" />
     </Flow>
 
     <Relation
