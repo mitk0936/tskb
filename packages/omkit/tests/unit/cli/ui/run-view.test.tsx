@@ -2,11 +2,11 @@ import { describe, expect, test, vi } from "vitest";
 import { render } from "ink-testing-library";
 import {
   RunView,
-  PromptView,
   MAX_TREE_ROWS,
   formatDuration,
   nodeLabel,
 } from "../../../../src/cli/ui/views/RunView.tsx";
+import { PromptView } from "../../../../src/cli/ui/views/Prompt.tsx";
 import type { PromptRequest } from "../../../../src/client/types.ts";
 import type { RunNode } from "../../../../src/output/RunModel.ts";
 
@@ -27,7 +27,6 @@ describe("RunView", () => {
         startedAt={Date.now()}
         nodes={[node("main"), node("main/vite", { tags: ["ready"], last: "listening on 5173" })]}
         summary={{ running: ["main/vite", "main"], ok: 2, failed: 1, cancelled: 0 }}
-        onAnswer={() => {}}
       />
     );
     const frame = lastFrame() ?? "";
@@ -46,23 +45,13 @@ describe("RunView", () => {
         startedAt={Date.now()}
         nodes={paths.map((p) => node(p))}
         summary={{ running: paths, ok: 0, failed: 0, cancelled: 0 }}
-        onAnswer={() => {}}
       />
     );
     expect(lastFrame()).toContain("+3 more running");
   });
 
   test("an up stack and a teardown each say so in the header", () => {
-    const up = render(
-      <RunView
-        name="dev"
-        phase="up"
-        startedAt={0}
-        upAt={Date.now()}
-        nodes={[]}
-        onAnswer={() => {}}
-      />
-    );
+    const up = render(<RunView name="dev" phase="up" startedAt={0} upAt={Date.now()} nodes={[]} />);
     expect(up.lastFrame()).toContain("● up");
     const stopping = render(
       <RunView
@@ -71,7 +60,6 @@ describe("RunView", () => {
         startedAt={0}
         nodes={[node("main/vite")]}
         summary={{ running: ["main/vite"], ok: 0, failed: 0, cancelled: 0 }}
-        onAnswer={() => {}}
       />
     );
     expect(stopping.lastFrame()).toContain("stopping…");
@@ -156,7 +144,7 @@ describe("PromptView", () => {
     };
     const onAnswer = vi.fn();
     const { lastFrame, stdin } = render(<PromptView request={req} onAnswer={onAnswer} />);
-    expect(lastFrame()).toContain("+"); // "+N more" footer while overflowing
+    expect(lastFrame()).toContain("1/20"); // where the highlight is, at the end of the field
     await new Promise((r) => setTimeout(r, 20));
     stdin.write("env-13");
     stdin.write("\r");

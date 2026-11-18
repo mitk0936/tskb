@@ -1,6 +1,6 @@
 import { readdir } from "node:fs/promises";
 import { afterEach, describe, expect, test } from "vitest";
-import { om, step } from "../../../src/index.ts";
+import { om, intent } from "../../../src/index.ts";
 import { ExecutionTree } from "../../../src/core/ExecutionTree.ts";
 
 afterEach(() => {
@@ -17,7 +17,7 @@ describe("log file naming", () => {
     const command = 'npx --no -- tskb "./docs/**/*.tskb.tsx" --watch-path ./packages/tskb/dist';
 
     await om("flat-log").run(async () => {
-      await step(command, async () => {}).result;
+      await intent(command, async () => {}).result;
     });
 
     const folder = ExecutionTree.last!.folder.path();
@@ -31,8 +31,8 @@ describe("log file naming", () => {
 
   test("the tree's own nesting still becomes directories", async () => {
     await om("nested-log").run(async () => {
-      await step("parent", async () => {
-        await step("child", async () => {}).result;
+      await intent("parent", async () => {
+        await intent("child", async () => {}).result;
       }).result;
     });
 

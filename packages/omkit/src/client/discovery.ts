@@ -57,7 +57,7 @@ export function discover(tsconfigPath: string): Registry {
     const names = omkitImports(sf);
     const outlines = outlinesIn(sf, names.om, importedNames(sf));
 
-    // Only `om(...)` is runnable on its own. A `step(...)` is an inline child of whatever run
+    // Only `om(...)` is runnable on its own. An `intent(...)` is an inline child of whatever run
     // launches it — it throws outside one — so it is part of an om's outline, never an entry.
     const visit = (node: ts.Node): void => {
       if (

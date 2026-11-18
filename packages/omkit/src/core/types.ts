@@ -176,7 +176,7 @@ export interface OmBuilder {
   args<S extends ZodTypeLike>(schema: S): OmBuilderArgs<S>;
   /**
    * Launch the run with `body` as its root. The body runs inside the root node's
-   * ambient scope, so any action call / `step(...)` / `console.*` it reaches attributes
+   * ambient scope, so any action call / `intent(...)` / `console.*` it reaches attributes
    * correctly. Resolves once the run has torn down and produced its artifacts; never
    * rejects (failures are recorded in the tree and set the exit code). Whatever the body
    * returns is recorded as the run's `value` in `result.json`.
@@ -389,6 +389,6 @@ export interface ActionMeta {
   readonly mcp?: ResolvedMcpExposure;
   /** Converts the declared args schema; called once, at finalize. */
   readonly describeArgs?: () => DescribedArgs;
-  /** Launched by `step(…)` — an inline action with no reusable definition. */
+  /** Launched by `intent(…)` (or its deprecated alias `step`) — an inline action with no reusable definition. */
   readonly inline?: boolean;
 }

@@ -5,7 +5,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { z } from "zod";
-import { action, om, step } from "../../../src/index.ts";
+import { action, om, intent } from "../../../src/index.ts";
 import { ExecutionTree } from "../../../src/core/ExecutionTree.ts";
 
 // A 1×1 transparent PNG — enough bytes to prove an image travels into the page as base64.
@@ -61,7 +61,7 @@ async function readReport(): Promise<{ html: string; payload: Payload }> {
 describe("report.html", () => {
   test("every run writes one, carrying the run view and its timeline", async () => {
     await om("report-basic").run(async (ctx) => {
-      await step("child", async (c) => {
+      await intent("child", async (c) => {
         c.assert(true, "it holds");
         console.log("hello from child");
       });
@@ -72,11 +72,11 @@ describe("report.html", () => {
     expect(payload.name).toBe("report-basic");
     expect(payload.run.ok).toBe(true);
     expect(payload.run.root.children.map((c) => c.name)).toEqual(["child"]);
-    // a step is defined where it is written — this file — not inside omkit's step()
+    // an intent is defined where it is written — this file — not inside omkit's intent()
     const child = payload.run.root.children[0]!;
     expect(child.definedAt).toMatch(/report-output\.test\.ts:\d+$/);
     expect(child.calledAt).toBe(child.definedAt);
-    expect(child).toMatchObject({ kind: "step" });
+    expect(child).toMatchObject({ kind: "intent" });
     expect(payload.entries.some((e) => e.message === "hello from child")).toBe(true);
     expect(payload.snapshots).toEqual([
       expect.objectContaining({ name: "state", value: { answer: 42 } }),
@@ -150,7 +150,7 @@ describe("report.html", () => {
     expect(bare!.description).toBeUndefined();
     expect(bare!.mcp).toBeUndefined();
     expect(bare!.inputSchema).toBeUndefined();
-    // a defined action is not marked; only inline step(...) nodes are
+    // a defined action is not marked; only inline intent(...) nodes are
     expect(described).not.toHaveProperty("kind");
   });
 
@@ -182,9 +182,9 @@ describe("report.html", () => {
 
   test("each node records what it returned, or a note when JSON cannot carry it", async () => {
     await om("report-values").run(async () => {
-      await step("object", async () => ({ files: 42, warnings: [{ code: "TS6133" }] }));
-      await step("handle", async () => () => "not json");
-      await step("nothing", async () => undefined);
+      await intent("object", async () => ({ files: 42, warnings: [{ code: "TS6133" }] }));
+      await intent("handle", async () => () => "not json");
+      await intent("nothing", async () => undefined);
       // awaited through the event gate rather than `.result` — the value is recorded the same
       await action("gated")
         .run(async () => ({ via: "once" }))()

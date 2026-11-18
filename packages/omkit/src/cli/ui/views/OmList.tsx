@@ -1,6 +1,7 @@
 import path from "node:path";
-import { useMemo, type ReactElement, type ReactNode } from "react";
-import { Box, Text, useStdout } from "ink";
+import { useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { Box, Text, useStdout, type DOMElement } from "ink";
+import { useHighWater } from "../highWater.ts";
 import { SearchableList } from "./SearchableList.tsx";
 import { byNesting } from "../../../client/order.ts";
 import type { DiscoveredOm } from "../../../client/registry.ts";
@@ -15,33 +16,50 @@ function truncate(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, Math.max(0, max - 1))}…` : text;
 }
 
+/** Rows the picker's list keeps at most, however many oms there are. */
+export const PICKER_ROWS = 10;
+
 /**
- * The picker: a searchable, arrow-navigable list of oms; Enter runs the highlighted one.
+ * The picker: the highlighted om in full, and under it the dock — a search field over a
+ * fixed-height list of oms; Enter runs the highlighted one.
  *
  * Each row is the om's name and its summary (or, without one, its path); the search matches
- * both. Under the list, the highlighted om in full: its summary, where it is defined, and the
- * actions its body calls with their tags — the same outline the skill file shows.
+ * both. Above the dock, the highlighted om: its summary, where it is defined, and the actions its
+ * body calls with their tags — the same outline the skill file shows. `panel`, when given, stands
+ * in for that until the list is touched (the shell's result of the run that just ended).
  *
  * Rows are ordered by {@link byNesting} from the working directory — the same root the paths
  * are rendered from, so the oms nearest the top of the project come first, deeper ones after,
  * and any shown as an absolute path last.
- *
- * `status` goes on the header line (the shell's "rediscovering…"), and `hint` replaces the key
- * line under the list, for a caller that binds more keys than the list does.
  */
 export function OmList({
   oms,
   onSelect,
-  status,
   hint = "↑↓ move · enter run · esc clears search · ctrl+c quit",
+  rows = PICKER_ROWS,
+  panel,
+  onActivity,
+  initial,
 }: {
   oms: DiscoveredOm[];
   onSelect: (om: DiscoveredOm) => void;
-  status?: ReactNode;
   hint?: string;
+  /** Rows for the list; clamped to the number of oms. */
+  rows?: number;
+  /** Shown above the dock in place of the highlighted om's details. */
+  panel?: ReactNode;
+  /** Told of every key the list acts on. */
+  onActivity?: () => void;
+  /** The om to highlight first — the one that just ran, so Enter runs it again. */
+  initial?: Pick<DiscoveredOm, "file" | "name">;
 }): ReactElement {
   const root = process.cwd();
   const sorted = useMemo(() => [...oms].sort(byNesting(root)), [oms, root]);
+  const initialIndex = Math.max(
+    0,
+    initial ? sorted.findIndex((o) => o.file === initial.file && o.name === initial.name) : 0
+  );
+  const [highlighted, setHighlighted] = useState<DiscoveredOm | undefined>(sorted[initialIndex]);
   const { stdout } = useStdout();
   const columns = stdout?.columns || 100;
 
@@ -53,21 +71,19 @@ export function OmList({
   const restWidth = Math.max(20, columns - nameWidth - 6);
 
   return (
-    <Box flexDirection="column">
-      <Text>
-        <Text bold>omkit</Text>
-        <Text dimColor>{` · ${oms.length} om${oms.length === 1 ? "" : "s"}`}</Text>
-        {status ? <Text dimColor>{"  "}</Text> : null}
-        {status ?? null}
-      </Text>
+    <Box flexDirection="column" flexShrink={0}>
+      {panel ?? (highlighted ? <OmDetail om={highlighted} root={root} /> : null)}
       <SearchableList
         items={sorted}
         getKey={(o) => `${o.file}\0${o.name}`}
         getSearchText={(o) => `${o.name} ${o.summary ?? ""}`}
         onSelect={onSelect}
-        alwaysShowSearch
-        searchLabel="search › "
-        searchPlaceholder="type to filter by name or summary"
+        onHighlight={setHighlighted}
+        onActivity={onActivity}
+        initialIndex={initialIndex}
+        rows={Math.max(1, Math.min(rows, sorted.length))}
+        placeholder="type to filter oms by name or summary"
+        hint={hint}
         renderRow={(o, selected) => (
           <Text wrap="truncate-end">
             <Text color={selected ? "cyan" : undefined}>{selected ? "❯ " : "  "}</Text>
@@ -78,9 +94,7 @@ export function OmList({
             <Text dimColor>{truncate(o.summary ?? displayPath(o.file, root), restWidth)}</Text>
           </Text>
         )}
-        renderDetail={(o) => (o ? <OmDetail om={o} root={root} /> : null)}
       />
-      <Text dimColor>{hint}</Text>
     </Box>
   );
 }
@@ -130,9 +144,19 @@ function OmDetail({ om, root }: { om: DiscoveredOm; root: string }): ReactElemen
   const shown = steps.slice(0, MAX_STEPS);
   const stepWidth = Math.min(24, Math.max(0, ...shown.map((c) => c.name.length)));
   const numWidth = String(shown.length).length;
+  const ref = useRef<DOMElement>(null);
+  const minHeight = useHighWater(ref);
 
   return (
-    <Box flexDirection="column" borderStyle="round" borderColor="gray" paddingX={1} marginTop={1}>
+    <Box
+      ref={ref}
+      flexDirection="column"
+      flexShrink={0}
+      minHeight={minHeight}
+      borderStyle="round"
+      borderColor="gray"
+      paddingX={1}
+    >
       <Text bold color="cyan">
         {om.name}
       </Text>

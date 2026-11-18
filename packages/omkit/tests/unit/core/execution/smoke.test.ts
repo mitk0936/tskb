@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "vitest";
-import { om, action, step, CancelledError } from "../../../../src/index.ts";
+import { om, action, intent, step, CancelledError } from "../../../../src/index.ts";
 // Deep import: the engine is internal (not in the public barrel); tests reach it for reset/introspection.
 import { ExecutionTree } from "../../../../src/core/ExecutionTree.ts";
 
@@ -31,7 +31,16 @@ describe("refactored core", () => {
     expect((err as Error).message).toBe("nope");
   });
 
-  test("step produces a value under its own node", async () => {
+  test("intent produces a value under its own node", async () => {
+    let v: number | undefined;
+    await om("smoke").run(async () => {
+      v = await intent("compute", async () => 21 * 2);
+    });
+    expect(v).toBe(42);
+  });
+
+  test("step is kept as a deprecated alias of intent", async () => {
+    expect(step).toBe(intent);
     let v: number | undefined;
     await om("smoke").run(async () => {
       v = await step("compute", async () => 21 * 2);

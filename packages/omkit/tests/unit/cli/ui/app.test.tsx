@@ -94,9 +94,10 @@ describe("App", () => {
     await waitFor(() => frame().includes("esc stop")); // and the run is live again
   });
 
-  test("a run that finishes on its own holds on its result until ctrl+n opens the picker", async () => {
+  test("a run that finishes on its own shows its result over the picker until the picker is used", async () => {
     // The shell does not exit after a run: the verdict and the recap block a bare run prints are
-    // written above, and the result panel says how it ended. Only quitting reports the verdict.
+    // written to the scrollback, and the result panel says how it ended, above the picker's
+    // search — which takes keys at once. Only quitting reports the verdict.
     const { session, settle } = fakeSession();
     const onExit = vi.fn();
     const { frame, stdin } = await startRun(fakeClient(session), onExit);
@@ -107,17 +108,16 @@ describe("App", () => {
       "  report    → /runs/z/report.html",
     ];
     settle({ ok: true, folder: "/runs/z", summary });
-    await waitFor(() => frame().includes("ctrl+n new om"));
+    await waitFor(() => frame().includes("✓ dev completed"));
     expect(frame()).toContain("✓ dev · ok");
     expect(frame()).toContain("main log  → /runs/z/main.log");
     expect(frame()).toContain("report    → /runs/z/report.html");
-    expect(frame()).toContain("✓ dev completed");
-    expect(frame()).not.toContain("search ›"); // the panel stands in for the picker
+    expect(frame()).toContain("type to filter oms"); // the picker's search is up under it
     expect(onExit).not.toHaveBeenCalled();
 
-    stdin.write("\x0e"); // Ctrl+N
-    await waitFor(() => frame().includes("search ›"));
-    expect(frame()).not.toContain("✓ dev completed");
+    stdin.write("d"); // using the picker drops the panel for the highlighted om's details
+    await waitFor(() => !frame().includes("✓ dev completed"));
+    expect(frame()).toContain("Defined");
     expect(frame()).toContain("✓ dev · ok"); // the record stays in the scrollback
 
     stdin.write("\x03"); // Ctrl+C on the picker quits, reporting the last verdict
@@ -136,8 +136,7 @@ describe("App", () => {
     log({ ...base, sequence: 3, level: "event", source: "lifecycle", message: "done · ok" });
     settle({ ok: true, folder: "/runs/l", summary: [] });
 
-    await waitFor(() => frame().includes("ctrl+n new om"));
-    expect(frame()).toContain("Last logs");
+    await waitFor(() => frame().includes("Last logs"));
     expect(frame()).toMatch(/build · bundling[\s\S]*build · wrote 12 files/);
     expect(frame()).toContain("✓ 1 ok");
   });
@@ -177,11 +176,10 @@ describe("App", () => {
     stdin.write("\x1b"); // Esc
     await waitFor(() => frame().includes("⊘ dev · stopped"));
     expect(cancel).toHaveBeenCalledTimes(1);
-    await waitFor(() => frame().includes("ctrl+n new om"));
-    expect(frame()).toContain("⊘ dev stopped");
-    expect(frame()).not.toContain("search ›");
-    stdin.write("\x0e"); // Ctrl+N
-    await waitFor(() => frame().includes("search ›"));
+    await waitFor(() => frame().includes("⊘ dev stopped"));
+    stdin.write("\x0e"); // Ctrl+N drops the panel too
+    await waitFor(() => !frame().includes("⊘ dev stopped"));
+    expect(frame()).toContain("type to filter oms");
     expect(onExit).not.toHaveBeenCalled();
   });
 
@@ -218,9 +216,8 @@ describe("App", () => {
     const { frame, stdin } = await startRun(client);
 
     first.settle({ ok: false, folder: "/runs/1", summary: [] });
-    await waitFor(() => frame().includes("ctrl+n new om"));
+    await waitFor(() => frame().includes("✗ dev failed"));
     expect(frame()).toContain("✗ dev · failed");
-    stdin.write("\x0e"); // Ctrl+N
     await waitFor(() => frame().includes("added")); // rediscovered after the run
 
     stdin.write("\x12"); // Ctrl+R
@@ -240,8 +237,6 @@ describe("App", () => {
     const { frame, stdin } = await startRun(client);
 
     first.settle({ ok: true, folder: "/runs/1", summary: [] });
-    await waitFor(() => frame().includes("ctrl+n new om"));
-    stdin.write("\x0e"); // Ctrl+N
     await waitFor(() => frame().includes("0 oms"));
     stdin.write("\x12");
     await waitFor(() => frame().includes("no longer discovered"));

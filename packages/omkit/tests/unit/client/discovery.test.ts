@@ -10,7 +10,7 @@ describe("discover", () => {
   test("finds runnable oms with names, files, and lines", () => {
     const { oms } = discover(tsconfig);
     const names = oms.map((o) => o.name).sort();
-    expect(names).toEqual(["build", "dev"]); // not "compile": a step inside an om is not an om
+    expect(names).toEqual(["build", "dev"]); // not "compile": an intent inside an om is not an om
     const dev = oms.find((o) => o.name === "dev")!;
     expect(path.basename(dev.file)).toBe("dev.ts");
     expect(dev.line).toBeGreaterThan(0);

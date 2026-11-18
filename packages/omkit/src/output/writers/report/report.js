@@ -2267,7 +2267,7 @@
       const meta = [
         `<span class="dot ${n.status}"></span>${esc(n.status)}`,
         esc(fmtDur(n.duration)),
-        n.depth === 0 ? "om" : v.kind === "step" ? "step" : "",
+        n.depth === 0 ? "om" : isIntent(v) ? "intent" : "",
         v.mcp ? `<span class="mcp">MCP · ${esc(v.mcp.mode)}</span>` : "",
       ].filter(Boolean);
       const fails = model.run.failures.filter(
@@ -2908,11 +2908,15 @@
     };
     return n._prompt;
   }
-  /** What a node is, for a card's subtitle: the om, an inline step, a prompt, or an action. */
+  /** True for a node launched by `intent(…)`; `"step"` is how records before the rename spell it. */
+  function isIntent(v) {
+    return v.kind === "intent" || v.kind === "step";
+  }
+  /** What a node is, for a card's subtitle: the om, an inline intent, a prompt, or an action. */
   function nodeKind(n) {
     if (n.depth === 0) return "om";
     if (promptOf(n)) return "prompt";
-    return n.v.kind === "step" ? "step" : "action";
+    return isIntent(n.v) ? "intent" : "action";
   }
   /** A name broken into at most two lines of `max` characters, at word boundaries when it can. */
   function wrapName(name, max) {

@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
-import { om, step } from "../../../src/index.ts";
+import { om, intent } from "../../../src/index.ts";
 import { ExecutionTree } from "../../../src/core/ExecutionTree.ts";
 
 afterEach(() => {
@@ -85,10 +85,10 @@ describe("artifact output", () => {
 
   test("two different actions registering the same name both survive in result.json", async () => {
     await om("artifact-cross-node").run(async () => {
-      await step("capture-a", async (ctx) => {
+      await intent("capture-a", async (ctx) => {
         ctx.artifact("screenshot", path.join(ctx.artifactsFolder, "a.png"));
       });
-      await step("capture-b", async (ctx) => {
+      await intent("capture-b", async (ctx) => {
         ctx.artifact("screenshot", path.join(ctx.artifactsFolder, "b.png"));
       });
     });

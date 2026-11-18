@@ -23,7 +23,7 @@ declare global {
         type: typeof import("packages/omkit/src/cli/ui/views/OmList.js");
       }>;
       "omkit.cli.ui.run-view": Module<{
-        desc: "The live run box: phase and elapsed time, the running nodes with their latest line, the finished tally, and an inline prompt when the run asks.";
+        desc: "The live run panel above the dock: phase and elapsed time, the running nodes with their latest line, and the finished tally. Grows during a run but never shrinks.";
         type: typeof import("packages/omkit/src/cli/ui/views/RunView.js");
       }>;
       "omkit.cli.ui.run-result": Module<{
@@ -35,7 +35,7 @@ declare global {
         type: typeof import("packages/omkit/src/cli/ui/fuzzy.js");
       }>;
       "omkit.cli.ui.scrollback": Module<{
-        desc: "The session's record of outcomes: run headers, finished nodes, failures, and verdicts. Written once, never redrawn.";
+        desc: "The session's record of outcomes (run headers, finished nodes, failures, verdicts), drawn as a bottom-anchored viewport that fills the free height and scrolls back with PgUp/PgDn.";
         type: typeof import("packages/omkit/src/cli/ui/views/Scrollback.js");
       }>;
       "omkit.cli.ui.shell-lines": Module<{
@@ -94,20 +94,21 @@ export default (
 
     <H2>The result panel</H2>
     <P>
-      When a run ends, whether on its own or because you stopped it, {RunResultModule} takes the
-      picker's place until you press Ctrl+N. Redrawing the picker at once would hide the end of the
-      run. The panel shows the outcome, the timing, the node tally, and the run's last log lines. A
-      failed run also shows its first error, because later output is usually teardown.{" "}
-      {RunModelModule} keeps these lines.
+      When a run ends, whether on its own or because you stopped it, the picker's search comes back
+      in the dock at once, with the om that just ran highlighted, so Enter runs it again. Above the
+      dock, {RunResultModule} takes the place of the om details until the first key the picker acts
+      on, or Ctrl+N, so the end of the run isn't hidden. The panel shows the outcome, the timing,
+      the node tally, and the run's last log lines. A failed run also shows its first error, because
+      later output is usually teardown. {RunModelModule} keeps these lines.
     </P>
 
     <H2>The picker</H2>
     <P>
       {OmListModule} sorts oms with {ByNesting}: oms near the project root first, then by name.{" "}
-      {LsCommand} and {SkillModelModule} use the same order. Below the list it shows the highlighted
-      om: its description, where it is defined, and its steps. {OutlineModule} reads all of this
-      from the source without running it. The search is fuzzy: {FuzzyModule} matches letters in
-      order, keeps them close together so a short search can't match across a whole summary, and
+      {LsCommand} and {SkillModelModule} use the same order. Above the search it shows the
+      highlighted om: its description, where it is defined, and its steps. {OutlineModule} reads all
+      of this from the source without running it. The search is fuzzy: {FuzzyModule} matches letters
+      in order, keeps them close together so a short search can't match across a whole summary, and
       puts the best match first.
     </P>
 
@@ -134,10 +135,11 @@ export default (
 
     <H2>Keys</H2>
     <List>
-      <Li>↑↓ and Enter: pick and run an om.</Li>
-      <Li>Esc: stop the run and show its result.</Li>
+      <Li>Type, ↑↓ and Enter: search, pick and run an om, or answer a run's prompt.</Li>
+      <Li>Esc: stop the run and show its result. In the dock, clear what you typed.</Li>
       <Li>Ctrl+C: stop the run and quit. Between runs, quit at once.</Li>
-      <Li>Ctrl+N: leave the result panel for the picker.</Li>
+      <Li>PgUp/PgDn: scroll the session's scrollback.</Li>
+      <Li>Ctrl+N: drop the result panel for the highlighted om's details.</Li>
       <Li>Ctrl+R: run the last om again.</Li>
       <Li>Ctrl+O: open the last run's report, through {OpenFileModule}.</Li>
     </List>
