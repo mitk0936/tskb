@@ -1,5 +1,7 @@
 import { fork } from "node:child_process";
+import { createRequire } from "node:module";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import type { Readable } from "node:stream";
 import { canonicalPath } from "../foundation/canonicalPath.ts";
 import { createChannel, type Transport } from "./channel.ts";
@@ -9,9 +11,11 @@ import type { RunSession, RunOptions, InspectOptions } from "./types.ts";
 /**
  * The `tsx` loader, resolved to an absolute URL from omkit's own location. Resolving it here
  * (not as the bare specifier `--import tsx`) keeps the child's `tsx` independent of its cwd —
- * a run in any directory still finds the loader shipped with omkit.
+ * a run in any directory still finds the loader shipped with omkit. Resolved via `createRequire`
+ * rather than `import.meta.resolve`, which Vitest's module runner does not support; tsx's `"."`
+ * export is unconditional, so both resolve to the same file.
  */
-export const tsxLoader = import.meta.resolve("tsx");
+export const tsxLoader = pathToFileURL(createRequire(import.meta.url).resolve("tsx")).href;
 
 /**
  * The inspector flag to prepend to a child's `execArgv` — empty when no inspector is requested.

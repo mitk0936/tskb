@@ -69,9 +69,9 @@ declare global {
         type: typeof import("packages/omkit/src/core/action.js");
       }>;
 
-      "omkit.core.step": Module<{
-        desc: "step(name, fn) — an inline, one-off action with no reusable definition.";
-        type: typeof import("packages/omkit/src/core/step.js");
+      "omkit.core.intent": Module<{
+        desc: "intent(name, fn) — marks the intent of a group of one-off calls: an inline action with no reusable definition (step is its deprecated alias).";
+        type: typeof import("packages/omkit/src/core/intent.js");
       }>;
 
       "omkit.core.types": Module<{

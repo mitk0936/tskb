@@ -1,4 +1,4 @@
-import { om, step } from "omkit";
+import { om, intent } from "omkit";
 
 om("dev")
   .describe({ summary: "Start the dev stack" })
@@ -7,5 +7,5 @@ om("dev")
   });
 
 om("build").run(async () => {
-  await step("compile", async () => {}); // an inline child, not an om of its own
+  await intent("compile", async () => {}); // an inline child, not an om of its own
 });

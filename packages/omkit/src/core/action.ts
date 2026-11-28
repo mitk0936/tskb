@@ -13,6 +13,7 @@ import type {
   Activity,
   Awaitable,
   Exec,
+  ActionArgs,
   InferSchema,
   LaunchSpec,
   McpExposure,
@@ -190,7 +191,7 @@ class ArgsBuilder<
 
   run<Result>(
     body: (ctx: ActionContext<Events, Handle>, args: InferSchema<S>) => Awaitable<Result>
-  ): Action<[InferSchema<S>], Result, Events, Handle, Summary> {
+  ): Action<ActionArgs<S>, Result, Events, Handle, Summary> {
     const name = this.name;
     // Carried onto the definition for `omkit ls` and the MCP server; not read by the runtime.
     const description = this.description;
@@ -213,9 +214,11 @@ class ArgsBuilder<
       throw new Error(`invalid args for ${name}: ${formatIssues(parsed.error)}`);
     };
     const exec = body as unknown as Exec<object, unknown, unknown>;
-    const create = (...args: [InferSchema<S>]): Activity<Result, Events, Handle, Summary> => {
+    const create = (...supplied: ActionArgs<S>): Activity<Result, Events, Handle, Summary> => {
       // where this launch was written — for a battery, the user's call rather than its definition
       const calledAt = takeHandedSite() ?? callerSite();
+      // Only a schema that needs nothing can be called bare, and its body still reads an object.
+      const args = supplied.length === 0 ? [{}] : supplied;
       const spec: LaunchSpec = { name, args, tags: [], body: exec, definedAt, calledAt, meta };
       return ExecutionTree.require().launch(spec) as unknown as Activity<
         Result,

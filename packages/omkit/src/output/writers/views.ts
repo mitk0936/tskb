@@ -32,8 +32,8 @@ export interface NodeView {
   readonly value?: unknown;
   /** Why a returned value is not in {@link value}: what it was, and that it was too big or not JSON. */
   readonly valueNote?: string;
-  /** `"step"` for an inline `step(…)`; absent for an action launched from a definition. */
-  readonly kind?: "step";
+  /** `"intent"` for an inline `intent(…)` (or deprecated `step(…)`); absent for an action launched from a definition. */
+  readonly kind?: "intent";
   readonly children: readonly NodeView[];
 }
 

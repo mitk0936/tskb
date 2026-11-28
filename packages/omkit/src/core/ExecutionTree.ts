@@ -462,7 +462,7 @@ export class ExecutionTree {
       ...(meta.description === undefined ? {} : { description: { ...meta.description } }),
       ...(meta.mcp === undefined ? {} : { mcp: { ...meta.mcp } }),
       ...(inputSchema === undefined ? {} : { inputSchema }),
-      ...("inline" in meta && meta.inline ? { kind: "step" as const } : {}),
+      ...("inline" in meta && meta.inline ? { kind: "intent" as const } : {}),
     };
   }
 
