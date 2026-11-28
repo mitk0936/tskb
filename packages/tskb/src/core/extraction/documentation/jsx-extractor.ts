@@ -36,6 +36,16 @@ const PASSTHROUGH_TAGS = new Set([
 ]);
 const VOID_TAGS = new Set(["br", "hr"]);
 
+/** Maps a resolved node type to the DocRefs bucket it belongs in. */
+const STEP_REF_KEYS: Record<string, keyof DocRefs> = {
+  module: "modules",
+  term: "terms",
+  folder: "folders",
+  export: "exports",
+  file: "files",
+  external: "externals",
+};
+
 /**
  * Stateful JSX tree walker. Created once per file by extractFromTsxFile.
  * Accumulates HTML, references, relations, and flows as it visits nodes.
@@ -302,6 +312,9 @@ export class JsxExtractor {
         const { nodeType, display } = this.registry
           ? resolveNodeMeta(s.nodeId, this.registry)
           : { nodeType: "", display: s.nodeId };
+        // A node mentioned only as a flow step is still referenced by this doc —
+        // record it so the graph emits a doc→node "references" edge.
+        this.recordStepRef(s.nodeId, nodeType);
         const typeAttr = nodeType ? ` data-node-type="${escapeAttr(nodeType)}"` : "";
         const labelHtml = s.label
           ? `<span class="flow-step-label">${escapeHtml(s.label)}</span>`
@@ -319,6 +332,11 @@ export class JsxExtractor {
       .join("");
     const descHtml = flowDesc ? `<p class="tskb-flow-desc">${escapeHtml(flowDesc)}</p>` : "";
     this.html += `<div class="tskb-flow">${descHtml}<ol class="flow-steps">${stepItems}</ol></div>`;
+  }
+
+  private recordStepRef(nodeId: string, nodeType: string): void {
+    const key = nodeType ? STEP_REF_KEYS[nodeType] : undefined;
+    if (key) this.refs[key].push(nodeId);
   }
 
   private handleAdr(node: ts.JsxElement | ts.JsxSelfClosingElement, attrs: ts.JsxAttributes): void {
