@@ -1,37 +1,44 @@
-import { useRef, useState, type ReactElement, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { Box, Text, useInput } from "ink";
+import { fuzzyFilter } from "../fuzzy.ts";
+import { DockHint, DockTitle, InputBox } from "./InputBox.tsx";
 
-/** Hard cap on visible rows, regardless of `max`. */
-const MAX_VISIBLE = 15;
+/** Default rows the list keeps. */
+const DEFAULT_ROWS = 10;
 
 export interface SearchableListProps<T> {
   items: T[];
   /** Stable React key per item. */
   getKey: (item: T) => string;
-  /** Text the type-to-filter search matches against (case-insensitive substring). */
+  /** Text the type-to-filter search matches against, fuzzily (see {@link fuzzyFilter}). */
   getSearchText: (item: T) => string;
   /** Draw one row; `selected` is the highlighted item. */
   renderRow: (item: T, selected: boolean) => ReactNode;
   onSelect: (item: T) => void;
   /** Where the highlight starts (e.g. a prompt's default). Default 0. */
   initialIndex?: number;
-  /** Viewport size; clamped to {@link MAX_VISIBLE}. Default {@link MAX_VISIBLE}. */
-  max?: number;
-  /** Prefix for the search line. Default "search: ". */
-  searchLabel?: string;
-  /** Keep the search line on screen even when the list fits (it shows a placeholder while empty). */
-  alwaysShowSearch?: boolean;
-  /** Dim text shown on an empty, always-visible search line. */
-  searchPlaceholder?: string;
-  /** Drawn under the list for the highlighted item (`undefined` when nothing matches). */
-  renderDetail?: (item: T | undefined) => ReactNode;
+  /**
+   * Rows the list takes, always — padded when fewer items match, so filtering never changes
+   * the height of the dock. Default {@link DEFAULT_ROWS}.
+   */
+  rows?: number;
+  /** The line above the search field: what the list is for. */
+  title?: ReactNode;
+  /** Dim text in the empty search field. */
+  placeholder?: string;
+  /** The key line under the list. */
+  hint?: string;
+  /** Told the highlighted item (`undefined` when nothing matches) whenever it changes. */
+  onHighlight?: (item: T | undefined) => void;
+  /** Told of every key the list acts on — a caller can drop something it was holding on screen. */
+  onActivity?: () => void;
 }
 
 /**
- * A searchable, arrow-navigable list with a scrolling viewport. Owns search, selection, and
- * windowing; the caller owns row rendering via {@link SearchableListProps.renderRow}. The
- * `search:` line and the `+N more` footer only appear once the list overflows the viewport
- * (or the user starts typing), so short lists stay a plain arrow list.
+ * The dock's searchable list: a title, a search field, and a fixed-height window of matches
+ * under it that scrolls with the highlight. Typing filters fuzzily and puts the best match first;
+ * ↑↓ move, Enter picks, Esc clears the search. The field's right end says where you are
+ * (`3/12`), so the list needs no `+N more` rows that come and go — its height is fixed.
  */
 export function SearchableList<T>({
   items,
@@ -40,11 +47,12 @@ export function SearchableList<T>({
   renderRow,
   onSelect,
   initialIndex = 0,
-  max = MAX_VISIBLE,
-  searchLabel = "search: ",
-  alwaysShowSearch,
-  searchPlaceholder,
-  renderDetail,
+  rows = DEFAULT_ROWS,
+  title,
+  placeholder,
+  hint,
+  onHighlight,
+  onActivity,
 }: SearchableListProps<T>): ReactElement {
   // Refs hold the authoritative query/index: Ink can deliver several key events before React
   // re-renders, so the Enter handler must read refs, not a possibly-stale render closure. State
@@ -54,11 +62,15 @@ export function SearchableList<T>({
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(initialIndex);
 
-  const match = (q: string): T[] => {
-    const needle = q.toLowerCase();
-    return needle ? items.filter((it) => getSearchText(it).toLowerCase().includes(needle)) : items;
-  };
+  const match = (q: string): T[] => fuzzyFilter(items, q, getSearchText);
   const clampIndex = (i: number, len: number): number => Math.min(i, Math.max(0, len - 1));
+
+  const setSearch = (q: string): void => {
+    queryRef.current = q;
+    indexRef.current = 0;
+    setQuery(q);
+    setIndex(0);
+  };
 
   useInput((input, key) => {
     if (key.upArrow) {
@@ -72,68 +84,47 @@ export function SearchableList<T>({
       const list = match(queryRef.current);
       const picked = list[clampIndex(indexRef.current, list.length)];
       if (picked) onSelect(picked);
+      return;
     } else if (key.escape) {
-      queryRef.current = "";
-      indexRef.current = 0;
-      setQuery("");
-      setIndex(0);
+      setSearch("");
     } else if (key.backspace || key.delete) {
-      queryRef.current = queryRef.current.slice(0, -1);
-      indexRef.current = 0;
-      setQuery(queryRef.current);
-      setIndex(0);
+      setSearch(queryRef.current.slice(0, -1));
     } else if (input && !key.ctrl && !key.meta) {
-      queryRef.current += input;
-      indexRef.current = 0;
-      setQuery(queryRef.current);
-      setIndex(0);
+      setSearch(queryRef.current + input);
+    } else {
+      return;
     }
+    onActivity?.();
   });
 
   const filtered = match(query);
   const selected = clampIndex(index, filtered.length);
+  const highlighted = filtered[selected];
+  const highlightedKey = highlighted === undefined ? undefined : getKey(highlighted);
 
-  const window = Math.min(max, MAX_VISIBLE, filtered.length);
+  useEffect(() => {
+    onHighlight?.(highlighted);
+    // the key identifies the item; the callback is the caller's and changes every render
+  }, [highlightedKey]);
+
+  const height = Math.max(1, rows);
   // Slide the viewport so the selected row stays visible, without overscrolling the end.
-  let start = selected >= window ? selected - window + 1 : 0;
-  start = Math.min(start, Math.max(0, filtered.length - window));
-  const visible = filtered.slice(start, start + window);
-  const above = start;
-  const below = filtered.length - (start + window);
-
-  const overflows = items.length > Math.min(max, MAX_VISIBLE);
-  const showSearch = alwaysShowSearch || overflows || query.length > 0;
+  let start = selected >= height ? selected - height + 1 : 0;
+  start = Math.min(start, Math.max(0, filtered.length - height));
+  const visible = filtered.slice(start, start + height);
+  const where = filtered.length === 0 ? `0/${items.length}` : `${selected + 1}/${filtered.length}`;
 
   return (
     <Box flexDirection="column">
-      {showSearch ? (
-        <SearchLine label={searchLabel} query={query} placeholder={searchPlaceholder} />
-      ) : null}
-      {above > 0 ? <Text dimColor>{`↑ ${above} more`}</Text> : null}
-      {filtered.length === 0 ? <Text dimColor>no matches</Text> : null}
-      {visible.map((it, vi) => (
-        <Box key={getKey(it)}>{renderRow(it, start + vi === selected)}</Box>
-      ))}
-      {below > 0 ? <Text dimColor>{`+${below} more`}</Text> : null}
-      {renderDetail ? renderDetail(filtered[selected]) : null}
+      {title ? <DockTitle>{title}</DockTitle> : null}
+      <InputBox value={query} placeholder={placeholder} right={where} />
+      <Box flexDirection="column" height={height} overflow="hidden">
+        {filtered.length === 0 ? <Text dimColor>{"  no matches"}</Text> : null}
+        {visible.map((it, vi) => (
+          <Box key={getKey(it)}>{renderRow(it, start + vi === selected)}</Box>
+        ))}
+      </Box>
+      {hint ? <DockHint>{hint}</DockHint> : null}
     </Box>
-  );
-}
-
-/** The search line: what has been typed so far, or a dim hint while it is empty. */
-function SearchLine({
-  label,
-  query,
-  placeholder,
-}: {
-  label: string;
-  query: string;
-  placeholder: string | undefined;
-}): ReactElement {
-  return (
-    <Text dimColor>
-      {label}
-      {query ? <Text color="cyan">{query}</Text> : placeholder}
-    </Text>
   );
 }

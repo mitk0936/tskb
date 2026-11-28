@@ -1,12 +1,15 @@
 import fs from "node:fs";
 import path from "node:path";
 import { useEffect, useRef, useState, type ReactElement } from "react";
-import { Box, Text, useApp, useInput } from "ink";
-import { RunModel, type RunNode, type RunSummary } from "../../output/RunModel.ts";
+import { Box, Text, useApp, useInput, useStdout } from "ink";
+import { RunModel, type RunLine, type RunNode, type RunSummary } from "../../output/RunModel.ts";
 import { OmList } from "./views/OmList.tsx";
-import { RunView, formatDuration, type RunPhase } from "./views/RunView.tsx";
+import { RunView, formatDuration, nodeLabel, type RunPhase } from "./views/RunView.tsx";
+import { PromptView } from "./views/Prompt.tsx";
+import { DockHint, DockTitle, InputBox } from "./views/InputBox.tsx";
+import { RunResult, type FinishedRun, type ResultLine } from "./views/RunResult.tsx";
 import { recapLines, shellLine } from "./views/shellLines.ts";
-import { Scrollback, type ScrollChunk, type ScrollLine } from "./views/Scrollback.tsx";
+import { Scrollback, appendLines, type ScrollLine } from "./views/Scrollback.tsx";
 import { Spinner } from "./Spinner.tsx";
 import { redrawLoop } from "./redrawLoop.ts";
 import { openFile } from "./openFile.ts";
@@ -30,6 +33,7 @@ const REDRAW_MS = 80;
 interface Current {
   readonly om: DiscoveredOm;
   readonly session: RunSession;
+  readonly model: RunModel;
   readonly startedAt: number;
 }
 
@@ -44,20 +48,85 @@ const sameOm = (a: DiscoveredOm, b: DiscoveredOm): boolean =>
 
 const clock = (at: number): string => new Date(at).toTimeString().slice(0, 8);
 
+/** Screen height when the terminal doesn't say (a test's fake stdout, a pipe). */
+const FALLBACK_ROWS = 40;
+
+/** The terminal's size, kept current as it is resized. */
+function useScreen(): { rows: number; columns: number } {
+  const { stdout } = useStdout();
+  const read = (): { rows: number; columns: number } => ({
+    rows: stdout.rows || FALLBACK_ROWS,
+    columns: stdout.columns || 100,
+  });
+  const [size, setSize] = useState(read);
+  useEffect(() => {
+    const onResize = (): void => setSize(read());
+    stdout.on("resize", onResize);
+    return () => {
+      stdout.off("resize", onResize);
+    };
+  }, [stdout]);
+  return size;
+}
+
 /**
- * The interactive shell: pick an om, watch it run, stop it, and come back to the picker for the
- * next — the process stays up until you quit. Every run is a fresh supervised child, so a rerun
+ * The key line between runs. The result panel goes at the first key the picker takes, so it
+ * needs no key of its own here (`ctrl+n` still drops it, for the hand that knows it).
+ */
+function idleHint(last: Last | undefined): string {
+  return [
+    "↑↓ move · enter run",
+    last ? "ctrl+r rerun · ctrl+o report" : "",
+    "pgup/pgdn scroll · ctrl+c quit",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+const resultLine = ({ node, text }: RunLine): ResultLine => ({
+  from: node.path.includes("/") ? nodeLabel(node) : "om",
+  text,
+});
+
+/** What the result panel says about a finished run. */
+function finishedRun(cur: Current, v: Verdict, took: string, stopped: boolean): FinishedRun {
+  const error = v.ok ? undefined : cur.model.firstError();
+  return {
+    name: cur.om.name,
+    outcome: !v.ok ? "failed" : stopped ? "stopped" : "ok",
+    took,
+    finishedAt: clock(Date.now()),
+    summary: cur.model.summary(),
+    ...(error && { error: resultLine(error) }),
+    // the error has its own row
+    recent: cur.model
+      .recent()
+      .filter((l) => l.text !== error?.text)
+      .map(resultLine),
+  };
+}
+
+/**
+ * The interactive shell: pick an om, watch it run, read how it ended, and go back to the picker
+ * for the next — the process stays up until you quit. Every run is a fresh supervised child, so a rerun
  * always executes the current code of the om and its actions; only the picker's list comes from
  * discovery, which is redone in the background each time a run ends.
  *
- * The screen is two parts. Above, the scrollback ({@link Scrollback}): each run's header, its
- * milestones, and its verdict with the recap block a bare run prints — written once, kept by the
- * terminal. Below, the live part, the only thing redrawn: the picker, or the run box
- * ({@link RunView}) with the running nodes, a prompt, and the key line.
+ * The app takes the whole terminal (it renders on the alternate screen), laid out top to bottom
+ * in parts that each keep their height, so nothing shifts as a run streams or a search narrows:
+ *
+ * - a status bar: the om count, discovery, and whether the view is scrolled back;
+ * - the scrollback ({@link Scrollback}), filling what is left: each run's header, its
+ *   milestones, and its verdict with the recap block a bare run prints, newest at the bottom,
+ *   PgUp/PgDn to read back;
+ * - the panel: the run box ({@link RunView}) while a run is live, the result
+ *   ({@link RunResult}) once it ends — until the picker is touched — or the highlighted om;
+ * - the dock, at the foot: an input field — the picker's search over its list of oms between
+ *   runs, a prompt's question and answer while a run asks one — and the key line.
  *
  * Stopping is always a graceful teardown — the child reaps its process tree and reports a verdict
- * — and nothing here exits or moves on before that verdict. `esc` stops and returns to the
- * picker; `ctrl+c` stops and then quits, and quits straight away from the picker.
+ * — and nothing here exits or moves on before that verdict. `esc` stops and shows the result;
+ * `ctrl+c` stops and then quits, and quits straight away between runs.
  */
 export function App({
   client,
@@ -76,7 +145,10 @@ export function App({
   const { exit } = useApp();
   const [oms, setOms] = useState<DiscoveredOm[]>(initialOms ?? []);
   const [discovering, setDiscovering] = useState(false);
-  const [chunks, setChunks] = useState<readonly ScrollChunk[]>([]);
+  const [lines, setLines] = useState<readonly ScrollLine[]>([]);
+  const [scroll, setScroll] = useState(0);
+  const [pickerKey, setPickerKey] = useState(0);
+  const { rows, columns } = useScreen();
   const [current, setCurrent] = useState<Current | undefined>();
   const [phase, setPhase] = useState<RunPhase>("running");
   const [upAt, setUpAt] = useState<number | undefined>();
@@ -84,6 +156,7 @@ export function App({
   const [summary, setSummary] = useState<RunSummary | undefined>();
   const [prompt, setPrompt] = useState<PromptRequest | undefined>();
   const [last, setLast] = useState<Last | undefined>();
+  const [result, setResult] = useState<FinishedRun | undefined>();
   const [quitting, setQuitting] = useState(false);
 
   // Refs so key handlers and session callbacks see live values, not a stale render closure.
@@ -93,14 +166,14 @@ export function App({
   const lastRef = useRef<Last | undefined>(undefined);
   const omsRef = useRef<DiscoveredOm[]>(initialOms ?? []);
   const warningsRef = useRef(initialWarnings.join("\n"));
-  const chunkId = useRef(0);
   const mounted = useRef(true);
   const redrawTimer = useRef<ReturnType<typeof redrawLoop> | undefined>(undefined);
 
-  const say = (lines: readonly ScrollLine[]): void => {
-    if (lines.length === 0) return;
-    const chunk: ScrollChunk = { id: chunkId.current++, lines };
-    setChunks((c) => [...c, chunk]);
+  const say = (more: readonly ScrollLine[]): void => {
+    if (more.length === 0) return;
+    setLines((l) => appendLines(l, more));
+    // reading back: keep the same lines in view as new ones arrive below
+    setScroll((o) => (o > 0 ? o + more.length : 0));
   };
 
   const enterPhase = (p: RunPhase): void => {
@@ -163,7 +236,10 @@ export function App({
     exit();
   };
 
-  /** The run settled: its verdict and recap go to the scrollback, then the picker comes back. */
+  /**
+   * The run settled: its verdict and recap go to the scrollback, and it holds on the result
+   * panel, so the end of a run can't be missed behind a redrawn picker.
+   */
   const finish = (cur: Current, v: Verdict): void => {
     const stopped = phaseRef.current === "stopping";
     const took = formatDuration(Date.now() - cur.startedAt);
@@ -180,6 +256,8 @@ export function App({
     const done: Last = { om: cur.om, verdict: v };
     lastRef.current = done;
     setLast(done);
+    setResult(finishedRun(cur, v, took, stopped));
+    setPickerKey((k) => k + 1); // a fresh picker, highlighting the om that just ran
     currentRef.current = undefined;
     setCurrent(undefined);
     setPrompt(undefined);
@@ -200,8 +278,9 @@ export function App({
     const startedAt = Date.now();
     say([{ text: om.name, bold: true, rule: { right: clock(startedAt) } }]);
     const session = client.run(om.file);
-    const cur: Current = { om, session, startedAt };
+    const cur: Current = { om, session, model, startedAt };
     currentRef.current = cur;
+    setResult(undefined);
     enterPhase("running");
 
     // Every entry lands in the model immediately; the screen catches up on its own cadence.
@@ -302,6 +381,13 @@ export function App({
     );
   };
 
+  /** The ctrl keys that act between runs. */
+  const idleKeys: Partial<Record<string, () => void>> = {
+    r: rerun,
+    o: openReport,
+    n: () => setResult(undefined),
+  };
+
   // In raw mode Ctrl+C is a keystroke, not a signal. During a run every stop key only *requests*
   // the teardown: repeated presses are a deliberate no-op, and nothing exits before the child has
   // reaped its tree and reported — force-exiting mid-teardown would orphan its process tree
@@ -309,6 +395,13 @@ export function App({
   // teardown and the process never exits before the tree is reaped.
   useInput((input, key) => {
     const running = currentRef.current !== undefined;
+    if (key.pageUp || key.pageDown) {
+      const page = Math.max(1, Math.floor(rows / 2));
+      setScroll((o) =>
+        key.pageUp ? Math.min(Math.max(0, lines.length - 1), o + page) : Math.max(0, o - page)
+      );
+      return;
+    }
     if (key.ctrl && input === "c") {
       if (running) stop(true);
       else quit();
@@ -319,29 +412,28 @@ export function App({
       if (key.escape && !prompt) stop(false);
       return;
     }
-    if (key.ctrl && input === "r") rerun();
-    else if (key.ctrl && input === "o") openReport();
+    if (key.ctrl) idleKeys[input]?.();
   });
 
   const hint = current
     ? phase === "stopping"
       ? `stopping cleanly — waiting for the run to tear down${quitting ? ", then quitting" : ""}`
       : prompt
-        ? "enter answer · ctrl+c stop and quit"
-        : "esc stop · ctrl+c stop and quit"
-    : [
-        "↑↓ move · enter run",
-        last ? `ctrl+r rerun ${last.om.name} · ctrl+o report` : "",
-        "ctrl+c quit",
-      ]
-        .filter(Boolean)
-        .join(" · ");
+        ? "enter answer · esc clear · ctrl+c stop and quit"
+        : "esc stop · ctrl+c stop and quit · pgup/pgdn scroll"
+    : idleHint(last);
 
   return (
-    <>
-      <Scrollback chunks={chunks} />
+    <Box flexDirection="column" height={rows} width={columns}>
+      <StatusBar
+        oms={oms.length}
+        discovering={discovering}
+        scrolled={scroll}
+        total={lines.length}
+      />
+      <Scrollback lines={lines} offset={scroll} />
       {current ? (
-        <Box flexDirection="column">
+        <>
           <RunView
             name={current.om.name}
             phase={phase}
@@ -349,22 +441,68 @@ export function App({
             upAt={upAt}
             nodes={nodes}
             summary={summary}
-            prompt={prompt}
-            onAnswer={(value) => {
-              if (prompt) current.session.answer(prompt.id, value);
-              setPrompt(undefined);
-            }}
           />
-          <Text dimColor>{hint}</Text>
-        </Box>
+          {prompt ? (
+            <PromptView
+              key={prompt.id}
+              request={prompt}
+              hint={hint}
+              onAnswer={(value) => {
+                current.session.answer(prompt.id, value);
+                setPrompt(undefined);
+              }}
+            />
+          ) : (
+            <Box flexDirection="column" flexShrink={0}>
+              <DockTitle>
+                <Text dimColor>{`${current.om.name} is running · nothing to answer`}</Text>
+              </DockTitle>
+              <InputBox value="" idle />
+              <DockHint>{hint}</DockHint>
+            </Box>
+          )}
+        </>
       ) : (
         <OmList
+          key={pickerKey}
           oms={oms}
           onSelect={run}
           hint={hint}
-          status={discovering ? <Spinner label="rediscovering…" /> : undefined}
+          rows={Math.max(3, Math.min(10, Math.floor(rows / 3)))}
+          initial={last?.om}
+          panel={result ? <RunResult run={result} /> : undefined}
+          onActivity={() => setResult(undefined)}
         />
       )}
-    </>
+    </Box>
+  );
+}
+
+/** The top line: the om count, a rediscovery in flight, and how far back the view is scrolled. */
+function StatusBar({
+  oms,
+  discovering,
+  scrolled,
+  total,
+}: {
+  oms: number;
+  discovering: boolean;
+  scrolled: number;
+  total: number;
+}): ReactElement {
+  return (
+    <Box flexShrink={0}>
+      <Box flexGrow={1}>
+        <Text wrap="truncate-end">
+          <Text bold>omkit</Text>
+          <Text dimColor>{` · ${oms} om${oms === 1 ? "" : "s"}`}</Text>
+          {discovering ? <Text dimColor>{"  "}</Text> : null}
+          {discovering ? <Spinner label="rediscovering…" /> : null}
+        </Text>
+      </Box>
+      {scrolled > 0 ? (
+        <Text color="yellow">{`↑ ${Math.min(scrolled, total)} lines back · pgdn to return`}</Text>
+      ) : null}
+    </Box>
   );
 }

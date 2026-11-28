@@ -292,7 +292,7 @@ function definitionSources(root: NodeView, projectDir: string): Record<string, s
 /**
  * The deepest statement containing `pos`. For an action's `.run(…)` line that is the whole
  * `export const x = action(…)…` statement (nothing nests the chain); for a call site inside a
- * body — `await step("x", async () => …)`, `await command(…)` — it is that one statement, the
+ * body — `await intent("x", async () => …)`, `await command(…)` — it is that one statement, the
  * callback included, rather than the om that happens to contain it.
  */
 function innermostStatement(
