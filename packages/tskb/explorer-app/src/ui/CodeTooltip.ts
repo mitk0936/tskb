@@ -208,6 +208,7 @@ const hljsReady = (async () => {
     { default: bash },
     { default: graphql },
     { default: javascript },
+    { default: typescript },
     { default: markdown },
   ] = await Promise.all([
     import("highlight.js/lib/core"),
@@ -220,6 +221,7 @@ const hljsReady = (async () => {
     import("highlight.js/lib/languages/bash"),
     import("highlight.js/lib/languages/graphql"),
     import("highlight.js/lib/languages/javascript"),
+    import("highlight.js/lib/languages/typescript"),
     import("highlight.js/lib/languages/markdown"),
   ]);
   hljs.registerLanguage("json", json);
@@ -232,9 +234,29 @@ const hljsReady = (async () => {
   hljs.registerLanguage("bash", bash);
   hljs.registerLanguage("graphql", graphql);
   hljs.registerLanguage("javascript", javascript);
+  hljs.registerLanguage("typescript", typescript);
   hljs.registerLanguage("markdown", markdown);
   return hljs;
 })();
+
+/**
+ * Colours the doc `<Snippet>` blocks under `root` — the extractor emits them as plain
+ * `pre.tskb-snippet` text, and they are always TypeScript (they come from a `.tskb.tsx` file).
+ */
+export async function highlightSnippets(root: HTMLElement): Promise<void> {
+  const blocks = root.querySelectorAll<HTMLElement>("pre.tskb-snippet > code:not(.hljs)");
+  if (!blocks.length) return;
+  const hljs = await hljsReady;
+  for (const code of blocks) {
+    // the view may have been replaced while the highlight chunk loaded
+    if (!code.isConnected) continue;
+    code.innerHTML = hljs.highlight(code.textContent ?? "", {
+      language: "typescript",
+      ignoreIllegals: true,
+    }).value;
+    code.classList.add("hljs");
+  }
+}
 
 // GitHub-light token colours — injected once into <head> by mountCodeTooltip.
 const HLJS_CSS = `

@@ -46,6 +46,9 @@
       "M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM12 2v3M12 19v3M2 12h3M19 12h3M12 10.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z",
     code: "M8 7l-5 5 5 5M16 7l5 5-5 5",
     external: "M14 4h6v6M20 4l-9 9M18 14v6H4V6h6",
+    eye: "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
+    eyeOff:
+      "M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-2.9 3.9M6.6 6.6C3.9 8.4 2 12 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2",
   };
   const svgIcon = (name, extra) =>
     `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"${
@@ -451,11 +454,9 @@
       lowerTab: "snapshots",
       filter: "",
       pin: null,
-      details: true,
     };
-    // Deep, wide runs start collapsed below the second level so the first screen stays readable.
-    if (model.nodes.length > 60)
-      for (const n of model.nodes) if (n.depth >= 2 && n.children.length) state.collapsed.add(n.id);
+    // Only the om itself starts open: its top-level actions are listed, each one collapsed.
+    for (const n of model.nodes) if (n.depth >= 1 && n.children.length) state.collapsed.add(n.id);
 
     app.innerHTML = shellHtml(model);
     const el = {
@@ -469,8 +470,6 @@
       flow: app.querySelector(".flow-view"),
       details: app.querySelector(".details"),
       lower: app.querySelector(".lower"),
-      overview: app.querySelector(".overview svg"),
-      range: app.querySelector(".overview .range"),
       windowSel: app.querySelector("#window"),
     };
     const tip = document.createElement("div");
@@ -632,11 +631,11 @@
       const guides = Array.from({ length: n.depth }, () => '<span class="guide"></span>').join("");
       const open = !state.collapsed.has(n.id);
       const twist = n.children.length
-        ? `<button class="twist ${open ? "open" : ""}" title="${open ? "Collapse" : "Expand"}">${svgIcon("chevron")}</button>`
+        ? `<button class="twist ${open ? "open" : ""}" aria-label="${open ? "Collapse" : "Expand"}">${svgIcon("chevron")}</button>`
         : '<span class="twist"></span>';
       const color = colorOf(n);
       const tags = chipsHtml(n.v.tags, TREE_TAGS, 18);
-      return `<div class="row ${state.selected === n.id ? "selected" : ""}" data-id="${esc(n.id)}" title="${esc(n.v.path)}">
+      return `<div class="row ${state.selected === n.id ? "selected" : ""}" data-id="${esc(n.id)}">
         <div class="name" style="padding-left:${n.depth ? 4 : 10}px">${guides}${twist}
           <span class="icon" style="color:${color};background:${alpha(color, 0.16)}">${svgIcon(iconOf(n))}</span>
           <span class="lines">
@@ -695,7 +694,6 @@
       const x = xz();
       updateAxis(x);
       updateWindowLabel(x);
-      updateOverviewBrush(x);
       if (state.view === "timeline" && chartSvg) drawRows(x);
     }
 
@@ -1034,8 +1032,20 @@
     let flowPos = new Map();
     let flowBounds = null;
     // Lanes shown at full strength, by parent id; the rest are dimmed to cut the noise. Only the
-    // root's starts that way — each lane's toggle (on its parent link) flips just its own items.
+    // root's starts that way. Showing a lane shows the lanes on its path up to the root; hiding
+    // one hides every lane nested under it.
     const flowOpen = new Set([model.root.id]);
+    function toggleLane(n) {
+      if (flowOpen.has(n.id)) {
+        (function hide(m) {
+          flowOpen.delete(m.id);
+          m.children.forEach(hide);
+        })(n);
+      } else {
+        for (let m = n; m; m = m.parent) flowOpen.add(m.id);
+      }
+      applyFlowDim();
+    }
     /** Dims every lane element (`data-lane` = its parent's id) whose lane is not open. */
     function applyFlowDim() {
       d3.select(el.flow)
@@ -1048,9 +1058,9 @@
         .classed("open", function () {
           return flowOpen.has(this.dataset.for);
         })
-        .select("text")
-        .text(function () {
-          return flowOpen.has(this.parentNode.dataset.for) ? "−" : "+";
+        .select("path")
+        .attr("d", function () {
+          return ICON[flowOpen.has(this.parentNode.parentNode.dataset.for) ? "eye" : "eyeOff"];
         });
     }
     const FLOW = { CW: 250, CH: 58, TAGS_H: 18, GX: 64, GY: 26, LANE_DX: 22, TW: 46, TH: 28 };
@@ -1320,20 +1330,24 @@
         })
         .on("click", (ev, l) => {
           ev.stopPropagation();
-          if (!flowOpen.delete(l.parent.id)) flowOpen.add(l.parent.id);
-          applyFlowDim();
+          toggleLane(l.parent);
+          hideTip();
         })
         .on("dblclick", (ev) => ev.stopPropagation())
         .on("mouseenter", (ev, l) =>
           showTip(
             ev,
-            `${flowOpen.has(l.parent.id) ? "Dim" : "Highlight"} ${l.parent.children.length} child action${l.parent.children.length === 1 ? "" : "s"}`
+            `${flowOpen.has(l.parent.id) ? "Hide" : "Show"} ${l.parent.children.length} child action${l.parent.children.length === 1 ? "" : "s"}`
           )
         )
         .on("mousemove", (ev) => moveTip(ev))
         .on("mouseleave", hideTip);
-      laneBtn.append("circle").attr("r", 8);
-      laneBtn.append("text").attr("text-anchor", "middle").attr("y", 4);
+      laneBtn.append("circle").attr("r", 9);
+      laneBtn
+        .append("g")
+        .attr("class", "eye")
+        .attr("transform", "translate(-6,-6) scale(0.5)")
+        .append("path");
 
       // snapshot chips — on lane arrows, and in strips under leaf cards
       const chipLayer = flowG.append("g").attr("class", "flow-shots");
@@ -1487,60 +1501,10 @@
       (instant ? svg : svg.transition().duration(250)).call(flowZoom.transform, t);
     }
 
-    // ── overview minimap ──
-    let ovBrush = null;
-    let ovX = null;
-    let brushing = false;
-    function renderOverview() {
-      const svg = d3.select(el.overview);
-      svg.selectAll("*").remove();
-      const w = el.overview.clientWidth || 220;
-      const h = el.overview.clientHeight || 120;
-      ovX = d3.scaleLinear().domain(baseX.domain()).range([0, w]);
-      const rowH = Math.max(1.5, Math.min(7, (h - 6) / model.nodes.length));
-      svg
-        .append("g")
-        .selectAll("rect")
-        .data(model.nodes)
-        .join("rect")
-        .attr("x", (n) => ovX(n.start))
-        .attr("width", (n) => Math.max(1, ovX(n.end) - ovX(n.start)))
-        .attr("y", (_n, i) => 3 + i * rowH)
-        .attr("height", Math.max(1, rowH - 1))
-        .attr("rx", Math.min(2, rowH / 2))
-        .attr("fill", (n) => colorOf(n));
-      ovBrush = d3
-        .brushX()
-        .extent([
-          [0, 0],
-          [w, h],
-        ])
-        .on("start", (ev) => {
-          if (ev.sourceEvent) brushing = true;
-        })
-        .on("brush end", (ev) => {
-          if (ev.type === "end") brushing = false;
-          if (!ev.sourceEvent || !ev.selection) return;
-          const [a, b] = ev.selection.map(ovX.invert);
-          zoomToDomain(a, b);
-        });
-      svg.append("g").attr("class", "brush").call(ovBrush);
-      el.range.textContent = `0s – ${fmtTick(model.span)} (${fmtDur(model.root.duration)} body)`;
-      updateOverviewBrush(xz());
-    }
-    function updateOverviewBrush(x) {
-      if (!ovBrush || !ovX || brushing) return;
-      const [a, b] = x.domain();
-      const s = [Math.max(0, ovX(a)), Math.min(ovX.range()[1], ovX(b))];
-      d3.select(el.overview).select("g.brush").call(ovBrush.move, s);
-    }
-
     // ── selection + details ──
     function select(id, tab) {
       state.selected = id;
       if (tab) state.detailOpen.add(tab);
-      state.details = true;
-      el.main.classList.remove("no-details");
       el.tree
         .querySelectorAll(".row")
         .forEach((r) => r.classList.toggle("selected", r.dataset.id === id));
@@ -1628,7 +1592,7 @@
       const color = colorOf(n);
       const call = callOf(n);
       el.details.innerHTML = `
-        <div class="dh">Action details <button class="x" title="Close">${svgIcon("close", ' width="16" height="16"')}</button></div>
+        <div class="dh">Action details</div>
         <div class="who">
           <span class="icon" style="color:${color};background:${alpha(color, 0.16)}">${svgIcon(iconOf(n))}</span>
           <span class="nm" title="${esc(n.name)}">${esc(displayName(n))}</span>
@@ -1686,11 +1650,6 @@
       el.details.querySelectorAll("[data-tip-text]").forEach((a) => {
         a.addEventListener("mouseenter", (ev) => showTip(ev, esc(a.dataset.tipText)));
         a.addEventListener("mouseleave", hideTip);
-      });
-      el.details.querySelector(".x").addEventListener("click", () => {
-        state.details = false;
-        el.main.classList.add("no-details");
-        relayout();
       });
       // which sections are open is a preference: it carries over from action to action
       el.details.querySelectorAll("details[data-sec]").forEach((d) =>
@@ -2339,8 +2298,11 @@
     function siteLabel(n) {
       return userSite(n) === n.v.definedAt ? "Defined at" : "Called at";
     }
+    /** The module `site` is in, whole, with the extent of the statement holding it. */
     function codeOf(site) {
-      return site && model.data.code ? model.data.code[site] : undefined;
+      const c = site && model.data.code ? model.data.code[site] : undefined;
+      const mod = c && model.data.modules ? model.data.modules[c.module] : undefined;
+      return mod ? { ...mod, start: 1, from: c.from, to: c.to } : undefined;
     }
     /**
      * How the user's code launched `n`, read off the source at its call site: the variable it
@@ -2496,10 +2458,11 @@
     function codeHtml(site) {
       const c = codeOf(site);
       const line = Number((/:(\d+)(?::\d+)?$/.exec(site) || [])[1]);
-      const lines = highlight(c.text).map(
-        (html, i) =>
-          `<div class="cl${c.start + i === line ? " at" : ""}"><span class="ln">${c.start + i}</span><span class="lc">${html || " "}</span></div>`
-      );
+      const lines = highlight(c.text).map((html, i) => {
+        const ln = c.start + i;
+        const cls = ln === line ? " at" : ln >= c.from && ln <= c.to ? " in" : "";
+        return `<div class="cl${cls}"><span class="ln">${ln}</span><span class="lc">${html || " "}</span></div>`;
+      });
       return `<div class="cp-code">${lines.join("")}</div>${c.truncated ? '<div class="muted cp-more">Cut short — open the file for the rest.</div>' : ""}`;
     }
     function promptHtml(p) {
@@ -2629,9 +2592,10 @@
       lastEv = ev;
       if (tip.hidden) return;
       const pad = 14;
+      const drop = 22; // below the cursor, clear of its pointer
       const r = tip.getBoundingClientRect();
       let x = ev.clientX + pad;
-      let y = ev.clientY + pad;
+      let y = ev.clientY + drop;
       if (x + r.width > window.innerWidth - 8) x = ev.clientX - r.width - pad;
       if (y + r.height > window.innerHeight - 8) y = ev.clientY - r.height - pad;
       tip.style.left = `${x}px`;
@@ -2648,7 +2612,6 @@
       measure();
       if (state.view === "timeline") renderTimeline();
       if (state.view === "flow") renderFlow();
-      renderOverview();
     }
     function relayout() {
       const keep = state.zoom;
@@ -2656,6 +2619,54 @@
       state.zoom = keep;
       renderAll();
     }
+    // ── split handles ──
+    const SPLIT = { mainMin: 240, bottomMin: 120, detailsMin: 240, chartMin: 320 };
+    /**
+     * Drags a split handle: `size(ev, rect)` turns the pointer into the panel's new size, written
+     * to `prop` on `host`; the timeline relayouts once per frame while it moves.
+     */
+    function bindSplit(handle, axis, host, prop, size) {
+      handle.addEventListener("pointerdown", (ev) => {
+        if (ev.button !== 0) return;
+        ev.preventDefault();
+        handle.setPointerCapture(ev.pointerId);
+        handle.classList.add("dragging");
+        document.body.classList.add(`resizing-${axis}`);
+        hideTip();
+        let frame = 0;
+        const move = (e) => {
+          host.style.setProperty(prop, `${Math.round(size(e, host.getBoundingClientRect()))}px`);
+          // the flow's svg fills its card; only the timeline is drawn to a measured width
+          cancelAnimationFrame(frame);
+          if (state.view === "timeline") frame = requestAnimationFrame(relayout);
+        };
+        const up = () => {
+          handle.removeEventListener("pointermove", move);
+          handle.removeEventListener("pointerup", up);
+          handle.removeEventListener("pointercancel", up);
+          handle.classList.remove("dragging");
+          document.body.classList.remove(`resizing-${axis}`);
+        };
+        handle.addEventListener("pointermove", move);
+        handle.addEventListener("pointerup", up);
+        handle.addEventListener("pointercancel", up);
+      });
+    }
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+    // the bottom strip's height: what is below the pointer, leaving main at least its minimum
+    bindSplit(app.querySelector(".split-y"), "y", app, "--bottom-h", (e, r) => {
+      const top = el.main.getBoundingClientRect().top;
+      return clamp(
+        r.bottom - 14 - e.clientY - 5,
+        SPLIT.bottomMin,
+        r.bottom - 14 - 10 - top - SPLIT.mainMin
+      );
+    });
+    // the details panel's width: what is right of the pointer, leaving the chart its minimum
+    bindSplit(app.querySelector(".split-x"), "x", el.main, "--details-w", (e, r) =>
+      clamp(r.right - e.clientX - 5, SPLIT.detailsMin, r.width - 10 - SPLIT.chartMin)
+    );
+
     let resizeTimer = 0;
     window.addEventListener("resize", () => {
       clearTimeout(resizeTimer);
@@ -2760,11 +2771,12 @@
           </div>
         </section>
         <aside class="card details"></aside>
+        <div class="split split-x" role="separator" aria-orientation="vertical" aria-label="Resize details"></div>
       </div>
       <div class="bottom">
         <section class="card lower"></section>
-        <section class="card overview"><h3>Overview</h3><div class="range"></div><svg></svg></section>
-      </div>`;
+      </div>
+      <div class="split split-y" role="separator" aria-orientation="horizontal" aria-label="Resize bottom panel"></div>`;
   }
   function legendItem(color, label, shape) {
     const c = `var(${color})`;

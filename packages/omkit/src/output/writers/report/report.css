@@ -126,7 +126,8 @@ button {
   display: grid;
   gap: 10px;
   padding: 12px 14px 14px;
-  grid-template-rows: auto minmax(0, 1fr) 230px;
+  grid-template-rows: auto minmax(0, 1fr) var(--bottom-h, 230px);
+  position: relative;
 }
 .top {
   display: flex;
@@ -220,10 +221,8 @@ button {
   display: grid;
   gap: 10px;
   min-height: 0;
-  grid-template-columns: minmax(0, 1fr) 320px;
-}
-.main.no-details {
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) var(--details-w, 320px);
+  position: relative;
 }
 .card {
   background: var(--panel);
@@ -581,9 +580,12 @@ button {
   stroke: var(--text-3);
   stroke-width: 1.2;
 }
-.lane-btn text {
-  fill: var(--text-2);
-  font: 700 12px var(--mono);
+.lane-btn .eye {
+  fill: none;
+  stroke: var(--text-2);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
   pointer-events: none;
 }
 .lane-btn:not(.open) circle {
@@ -592,8 +594,8 @@ button {
 .lane-btn:hover circle {
   stroke: var(--accent);
 }
-.lane-btn:hover text {
-  fill: var(--accent);
+.lane-btn:hover .eye {
+  stroke: var(--accent);
 }
 
 /* ── details ────────────────────────────────────────────── */
@@ -608,13 +610,6 @@ button {
   justify-content: space-between;
   padding: 10px 14px;
   font-weight: 600;
-}
-.details .x {
-  border: 0;
-  background: none;
-  cursor: pointer;
-  color: var(--text-2);
-  padding: 2px;
 }
 .details .who {
   display: flex;
@@ -885,11 +880,47 @@ pre.code {
   color: var(--text-3);
 }
 
+/* ── split handles: each sits in the gap it resizes ─────── */
+.split {
+  position: absolute;
+  z-index: 6;
+  border-radius: 3px;
+  transition: background 0.12s;
+}
+.split:hover,
+.split.dragging {
+  background: var(--accent-soft);
+}
+.split-y {
+  left: 14px;
+  right: 14px;
+  bottom: calc(var(--bottom-h, 230px) + 16px);
+  height: 6px;
+  cursor: row-resize;
+}
+.split-x {
+  top: 0;
+  bottom: 0;
+  right: calc(var(--details-w, 320px) + 2px);
+  width: 6px;
+  cursor: col-resize;
+}
+body.resizing-y,
+body.resizing-y * {
+  cursor: row-resize !important;
+  user-select: none;
+}
+body.resizing-x,
+body.resizing-x * {
+  cursor: col-resize !important;
+  user-select: none;
+}
+
 /* ── bottom strip ───────────────────────────────────────── */
 .bottom {
   display: grid;
   gap: 10px;
-  grid-template-columns: minmax(0, 1fr) 250px;
+  grid-template-columns: minmax(0, 1fr);
   min-height: 0;
 }
 .lower {
@@ -1030,8 +1061,7 @@ table.list tr:hover td {
   border-radius: 8px;
   box-shadow: var(--shadow);
 }
-.legend h3,
-.overview h3 {
+.legend h3 {
   margin: 0 0 10px;
   font-size: 13px;
   font-weight: 600;
@@ -1048,28 +1078,6 @@ table.list tr:hover td {
   color: var(--text-2);
   font-size: 12px;
 }
-.overview {
-  padding: 10px 14px;
-  display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr);
-}
-.overview .range {
-  color: var(--text-2);
-  font-size: 11px;
-  text-align: right;
-  margin-bottom: 4px;
-  font-variant-numeric: tabular-nums;
-}
-.overview svg {
-  width: 100%;
-  height: 100%;
-  display: block;
-}
-.overview .brush .selection {
-  fill: var(--accent-soft);
-  stroke: var(--text-2);
-}
-
 /* ── floating ───────────────────────────────────────────── */
 .tip {
   position: fixed;
@@ -1456,6 +1464,9 @@ a.icon-btn {
   display: grid;
   grid-template-columns: 48px auto;
   white-space: pre;
+}
+.code-pop .cl.in {
+  background: color-mix(in srgb, var(--accent-soft) 45%, transparent);
 }
 .code-pop .cl.at {
   background: var(--accent-soft);
@@ -1943,10 +1954,7 @@ a.icon-btn {
 }
 
 @media (max-width: 1100px) {
-  .bottom {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .overview {
+  .split-x {
     display: none;
   }
   .main {

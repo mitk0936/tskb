@@ -83,7 +83,8 @@ export function extractFromTsxFile(
   const { html, refs, docMeta, relations, flows } = new JsxExtractor(
     constantRefs,
     constantValues,
-    registry
+    registry,
+    checker
   ).extract(defaultExport);
 
   const relativePath = path.relative(process.cwd(), sourceFile.fileName).replace(/\\/g, "/");
