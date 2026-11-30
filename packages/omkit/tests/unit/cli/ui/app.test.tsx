@@ -94,10 +94,10 @@ describe("App", () => {
     await waitFor(() => frame().includes("esc stop")); // and the run is live again
   });
 
-  test("a run that finishes on its own shows its result over the picker until the picker is used", async () => {
+  test("a run that finishes on its own shows its result, without the picker, until ctrl+n", async () => {
     // The shell does not exit after a run: the verdict and the recap block a bare run prints are
-    // written to the scrollback, and the result panel says how it ended, above the picker's
-    // search — which takes keys at once. Only quitting reports the verdict.
+    // written to the scrollback, and the result panel says how it ended, over an idle dock — the
+    // picker stays away until ctrl+n. Only quitting reports the verdict.
     const { session, settle } = fakeSession();
     const onExit = vi.fn();
     const { frame, stdin } = await startRun(fakeClient(session), onExit);
@@ -112,11 +112,17 @@ describe("App", () => {
     expect(frame()).toContain("✓ dev · ok");
     expect(frame()).toContain("main log  → /runs/z/main.log");
     expect(frame()).toContain("report    → /runs/z/report.html");
-    expect(frame()).toContain("type to filter oms"); // the picker's search is up under it
+    expect(frame()).not.toContain("type to filter oms"); // no picker under it
+    expect(frame()).toContain("ctrl+n new run");
     expect(onExit).not.toHaveBeenCalled();
 
-    stdin.write("d"); // using the picker drops the panel for the highlighted om's details
+    stdin.write("d"); // typing does not bring the picker back
+    await new Promise((r) => setTimeout(r, 50));
+    expect(frame()).toContain("✓ dev completed");
+
+    stdin.write("\x0e"); // Ctrl+N drops the result for the picker and the highlighted om's details
     await waitFor(() => !frame().includes("✓ dev completed"));
+    expect(frame()).toContain("type to filter oms");
     expect(frame()).toContain("Defined");
     expect(frame()).toContain("✓ dev · ok"); // the record stays in the scrollback
 
@@ -218,7 +224,7 @@ describe("App", () => {
     first.settle({ ok: false, folder: "/runs/1", summary: [] });
     await waitFor(() => frame().includes("✗ dev failed"));
     expect(frame()).toContain("✗ dev · failed");
-    await waitFor(() => frame().includes("added")); // rediscovered after the run
+    await waitFor(() => frame().includes("2 oms")); // rediscovered after the run
 
     stdin.write("\x12"); // Ctrl+R
     await waitFor(() => run.mock.calls.length === 2);

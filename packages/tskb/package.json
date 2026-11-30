@@ -1,6 +1,6 @@
 {
   "name": "tskb",
-  "version": "0.7.14",
+  "version": "0.7.15",
   "description": "TS Knowledge Base. A TypeScript-native DSL for expressing architectural intent as typed declarations. Produces renderable docs/diagrams and a queryable knowledge graph, supporting type-checked snippet references, semantic relations, and constraints.",
   "type": "module",
   "bin": {
@@ -24,7 +24,7 @@
   },
   "scripts": {
     "build:explorer": "vite build --config explorer-app/vite.config.ts",
-    "build:lib": "tsc",
+    "build:lib": "tsc && node -e \"require('fs').chmodSync('dist/cli/index.js', 0o755)\"",
     "build": "npm run build:explorer && npm run build:lib",
     "dev": "tsc --watch",
     "dev:explorer": "vite --config explorer-app/vite.config.ts",

@@ -73,7 +73,8 @@ export class JsxExtractor {
   constructor(
     private readonly constantRefs: ConstantRefMap,
     private readonly constantValues: ConstantValueMap,
-    private readonly registry?: ExtractedRegistry
+    private readonly registry?: ExtractedRegistry,
+    private readonly checker?: ts.TypeChecker
   ) {}
 
   extract(node: ts.Node): {
@@ -206,7 +207,7 @@ export class JsxExtractor {
   }
 
   private handleSnippet(attrs: ts.JsxAttributes): void {
-    const code = getCodeAttribute(attrs);
+    const code = getCodeAttribute(attrs, this.checker);
     if (code !== undefined) {
       this.html += `<pre class="tskb-snippet"><code>${escapeHtml(code)}</code></pre>`;
     }

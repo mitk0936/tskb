@@ -91,7 +91,7 @@ export async function writeReport(file: string, input: ReportInput): Promise<voi
     folder: input.folder,
     projectRoot: root,
     sources: definitionSources(input.run.root, root),
-    code: await definitionCode(input.run.root),
+    ...(await definitionCode(input.run.root)),
     library: librarySites(input.run.root),
     generatedAt: Date.now(),
     run: input.run,
@@ -366,25 +366,33 @@ function librarySites(root: NodeView): string[] {
   return [...out];
 }
 
-/** A definition's source, as the viewer's `<>` popover shows it. */
-interface DefinitionCode {
-  /** 1-based line the excerpt starts at. */
-  readonly start: number;
+/** A source file the viewer's `<>` popover shows — whole, so a site is read in its module. */
+interface ModuleCode {
   readonly text: string;
   readonly lang: "ts" | "js";
   readonly truncated?: boolean;
 }
 
-/** Longest excerpt shown per definition; a body past this is cut, and says so. */
-const CODE_LINES = 300;
+/** A site in a {@link ModuleCode}: the top-level statement holding it, as 1-based lines. */
+interface SiteCode {
+  readonly module: string;
+  readonly from: number;
+  readonly to: number;
+}
+
+/** Longest module embedded; a file past this is cut, and says so. */
+const MODULE_LINES = 3000;
 
 /**
- * Each distinct `definedAt` site → the source of the definition there: the whole top-level
- * statement holding that line (`export const x = action(…)…run(…)`, or the `om(…).run(…)` call),
- * found with the TypeScript parser so it is the real extent, not a guess at one. A site whose
- * file is gone or unparseable gets a window of lines around it instead, or nothing.
+ * Each distinct `definedAt` / `calledAt` site → the module it is in, and the extent of the
+ * statement holding that line there (`export const x = action(…)…run(…)`, or the `om(…).run(…)`
+ * call), found with the TypeScript parser so it is the real extent, not a guess at one. A site
+ * whose file is unparseable gets a window of lines around it instead; one whose file is gone,
+ * nothing. Each file is embedded once, however many sites it holds.
  */
-async function definitionCode(root: NodeView): Promise<Record<string, DefinitionCode>> {
+async function definitionCode(
+  root: NodeView
+): Promise<{ modules: Record<string, ModuleCode>; code: Record<string, SiteCode> }> {
   const sites = new Set<string>();
   const visit = (n: NodeView): void => {
     if (n.definedAt) sites.add(n.definedAt);
@@ -392,10 +400,11 @@ async function definitionCode(root: NodeView): Promise<Record<string, Definition
     n.children.forEach(visit);
   };
   visit(root);
-  if (sites.size === 0) return {};
+  const modules: Record<string, ModuleCode> = {};
+  const code: Record<string, SiteCode> = {};
+  if (sites.size === 0) return { modules, code };
   // Loaded only here: the parser is heavy, and a run that never writes a report never pays for it.
   const ts = (await import("typescript")).default;
-  const out: Record<string, DefinitionCode> = {};
   const texts = new Map<string, string | null>();
   for (const site of sites) {
     const m = /^(.*):(\d+)(?::\d+)?$/.exec(site);
@@ -405,18 +414,19 @@ async function definitionCode(root: NodeView): Promise<Record<string, Definition
     if (!texts.has(file)) texts.set(file, await readFile(file, "utf8").catch(() => null));
     const text = texts.get(file);
     if (!text) continue;
-    const lang = /\.[cm]?tsx?$/i.test(file) ? "ts" : "js";
     const lines = text.split(/\r?\n/);
+    if (!modules[file]) {
+      const truncated = lines.length > MODULE_LINES;
+      modules[file] = {
+        text: truncated ? lines.slice(0, MODULE_LINES).join("\n") : lines.join("\n"),
+        lang: /\.[cm]?tsx?$/i.test(file) ? "ts" : "js",
+        ...(truncated ? { truncated } : {}),
+      };
+    }
     const { from, to } = excerptRange(ts, file, text, line, lines.length);
-    const truncated = to - from + 1 > CODE_LINES;
-    out[site] = {
-      start: from,
-      text: lines.slice(from - 1, truncated ? from - 1 + CODE_LINES : to).join("\n"),
-      lang,
-      ...(truncated ? { truncated } : {}),
-    };
+    code[site] = { module: file, from, to };
   }
-  return out;
+  return { modules, code };
 }
 
 async function walk(dir: string, depth = 0): Promise<string[]> {

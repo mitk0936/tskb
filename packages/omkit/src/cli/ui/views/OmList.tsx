@@ -25,8 +25,7 @@ export const PICKER_ROWS = 10;
  *
  * Each row is the om's name and its summary (or, without one, its path); the search matches
  * both. Above the dock, the highlighted om: its summary, where it is defined, and the actions its
- * body calls with their tags — the same outline the skill file shows. `panel`, when given, stands
- * in for that until the list is touched (the shell's result of the run that just ended).
+ * body calls with their tags — the same outline the skill file shows.
  *
  * Rows are ordered by {@link byNesting} from the working directory — the same root the paths
  * are rendered from, so the oms nearest the top of the project come first, deeper ones after,
@@ -37,8 +36,6 @@ export function OmList({
   onSelect,
   hint = "↑↓ move · enter run · esc clears search · ctrl+c quit",
   rows = PICKER_ROWS,
-  panel,
-  onActivity,
   initial,
 }: {
   oms: DiscoveredOm[];
@@ -46,10 +43,6 @@ export function OmList({
   hint?: string;
   /** Rows for the list; clamped to the number of oms. */
   rows?: number;
-  /** Shown above the dock in place of the highlighted om's details. */
-  panel?: ReactNode;
-  /** Told of every key the list acts on. */
-  onActivity?: () => void;
   /** The om to highlight first — the one that just ran, so Enter runs it again. */
   initial?: Pick<DiscoveredOm, "file" | "name">;
 }): ReactElement {
@@ -72,14 +65,13 @@ export function OmList({
 
   return (
     <Box flexDirection="column" flexShrink={0}>
-      {panel ?? (highlighted ? <OmDetail om={highlighted} root={root} /> : null)}
+      {highlighted ? <OmDetail om={highlighted} root={root} /> : null}
       <SearchableList
         items={sorted}
         getKey={(o) => `${o.file}\0${o.name}`}
         getSearchText={(o) => `${o.name} ${o.summary ?? ""}`}
         onSelect={onSelect}
         onHighlight={setHighlighted}
-        onActivity={onActivity}
         initialIndex={initialIndex}
         rows={Math.max(1, Math.min(rows, sorted.length))}
         placeholder="type to filter oms by name or summary"

@@ -69,13 +69,10 @@ function useScreen(): { rows: number; columns: number } {
   return size;
 }
 
-/**
- * The key line between runs. The result panel goes at the first key the picker takes, so it
- * needs no key of its own here (`ctrl+n` still drops it, for the hand that knows it).
- */
-function idleHint(last: Last | undefined): string {
+/** The key line between runs: on the result of the last one, or in the picker. */
+function idleHint(last: Last | undefined, onResult: boolean): string {
   return [
-    "↑↓ move · enter run",
+    onResult ? "ctrl+n new run" : "↑↓ move · enter run",
     last ? "ctrl+r rerun · ctrl+o report" : "",
     "pgup/pgdn scroll · ctrl+c quit",
   ]
@@ -120,9 +117,10 @@ function finishedRun(cur: Current, v: Verdict, took: string, stopped: boolean): 
  *   milestones, and its verdict with the recap block a bare run prints, newest at the bottom,
  *   PgUp/PgDn to read back;
  * - the panel: the run box ({@link RunView}) while a run is live, the result
- *   ({@link RunResult}) once it ends — until the picker is touched — or the highlighted om;
+ *   ({@link RunResult}) once it ends — until `ctrl+n` — or the highlighted om;
  * - the dock, at the foot: an input field — the picker's search over its list of oms between
- *   runs, a prompt's question and answer while a run asks one — and the key line.
+ *   runs, a prompt's question and answer while a run asks one, idle on a result — and the key
+ *   line. The picker's list stays away while a result is up, so `ctrl+n` is what brings it back.
  *
  * Stopping is always a graceful teardown — the child reaps its process tree and reports a verdict
  * — and nothing here exits or moves on before that verdict. `esc` stops and shows the result;
@@ -421,7 +419,7 @@ export function App({
       : prompt
         ? "enter answer · esc clear · ctrl+c stop and quit"
         : "esc stop · ctrl+c stop and quit · pgup/pgdn scroll"
-    : idleHint(last);
+    : idleHint(last, !!result);
 
   return (
     <Box flexDirection="column" height={rows} width={columns}>
@@ -462,6 +460,17 @@ export function App({
             </Box>
           )}
         </>
+      ) : result ? (
+        <>
+          <RunResult run={result} />
+          <Box flexDirection="column" flexShrink={0}>
+            <DockTitle>
+              <Text dimColor>{`${result.name} finished · ctrl+n to pick the next om`}</Text>
+            </DockTitle>
+            <InputBox value="" idle />
+            <DockHint>{hint}</DockHint>
+          </Box>
+        </>
       ) : (
         <OmList
           key={pickerKey}
@@ -470,8 +479,6 @@ export function App({
           hint={hint}
           rows={Math.max(3, Math.min(10, Math.floor(rows / 3)))}
           initial={last?.om}
-          panel={result ? <RunResult run={result} /> : undefined}
-          onActivity={() => setResult(undefined)}
         />
       )}
     </Box>
