@@ -47,7 +47,8 @@ interface Payload {
   entries: { level: string; message: string }[];
   snapshots: { name: string; value: unknown }[];
   sources: Record<string, string>;
-  code: Record<string, { start: number; text: string; lang: string }>;
+  modules: Record<string, { text: string; lang: string }>;
+  code: Record<string, { module: string; from: number; to: number }>;
   files: { name: string; curated: boolean; asset?: string; mime: string }[];
 }
 
@@ -87,12 +88,18 @@ describe("report.html", () => {
       true
     );
     for (const src of sources) expect(src).not.toMatch(/\\|:\d+$/);
-    // …and to the definition's own source: the whole om(...).run(...) statement, not a guess
+    // …and to its whole module, with the extent of the om(...).run(...) statement in it, not a guess
     const code = Object.values(payload.code);
     expect(
-      code.some(
-        (c) => c.text.includes('om("report-basic").run(') && c.text.includes("hello from child")
-      )
+      code.some((c) => {
+        const mod = payload.modules[c.module];
+        if (!mod || !mod.text.includes('describe("report.html"')) return false;
+        const stmt = mod.text
+          .split("\n")
+          .slice(c.from - 1, c.to)
+          .join("\n");
+        return stmt.includes('om("report-basic").run(') && stmt.includes("hello from child");
+      })
     ).toBe(true);
     // the loader is in the markup before any script, and d3 + the viewer are inlined
     expect(html.indexOf('id="loader"')).toBeLessThan(html.indexOf("<script"));

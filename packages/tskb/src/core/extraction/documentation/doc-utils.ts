@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import ts from "typescript";
 import type { DocPriority } from "../../../runtime/jsx.js";
 import type { ExtractedRegistry } from "../registry.js";
@@ -223,7 +225,14 @@ export function getStringAttribute(attrs: ts.JsxAttributes, attrName: string): s
   return undefined;
 }
 
-export function getCodeAttribute(attrs: ts.JsxAttributes): string | undefined {
+/**
+ * The `code` attribute of a `<Snippet>` as display text: an arrow function's body, dedented,
+ * headed by the doc file's imports the body uses (see {@link snippetImports}).
+ */
+export function getCodeAttribute(
+  attrs: ts.JsxAttributes,
+  checker?: ts.TypeChecker
+): string | undefined {
   for (const prop of attrs.properties) {
     if (
       ts.isJsxAttribute(prop) &&
@@ -238,11 +247,16 @@ export function getCodeAttribute(attrs: ts.JsxAttributes): string | undefined {
       if (ts.isArrowFunction(expr) && ts.isBlock(expr.body)) {
         const stmts = expr.body.statements;
         if (stmts.length === 0) return "";
+        // from the start of the first statement's line, so its indent counts toward the
+        // common one dedent strips — not cut off, leaving every other line indented past it
+        const first = stmts[0].getStart(sourceFile);
         const raw = sourceFile.text.slice(
-          stmts[0].getStart(sourceFile),
+          sourceFile.text.lastIndexOf("\n", first - 1) + 1,
           stmts[stmts.length - 1].getEnd()
         );
-        return dedent(raw);
+        const imports = snippetImports(sourceFile, expr.body, checker);
+        const code = dedent(raw);
+        return imports.length ? `${imports.join("\n")}\n\n${code}` : code;
       }
       return expr.getText(sourceFile);
     }
@@ -302,6 +316,142 @@ export function escapeHtml(text: string): string {
 
 export function escapeAttr(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+}
+
+// ─── Snippet imports ─────────────────────────────────────────────────────────
+
+/**
+ * The doc file's import declarations narrowed to what `body` uses, one line each:
+ * `import { action, om } from "omkit";`. Names the snippet declares itself shadow an import
+ * and don't pull it in. A specifier that reaches into another workspace package is shown as
+ * that package's name (see {@link displaySpecifier}) — what a reader would write.
+ */
+export function snippetImports(
+  sourceFile: ts.SourceFile,
+  body: ts.Node,
+  checker?: ts.TypeChecker
+): string[] {
+  const used = usedNames(body);
+  if (!used.size) return [];
+  // by `from` (and type-only-ness): two specifiers can name the same package once shown
+  const groups = new Map<
+    string,
+    { type: boolean; from: string; heads: string[]; named: string[] }
+  >();
+  for (const stmt of sourceFile.statements) {
+    if (!ts.isImportDeclaration(stmt) || !stmt.importClause) continue;
+    if (!ts.isStringLiteral(stmt.moduleSpecifier)) continue;
+    const clause = stmt.importClause;
+    const { heads, named } = usedBindings(clause, used, sourceFile);
+    if (!heads.length && !named.length) continue;
+    const from = displaySpecifier(sourceFile, stmt.moduleSpecifier, checker);
+    const key = `${clause.isTypeOnly}\0${from}`;
+    const group = groups.get(key) ?? { type: clause.isTypeOnly, from, heads: [], named: [] };
+    group.heads.push(...heads);
+    group.named.push(...named);
+    groups.set(key, group);
+  }
+  return [...groups.values()].map((g) => {
+    const parts = [...g.heads, ...(g.named.length ? [`{ ${g.named.join(", ")} }`] : [])];
+    return `import ${g.type ? "type " : ""}${parts.join(", ")} from "${g.from}";`;
+  });
+}
+
+/** What of an import clause `used` needs: default / namespace heads, and named elements as written. */
+function usedBindings(
+  clause: ts.ImportClause,
+  used: Set<string>,
+  sourceFile: ts.SourceFile
+): { heads: string[]; named: string[] } {
+  const heads: string[] = [];
+  const named: string[] = [];
+  if (clause.name && used.has(clause.name.text)) heads.push(clause.name.text);
+  const bindings = clause.namedBindings;
+  if (bindings && ts.isNamespaceImport(bindings)) {
+    if (used.has(bindings.name.text)) heads.push(`* as ${bindings.name.text}`);
+  } else if (bindings) {
+    for (const e of bindings.elements) if (used.has(e.name.text)) named.push(e.getText(sourceFile));
+  }
+  return { heads, named };
+}
+
+/** Parents whose `name` is a declaration — the identifier there introduces a name. */
+const DECLARING = new Set([
+  ts.SyntaxKind.VariableDeclaration,
+  ts.SyntaxKind.FunctionDeclaration,
+  ts.SyntaxKind.ClassDeclaration,
+  ts.SyntaxKind.Parameter,
+  ts.SyntaxKind.BindingElement,
+]);
+
+/** Parents whose `name` is a member — `x.name`, `{ name: … }`, `<A name=… />` — not a reference. */
+const MEMBER = new Set([
+  ts.SyntaxKind.PropertyAccessExpression,
+  ts.SyntaxKind.PropertyAssignment,
+  ts.SyntaxKind.MethodDeclaration,
+  ts.SyntaxKind.PropertyDeclaration,
+  ts.SyntaxKind.PropertySignature,
+  ts.SyntaxKind.JsxAttribute,
+]);
+
+/** Names `node` refers to, less the ones it declares (variables, functions, classes, params). */
+function usedNames(node: ts.Node): Set<string> {
+  const used = new Set<string>();
+  const declared = new Set<string>();
+  const visit = (n: ts.Node): void => {
+    if (ts.isIdentifier(n)) {
+      const p = n.parent;
+      const isName = (p as { name?: ts.Node }).name === n;
+      if (isName && DECLARING.has(p.kind)) declared.add(n.text);
+      else if (!(isName && MEMBER.has(p.kind))) used.add(n.text);
+    }
+    ts.forEachChild(n, visit);
+  };
+  visit(node);
+  for (const d of declared) used.delete(d);
+  return used;
+}
+
+const packageNames = new Map<string, { dir: string; name?: string } | null>();
+
+/** The nearest `package.json` at or above `dir`: its folder and `name`. */
+function nearestPackage(dir: string): { dir: string; name?: string } | null {
+  if (packageNames.has(dir)) return packageNames.get(dir)!;
+  let found: { dir: string; name?: string } | null = null;
+  const file = path.join(dir, "package.json");
+  if (fs.existsSync(file)) {
+    try {
+      const name = (JSON.parse(fs.readFileSync(file, "utf8")) as { name?: unknown }).name;
+      found = { dir, ...(typeof name === "string" ? { name } : {}) };
+    } catch {
+      found = { dir };
+    }
+  } else {
+    const up = path.dirname(dir);
+    found = up === dir ? null : nearestPackage(up);
+  }
+  packageNames.set(dir, found);
+  return found;
+}
+
+/**
+ * How an import's specifier reads in a snippet: as written, unless it resolves into a
+ * different package than the doc file's own (a workspace path alias, a relative reach across
+ * packages) — then that package's name. Without a checker the specifier is left as written.
+ */
+function displaySpecifier(
+  sourceFile: ts.SourceFile,
+  specifier: ts.StringLiteral,
+  checker?: ts.TypeChecker
+): string {
+  const written = specifier.text;
+  const target = checker?.getSymbolAtLocation(specifier)?.valueDeclaration;
+  if (!target || !ts.isSourceFile(target)) return written;
+  if (/[\\/]node_modules[\\/]/.test(target.fileName)) return written;
+  const pkg = nearestPackage(path.dirname(target.fileName));
+  const own = nearestPackage(path.dirname(sourceFile.fileName));
+  if (!pkg?.name || pkg.dir === own?.dir) return written;
+  return written === pkg.name || written.startsWith(`${pkg.name}/`) ? written : pkg.name;
 }
 
 function dedent(code: string): string {

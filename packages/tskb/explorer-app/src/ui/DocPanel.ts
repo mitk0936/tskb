@@ -1,5 +1,6 @@
 import "./doc-panel.css";
 import { createHeaderButton } from "./HeaderActions";
+import { highlightSnippets } from "./CodeTooltip";
 import type { Router, View } from "../router";
 
 /**
@@ -60,6 +61,7 @@ export class DocPanel {
     const ctx = this.router.context();
     view.renderHeader(this.title, ctx);
     view.renderBody(this.body);
+    void highlightSnippets(this.body);
 
     this.backSlot.hidden = !canGoBack;
     this.panel.classList.add("open");

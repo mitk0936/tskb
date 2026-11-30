@@ -9,7 +9,8 @@
   ],
   "scripts": {
     "postinstall": "npm run build",
-    "build": "npm run build --workspaces --if-present && npm run build:docs",
+    "build": "npm run build --workspaces --if-present && npm run link:bins && npm run build:docs",
+    "link:bins": "npm rebuild tskb omkit --ignore-scripts",
     "build:docs": "tskb \"./docs/**/*.tskb.tsx\" --tsconfig ./docs/tsconfig.json --project \"TSKB Monorepo\" && npm run build:skill",
     "build:skill": "omkit skill --tsconfig om/tsconfig.omkit.json",
     "build:export": "npm run build:docs && tskb explore --export docs-export",
