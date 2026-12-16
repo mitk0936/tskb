@@ -33,6 +33,7 @@ That record is the point. A human gets a report they can open from disk. An AI a
 - [CLI](#cli)
 - [MCP: let an assistant drive your oms](#mcp-let-an-assistant-drive-your-oms)
 - [Skill file](#skill-file)
+- [Maps, trajectories and proofs (beta)](#maps-trajectories-and-proofs-beta)
 - [Migrating from `om(name, body)`](#migrating-from-omname-body)
 
 ## Install
@@ -226,8 +227,8 @@ The action `exec` receives an `ActionContext`; the om body receives an `OmContex
 | `untilAborted()`              |        ✓        |      ✓      | Resolves when `signal` fires: `await ctx.untilAborted(); cleanup()`. Code after the await stays attributed to this node, unlike an `"abort"` listener. Also exported standalone as `untilAborted(signal)`. |
 | `logs`                        |        ✓        |      ✓      | The run's combined log, read-only: `logs.subscribe({ replay? })` is an async iterable of entries.                                                                                                          |
 | `tag(name)`                   |        ✓        |      ✓      | Tag this node.                                                                                                                                                                                             |
-| `assert(cond, message)`       |        ✓        |      ✓      | Record a pass or fail in the run's verdict. Never throws.                                                                                                                                                  |
-| `snapshot(name, value)`       |        ✓        |      ✓      | Write `value` as JSON into the run folder; resolves the file's path.                                                                                                                                       |
+| `assert(cond, message)`       |        ✓        |      ✓      | Record a pass or fail in the run's verdict and return its record. Never throws.                                                                                                                            |
+| `snapshot(name, value)`       |        ✓        |      ✓      | Write `value` as JSON into the run folder; resolves its record (`.file` is the path).                                                                                                                      |
 | `artifact(name, file, opts?)` |        ✓        |      ✓      | Label a file you wrote (optional `description`, MIME inferred). It appears in `result.json` and the report.                                                                                                |
 | `artifactsFolder`             |        ✓        |      ✓      | Absolute path of the run's output folder. Write artifacts here.                                                                                                                                            |
 | `emit(event, payload)`        |        ✓        |             | Emit one of the action's declared events.                                                                                                                                                                  |
@@ -415,7 +416,7 @@ The `omkit` bin works on a project described by a `tsconfig.omkit.json` that inc
 | `omkit run <om>`      | Run one om by name or file path, with your terminal attached.                                                                                                                                                                                                                                                                                                                                                                                 |
 | `omkit ls`            | List the discovered oms and actions (a static scan; it never imports your code). `--describe` adds summaries and MCP exposure.                                                                                                                                                                                                                                                                                                                |
 | `omkit check`         | Typecheck the project (`tsc --noEmit`).                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `omkit init`          | Scaffold `tsconfig.omkit.json`, `oms/dev.ts` and `actions/hello.ts`. Never overwrites existing files.                                                                                                                                                                                                                                                                                                                                         |
+| `omkit init`          | Scaffold `tsconfig.omkit.json` (resolving imports from the repo root), `oms/dev.ts` and `actions/hello.ts`. Never overwrites existing files.                                                                                                                                                                                                                                                                                                  |
 | `omkit skill`         | Generate `.claude/skills/omkit-runs/SKILL.md`; see [Skill file](#skill-file). `--check` fails when it is out of date.                                                                                                                                                                                                                                                                                                                         |
 | `omkit mcp`           | Serve the project over MCP on stdio.                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `omkit help`          | Print the command overview (also `--help` / `-h`).                                                                                                                                                                                                                                                                                                                                                                                            |
@@ -492,6 +493,71 @@ Rebuild the tskb knowledge graph from this repo's .tskb.tsx docs.
 ```
 
 Generating it runs nothing. Commit it, and put `--check` in a pre-commit hook or CI. Its `registry-hash` covers your declarations rather than the rendered markdown, so reformatting doesn't trip the check. The one field to edit by hand is the frontmatter `description`, which decides when an assistant loads the file; regeneration keeps it.
+
+## Maps, trajectories and proofs (beta)
+
+A run's log says what happened. A **map** says where it happened, and a **trajectory** says how a product flow moves through your code. You describe once where things run, as nested boundaries. Then you write each use case as its own trajectory, with a named path for each way it can go (where the code branches), as numbered steps anchored to your real code by type, and prove the paths in runs with the asserts and snapshots the run already makes:
+
+```ts
+// om/map.ts
+import { Boundary, Map } from "omkit/maps";
+
+export const ShopMap = Map(
+  Boundary("browser", { type: "application", desc: "The storefront web app" }),
+  Boundary("cloud", { type: "environment" }, [
+    Boundary("api", { type: "service", desc: "The shop's HTTP API" }),
+    Boundary("database", { type: "database" }),
+  ])
+);
+```
+
+```ts
+// om/actions/checkout/trajectory/checkout.trajectory.ts
+import type { submitCheckout } from "web/src/checkout/submit.js";
+import type { OrderService } from "api/src/orders/service.js";
+import { Code, Concept } from "omkit/maps";
+import { ShopMap } from "../../../map.js";
+
+const browser = ShopMap.at("browser", {
+  customer: Concept("Customer", { type: "actor" }),
+  submit: Code<typeof submitCheckout>("Submit checkout"),
+});
+const api = ShopMap.at("api", { place: Code<OrderService["place"]>("Place order") });
+const db = ShopMap.at("database", { orders: Concept("orders table", { type: "storage" }) });
+
+// one trajectory per use case; its paths are where the code branches (accepted or declined)
+export const Checkout = ShopMap.trajectory("Checkout", { desc: "A customer pays for their cart" })
+  .path("card accepted", (p) =>
+    p
+      .from(browser.customer)
+      .to(browser.submit)
+      .to(api.place, "POST /api/checkout")
+      .to(db.orders, "INSERT")
+      .from(api.place)
+      .to(browser.submit, "201 Created")
+  )
+  .path("card declined", (p) =>
+    p
+      .from(browser.customer)
+      .to(browser.submit)
+      .to(api.place, "POST /api/checkout")
+      .to(browser.submit, "402 Payment Required")
+  );
+```
+
+```ts
+// in a run, where the evidence is
+Checkout.proof("card accepted", [
+  ctx.assert(row?.status === "paid", "the order was stored as paid"),
+  await ctx.snapshot("order", row),
+]);
+```
+
+Code is named by type only (`import type`), so it is never loaded, and omkit finds each declaration in your source when the run finishes. `omkit init` sets the tsconfig up so imports resolve from your repository root. Each proof is a node in the timeline and the flow diagram. The report's **Map** tab draws the map, lists every trajectory and path as proven, failed or not proven, and shows one path at a time or all of them.
+
+![The Map tab: a trajectory path traced across the processes of one machine](https://raw.githubusercontent.com/mitk0936/tskb/main/references/omkit/report-map.png)
+
+The full guide covers the map, landmarks, trajectories, proofs, importing your code, the run record, the report, and how to write trajectories that explain: **[Maps, trajectories and proofs](https://github.com/mitk0936/tskb/blob/main/packages/omkit/MAPS.md)** (also shipped as `MAPS.md` in the package).
 
 ## Migrating from `om(name, body)`
 

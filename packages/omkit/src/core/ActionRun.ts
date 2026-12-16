@@ -5,7 +5,13 @@ import { untilAborted } from "../foundation/untilAborted.ts";
 import { renderValue } from "../foundation/format.ts";
 import type { ActionRef } from "../foundation/ActionRef.ts";
 import { callerSite } from "../foundation/callsite.ts";
-import type { LogLink } from "../foundation/LogEntry.ts";
+import type { LogEntry, LogLink } from "../foundation/LogEntry.ts";
+import {
+  withProofSink,
+  type AssertRecord,
+  type ProofSink,
+  type SnapshotRecord,
+} from "../foundation/evidence.ts";
 import { currentNode } from "./context.ts";
 import { traceHandle, REF_CALL_CAP } from "./refTrace.ts";
 import { createProc } from "../system/proc.ts";
@@ -44,6 +50,8 @@ export interface NodeInit {
   readonly artifactsFolder: string;
   /** Report an assertion outcome to the run verdict. */
   readonly onAssert: (pass: boolean, path: string, message: string) => void;
+  /** Where a trajectory proven with this node's records is sent — carried on each record. */
+  readonly proofSink: ProofSink;
   /** Called when this node fails while unobserved — the tree tears down + records a fault. */
   readonly onUnhandledFailure: (path: string, error: unknown) => void;
   /** Bubble a milestone line into this node's parent log (no-op for the root). */
@@ -89,6 +97,7 @@ export class ActionRun<
   private readonly artifacts: ArtifactStore;
   private readonly artifactsFolder: string;
   private readonly onAssert: (pass: boolean, path: string, message: string) => void;
+  private readonly proofSink: ProofSink;
   private readonly onUnhandledFailure: (path: string, error: unknown) => void;
   private readonly bubble: (message: string) => void;
   private readonly emitter: Emitter<InstanceEvents<Events, Result>> = events();
@@ -122,6 +131,7 @@ export class ActionRun<
     this.artifacts = init.artifacts;
     this.artifactsFolder = init.artifactsFolder;
     this.onAssert = init.onAssert;
+    this.proofSink = init.proofSink;
     this.onUnhandledFailure = init.onUnhandledFailure;
     this.bubble = init.bubble;
 
@@ -376,18 +386,32 @@ export class ActionRun<
     };
   }
 
-  private assertInvariant(condition: boolean, message: string): void {
+  private assertInvariant(condition: boolean, message: string): AssertRecord {
     const line = `${condition ? "⊨ pass" : "⊭ FAIL"} · ${message}`;
-    this.log("assert", "assert", line);
+    const entry = this.log("assert", "assert", line);
     this.bubble(line);
     this.onAssert(condition, this.path, message);
+    return withProofSink(
+      {
+        kind: "assert",
+        message,
+        passed: condition,
+        nodeId: this.id,
+        path: this.path,
+        sequence: entry.sequence,
+      },
+      this.proofSink
+    );
   }
 
-  private async captureSnapshot(name: string, value: unknown): Promise<string> {
+  private async captureSnapshot(name: string, value: unknown): Promise<SnapshotRecord> {
     const file = await this.snapshots.write(name, value, this.id);
-    this.log("snapshot", "snapshot", `${name} → ${file}`);
+    const entry = this.log("snapshot", "snapshot", `${name} → ${file}`);
     this.bubble(`📸 ${name} → ${file}`);
-    return file;
+    return withProofSink(
+      { kind: "snapshot", name, file, nodeId: this.id, path: this.path, sequence: entry.sequence },
+      this.proofSink
+    );
   }
 
   private registerArtifact(
@@ -480,8 +504,8 @@ export class ActionRun<
     this.log("event", "lifecycle", message);
   }
 
-  private log(level: string, source: string, message: string): void {
-    this.store.append({ nodeId: this.id, path: this.path, level, source, message });
+  private log(level: string, source: string, message: string): LogEntry {
+    return this.store.append({ nodeId: this.id, path: this.path, level, source, message });
   }
 
   /** A cross-node interaction, on this (the targeted) node's log; `source` is the link's op. */

@@ -85,13 +85,14 @@ export async function writeReport(file: string, input: ReportInput): Promise<voi
   const files = await collectFiles(input, assets);
   const snapshots = await collectSnapshots(input);
   const root = await projectRoot(input.folder);
+  const mapSites = mapNodeSites(input.run);
   const payload = {
     version: 1,
     name: input.name,
     folder: input.folder,
     projectRoot: root,
-    sources: definitionSources(input.run.root, root),
-    ...(await definitionCode(input.run.root)),
+    sources: definitionSources(input.run.root, root, mapSites),
+    ...(await definitionCode(input.run.root, mapSites)),
     library: librarySites(input.run.root),
     generatedAt: Date.now(),
     run: input.run,
@@ -274,19 +275,33 @@ async function projectRoot(folder: string): Promise<string> {
   return process.env.OMKIT_ROOT ? path.resolve(process.env.OMKIT_ROOT) : process.cwd();
 }
 
-/** Each distinct `definedAt` site → its file, relative to the project root, forward-slashed, no line. */
-function definitionSources(root: NodeView, projectDir: string): Record<string, string> {
+/**
+ * Each distinct site — actions' `definedAt`/`calledAt`, the map nodes' declarations and
+ * `node(...)` calls — → its file, relative to the project root, forward-slashed, no line.
+ */
+function definitionSources(
+  root: NodeView,
+  projectDir: string,
+  mapSites: readonly string[] = []
+): Record<string, string> {
   const out: Record<string, string> = {};
+  for (const site of allSites(root, mapSites)) {
+    const file = site.replace(/:\d+(:\d+)?$/, "");
+    out[site] = path.relative(projectDir, file).split(path.sep).join("/") || file;
+  }
+  return out;
+}
+
+/** Every site the report shows code for: actions' `definedAt`/`calledAt`, and the map's nodes. */
+function allSites(root: NodeView, mapSites: readonly string[]): Set<string> {
+  const sites = new Set<string>(mapSites);
   const visit = (n: NodeView): void => {
-    for (const site of [n.definedAt, n.calledAt]) {
-      if (!site || site in out) continue;
-      const file = site.replace(/:\d+(:\d+)?$/, "");
-      out[site] = path.relative(projectDir, file).split(path.sep).join("/") || file;
-    }
+    if (n.definedAt) sites.add(n.definedAt);
+    if (n.calledAt) sites.add(n.calledAt);
     n.children.forEach(visit);
   };
   visit(root);
-  return out;
+  return sites;
 }
 
 /**
@@ -303,8 +318,15 @@ function innermostStatement(
   let found: import("typescript").Node | undefined;
   const visit = (node: import("typescript").Node): void => {
     if (pos < node.getStart(sf) || pos >= node.getEnd()) return;
-    const parent = node.parent as { statements?: readonly import("typescript").Node[] } | undefined;
-    if (parent?.statements?.includes(node)) found = node;
+    // a statement, or a class / interface / object type member: a site on a method or a
+    // property is that member, not the whole declaration (or namespace) around it
+    const parent = node.parent as
+      | {
+          statements?: readonly import("typescript").Node[];
+          members?: readonly import("typescript").Node[];
+        }
+      | undefined;
+    if (parent?.statements?.includes(node) || parent?.members?.includes(node)) found = node;
     ts.forEachChild(node, visit);
   };
   ts.forEachChild(sf, visit);
@@ -366,10 +388,16 @@ function librarySites(root: NodeView): string[] {
   return [...out];
 }
 
-/** A source file the viewer's `<>` popover shows — whole, so a site is read in its module. */
+/**
+ * A source file the viewer's `<>` popover shows — whole, so a site is read in its module. A file
+ * past {@link MODULE_LINES} is embedded as a window around its sites instead, starting at line
+ * `start`.
+ */
 interface ModuleCode {
   readonly text: string;
   readonly lang: "ts" | "js";
+  /** The file's line the text starts at, when it is a window; 1 otherwise. */
+  readonly start?: number;
   readonly truncated?: boolean;
 }
 
@@ -380,8 +408,10 @@ interface SiteCode {
   readonly to: number;
 }
 
-/** Longest module embedded; a file past this is cut, and says so. */
+/** Longest module embedded whole; a longer one is embedded as windows around its sites. */
 const MODULE_LINES = 3000;
+/** Lines of context kept on each side of a site's excerpt in a long file's window. */
+const WINDOW_MARGIN = 60;
 
 /**
  * Each distinct `definedAt` / `calledAt` site → the module it is in, and the extent of the
@@ -390,16 +420,11 @@ const MODULE_LINES = 3000;
  * whose file is unparseable gets a window of lines around it instead; one whose file is gone,
  * nothing. Each file is embedded once, however many sites it holds.
  */
-async function definitionCode(
-  root: NodeView
+export async function definitionCode(
+  root: NodeView,
+  mapSites: readonly string[] = []
 ): Promise<{ modules: Record<string, ModuleCode>; code: Record<string, SiteCode> }> {
-  const sites = new Set<string>();
-  const visit = (n: NodeView): void => {
-    if (n.definedAt) sites.add(n.definedAt);
-    if (n.calledAt) sites.add(n.calledAt);
-    n.children.forEach(visit);
-  };
-  visit(root);
+  const sites = allSites(root, mapSites);
   const modules: Record<string, ModuleCode> = {};
   const code: Record<string, SiteCode> = {};
   if (sites.size === 0) return { modules, code };
@@ -415,18 +440,53 @@ async function definitionCode(
     const text = texts.get(file);
     if (!text) continue;
     const lines = text.split(/\r?\n/);
-    if (!modules[file]) {
-      const truncated = lines.length > MODULE_LINES;
-      modules[file] = {
-        text: truncated ? lines.slice(0, MODULE_LINES).join("\n") : lines.join("\n"),
-        lang: /\.[cm]?tsx?$/i.test(file) ? "ts" : "js",
-        ...(truncated ? { truncated } : {}),
-      };
-    }
+    const lang = /\.[cm]?tsx?$/i.test(file) ? "ts" : "js";
     const { from, to } = excerptRange(ts, file, text, line, lines.length);
-    code[site] = { module: file, from, to };
+    if (lines.length <= MODULE_LINES) {
+      modules[file] ??= { text: lines.join("\n"), lang };
+      code[site] = { module: file, from, to };
+      continue;
+    }
+    // a long file (a large .d.ts): a window around this excerpt, shared by the sites it holds
+    const key = Object.keys(modules).find((k) => {
+      const m = modules[k]!;
+      const start = m.start ?? 1;
+      const end = start + m.text.split("\n").length - 1;
+      return k.startsWith(`${file}#`) && start <= from && to <= end;
+    });
+    if (key) {
+      code[site] = { module: key, from, to };
+      continue;
+    }
+    const start = Math.max(1, from - WINDOW_MARGIN);
+    const end = Math.min(
+      lines.length,
+      Math.max(to, from) + WINDOW_MARGIN,
+      start + MODULE_LINES - 1
+    );
+    const id = `${file}#${start}`;
+    modules[id] = {
+      text: lines.slice(start - 1, end).join("\n"),
+      lang,
+      start,
+      ...(to > end ? { truncated: true } : {}),
+    };
+    code[site] = { module: id, from, to: Math.min(to, end) };
   }
   return { modules, code };
+}
+
+/**
+ * The sites the map's code popover shows: each code node's declaration (`code.site`, resolved at
+ * finalize), and each `node(...)` call (`definedAt`) — so a `node({ ref })` keeps its call too.
+ */
+function mapNodeSites(run: RunView): string[] {
+  const out = new Set<string>();
+  for (const n of run.map?.nodes ?? []) {
+    if (n.code?.site) out.add(n.code.site);
+    if (n.definedAt) out.add(n.definedAt);
+  }
+  return [...out];
 }
 
 async function walk(dir: string, depth = 0): Promise<string[]> {

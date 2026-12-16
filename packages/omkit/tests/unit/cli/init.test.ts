@@ -24,6 +24,19 @@ describe("scaffold", () => {
     expect(dev).toContain("om(");
   });
 
+  test("roots type imports at the repo root and includes the map and trajectories", () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "omkit-init-"));
+    scaffold(dir);
+    const config = JSON.parse(fs.readFileSync(path.join(dir, "tsconfig.omkit.json"), "utf8")) as {
+      compilerOptions: { paths?: Record<string, string[]> };
+      include: string[];
+    };
+    // `paths`, not `baseUrl`: TypeScript 6 deprecates `baseUrl`; a bare import that is not a
+    // repo path still falls back to node_modules
+    expect(config.compilerOptions.paths).toEqual({ "*": ["../*"] });
+    expect(config.include).toEqual(expect.arrayContaining(["map.ts", "**/*.trajectory.ts"]));
+  });
+
   test("is idempotent — a second run skips existing files", () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "omkit-init-"));
     scaffold(dir);

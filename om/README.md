@@ -15,6 +15,7 @@ This folder (`om/`) holds the repo's **operational model**: the dev and build wo
   - [`tskb:dev`: the dev stack](#tskbdev-the-dev-stack)
   - [`tskb:build`: rebuild the knowledge graph](#tskbbuild-rebuild-the-knowledge-graph)
   - [`page:drive`: poke the running explorer](#pagedrive-poke-the-running-explorer)
+  - [`omkit:runtime`: prove omkit's own runtime](#omkitruntime-prove-omkits-own-runtime)
 - [Ways to run a workflow](#ways-to-run-a-workflow)
 - [Passing arguments](#passing-arguments)
 - [Reading a run: the logs folder](#reading-a-run-the-logs-folder)
@@ -34,6 +35,8 @@ om/
 ├── actions/                # reusable steps the oms call
 │   ├── build-docs.ts       #   runs the tskb CLI over ./docs
 │   └── drive-page.ts       #   page:drive: run JS in a live Chrome tab over CDP
+├── models/                 # maps of a system, and the oms that prove paths through them
+│   └── omkit-runtime/      #   omkit:runtime: omkit's own runtime, proven by running it
 ├── logs/                   # one folder per run (git-ignored)
 ├── tsconfig.omkit.json     # tells omkit which files to scan for oms and actions
 └── package.json            # npm scripts: dev, build:tskb, ls, check
@@ -131,6 +134,28 @@ An **action**, not an om. Defined in [actions/drive-page.ts](./actions/drive-pag
 | `screenshot` | boolean | `true`             | Save a PNG and register it as a run artifact.                      |
 
 Its main use is from an AI assistant over MCP (see [below](#letting-an-ai-assistant-drive-it-mcp)). While `tskb:dev` is up, the assistant can inspect the live explorer without restarting anything.
+
+### `omkit:runtime`: prove omkit's own runtime
+
+**Settling.** Defined in [models/omkit-runtime/omkit-runtime.ts](./models/omkit-runtime/omkit-runtime.ts). It runs omkit the ways omkit really runs: bare through the `omkit` CLI, supervised through the client (answering a prompt), as an MCP server's tool, and with a server whose port teardown has to free. Each use case is a trajectory file in `proofs/trajectory/`, beside the proof that exercises it. `landmarks.ts` places omkit's own functions and classes on the map by type, each named by its job (`Code<typeof runOm>("Supervised starter", { desc })`), and a trajectory draws short named paths through them. The proof then proves each path with its own asserts and snapshots (`SupervisedRun.proof("the tool follows the run to its result", [...])`).
+
+```
+models/omkit-runtime/
+├── omkit-runtime.ts   # the om: runs the proofs in order
+├── map.ts             # where omkit runs: one machine and its three processes
+├── landmarks.ts       # the parts that run there, each named once
+├── proofs/
+│   ├── trajectory/
+│   │   └── *.trajectory.ts  # how each use case moves through those parts
+│   └── *.ts             # runs that exercise one area each and prove its paths
+└── subjects/          # the oms the proofs run as children (their own omkit project)
+```
+
+```bash
+npm run omkit --workspace om -- run omkit:runtime
+```
+
+Open the run's `report.html` and pick **Map** to see omkit's processes, nested in the machine they run on. Every trajectory and path is listed, and you can switch between them on the map. The child runs it starts land in `models/omkit-runtime/subjects/logs/`. It needs a built omkit (`npm run build`). It isn't exposed over MCP.
 
 ---
 

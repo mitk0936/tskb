@@ -3,6 +3,15 @@
  * to the writers. Kept here (output) as data-only shapes so the writers never
  * import `core`.
  */
+import type { MapNodeSpec, MapSpec, TrajectorySpec } from "../../foundation/evidence.ts";
+
+/**
+ * The one map the run's trajectories are drawn on, as projected into `result.json`: its
+ * boundaries, whole, and every landmark the trajectories pass through, each once.
+ */
+export interface RunMap extends MapSpec {
+  readonly nodes: readonly MapNodeSpec[];
+}
 
 export interface NodeView {
   readonly id: string;
@@ -32,8 +41,18 @@ export interface NodeView {
   readonly value?: unknown;
   /** Why a returned value is not in {@link value}: what it was, and that it was too big or not JSON. */
   readonly valueNote?: string;
-  /** `"intent"` for an inline `intent(…)` (or deprecated `step(…)`); absent for an action launched from a definition. */
-  readonly kind?: "intent";
+  /**
+   * `"intent"` for an inline `intent(…)` (or deprecated `step(…)`), `"proof"` for a trajectory
+   * path proven with `.proof(…)`; absent for an action launched from a definition.
+   */
+  readonly kind?: "intent" | "proof";
+  /** For a proof node: the path it proved, whether it held, and its evidence. */
+  readonly proof?: {
+    readonly ok: boolean;
+    readonly trajectory: string;
+    readonly path: string;
+    readonly evidence: readonly ProofEvidenceView[];
+  };
   readonly children: readonly NodeView[];
 }
 
@@ -44,6 +63,38 @@ export interface ArtifactView {
   readonly file: string;
   readonly description?: string;
   readonly mime: string;
+}
+
+/**
+ * One piece of a proof's evidence, as projected into `result.json`: an assert by its message,
+ * a snapshot by its file. `node` is the path of the node that recorded it; `sequence` is its
+ * place in `raw.jsonl`.
+ */
+export type ProofEvidenceView =
+  | {
+      readonly assert: string;
+      readonly passed: boolean;
+      readonly node: string;
+      readonly sequence: number;
+    }
+  | {
+      readonly snapshot: string;
+      readonly file: string;
+      readonly node: string;
+      readonly sequence: number;
+    };
+
+/** One path proven during the run (`trajectory.proof(path, records)`), as projected into `result.json`. */
+export interface ProofView {
+  readonly trajectory: string;
+  readonly path: string;
+  /** `file:line` of the `.proof(...)` call. */
+  readonly provenAt?: string;
+  /** Path of the proof's own node. */
+  readonly node: string;
+  /** Whether every assert in the evidence passed. */
+  readonly ok: boolean;
+  readonly evidence: readonly ProofEvidenceView[];
 }
 
 export interface RunView {
@@ -58,6 +109,12 @@ export interface RunView {
   readonly root: NodeView;
   /** Files the run labelled via `ctx.artifact`, in registration order. */
   readonly artifacts: readonly ArtifactView[];
+  /** The trajectories the run draws: those the om listed, then those proven, each once. */
+  readonly trajectories: readonly TrajectorySpec[];
+  /** Paths proven during the run, in the order proven. */
+  readonly proofs: readonly ProofView[];
+  /** The map the trajectories are drawn on; absent when the run has none. */
+  readonly map?: RunMap;
   /**
    * What the om body returned, when it returned something JSON can carry. Absent
    * otherwise — most bodies return nothing; an action host returns its action's result.

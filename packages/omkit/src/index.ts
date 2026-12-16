@@ -23,3 +23,4 @@ export type {
   OmContext,
   OmDescription,
 } from "./core/types.ts";
+export type { AssertRecord, SnapshotRecord, EvidenceRecord } from "./foundation/evidence.ts";
