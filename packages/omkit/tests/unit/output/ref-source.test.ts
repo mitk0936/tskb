@@ -92,6 +92,41 @@ beforeAll(() => {
       "  }",
       "}",
     ].join("\n"),
+    // default exports that are values: a named instance, an inline one, a typed one, a re-export
+    "app/boot.ts": [
+      "class Boot {",
+      "  private async start(): Promise<void> {}", // 2
+      "}",
+      "const boot = new Boot();",
+      "export default boot;",
+    ].join("\n"),
+    "app/inline.ts": [
+      'import { Tree } from "./tree.ts";',
+      "export default new Tree();", // 2
+    ].join("\n"),
+    "app/typed.ts": [
+      'import type { Store } from "./ports.ts";',
+      "declare function make(): Store;",
+      "const store: Store = make();",
+      "export { store as default };",
+    ].join("\n"),
+    "app/relay.ts": 'import boot from "./boot.ts";\nexport default boot;\n',
+    "views/defaults.ts": [
+      'import { Code } from "omkit/maps";',
+      'import type * as bootModule from "../app/boot.ts";',
+      'import type * as inlineModule from "../app/inline.ts";',
+      'import type typed from "../app/typed.ts";',
+      'import type relay from "../app/relay.ts";', // 5
+      "type Boot = typeof bootModule.default.default;",
+      'export const a = Code<Boot["start"]>("a");',
+      'export const b = Code<(typeof bootModule.default)["start"]>("b");',
+      'export const c = Code<typeof bootModule.default>("c");',
+      'export const d = Code<(typeof inlineModule.default.default)["launch"]>("d");', // 10
+      'export const e = Code<typeof inlineModule.default>("e");',
+      'export const f = Code<(typeof typed)["save"]>("f");',
+      'export const g = Code<(typeof relay)["start"]>("g");',
+      'export const h = Code<Boot["missing"]>("h");',
+    ].join("\n"),
     "app/ha.ts": "export function handler(): void {}\n",
     "app/hb.ts": "\nexport function handler(): void {}\n",
     "desktop/app/rooted.ts": "export class Rooted { run(): void {} }\n",
@@ -383,6 +418,44 @@ describe("refTarget from a type argument", () => {
   it("follows typeof a value import, and gives undefined for a type that names no code", () => {
     expect(of(12)).toMatchObject({ symbol: "placeOrder", line: 10 });
     expect(of(13)).toBeUndefined();
+    expect(of(14)).toBeUndefined();
+  });
+});
+
+describe("refTarget default exports that are values", () => {
+  const of = (line: number) => refTarget(src, at("views/defaults.ts", line));
+  const start = () => ({ site: at("app/boot.ts", 2), symbol: "start", container: "Boot" });
+
+  it("reads a member of a default-exported instance off its class", () => {
+    expect(of(8)).toMatchObject({ ...start(), symbolKind: "method" });
+  });
+
+  it("reads `module.default.default`, a CommonJS default export, as the default export", () => {
+    expect(of(7)).toMatchObject(start());
+  });
+
+  it("names the instance itself by its declaration", () => {
+    expect(of(9)).toMatchObject({ site: at("app/boot.ts", 4), symbol: "boot" });
+  });
+
+  it("follows `export default new Cls()` to the class, imported or not", () => {
+    expect(of(10)).toMatchObject({
+      site: at("app/tree.ts", 3),
+      symbol: "launch",
+      container: "Tree",
+    });
+    expect(of(11)).toMatchObject({ site: at("app/inline.ts", 2), symbol: "inline.ts" });
+  });
+
+  it("reads a member off a value's declared type", () => {
+    expect(of(12)).toMatchObject({ symbol: "save", container: "Store" });
+  });
+
+  it("follows a default import that is exported again", () => {
+    expect(of(13)).toMatchObject(start());
+  });
+
+  it("gives undefined for a member the instance's class does not declare", () => {
     expect(of(14)).toBeUndefined();
   });
 });

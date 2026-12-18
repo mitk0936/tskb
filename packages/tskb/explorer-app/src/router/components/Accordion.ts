@@ -1,5 +1,13 @@
 import type { ExplorerNode } from "../../types";
 import type { GetNodeFn } from "../../types";
+import { escapeHtml } from "../../ui/html";
+import { COPY_ICON } from "./Details";
+
+export const PRIORITY_LABELS: Record<NonNullable<ExplorerNode["priority"]>, string> = {
+  essential: "Essential",
+  constraint: "Constraint",
+  supplementary: "Supplementary",
+};
 
 const PRIORITY_RANK: Record<string, number> = {
   essential: 0,
@@ -7,37 +15,35 @@ const PRIORITY_RANK: Record<string, number> = {
   supplementary: 2,
 };
 
-const escapeHtml = (s: string): string =>
-  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+/** The most important first; the order the accordion is meant to be read in. */
+export function byPriority(items: ExplorerNode[]): ExplorerNode[] {
+  const rank = (n: ExplorerNode): number => PRIORITY_RANK[n.priority ?? ""] ?? 3;
+  return items.slice().sort((a, b) => rank(a) - rank(b));
+}
 
 interface AccordionDeps {
   getNode: GetNodeFn;
 }
 
 /**
- * Renders a list of doc/flow refs as `<details>` accordions. The first item is
- * open by default; the rest collapsed. Pure HTML — clicks on the embedded
+ * Renders a list of doc/flow refs as `<details>` accordions, with `openId` open.
+ * One is open at a time, so the view can say which one in its address. Pure HTML — clicks on the embedded
  * `a.tskb-ref` anchors are handled by the host's wireRefs() wiring.
  */
 export function renderAccordion(
   items: ExplorerNode[],
   kind: "docs" | "flows",
-  deps: AccordionDeps
+  deps: AccordionDeps,
+  openId: string | null
 ): string {
   if (items.length === 0) {
     return `<p class="panel-empty">No ${kind} reference this node.</p>`;
   }
 
-  const sorted = items.slice().sort((a, b) => {
-    const ra = a.priority ? (PRIORITY_RANK[a.priority] ?? 3) : 3;
-    const rb = b.priority ? (PRIORITY_RANK[b.priority] ?? 3) : 3;
-    return ra - rb;
-  });
-
-  return sorted
-    .map((item, idx) => {
+  return items
+    .map((item) => {
       const badge = item.priority
-        ? `<span class="priority-badge priority-${item.priority}">${item.priority}</span>`
+        ? `<span class="priority-badge priority-${item.priority}">${PRIORITY_LABELS[item.priority]}</span>`
         : "";
 
       const pathText = item.path ?? item.label ?? item.id;
@@ -47,17 +53,10 @@ export function renderAccordion(
       const pathLink =
         `<a class="tskb-ref accordion-path-ref" data-node-id="${escapeHtml(item.id)}"` +
         ` data-node-display="${escapeHtml(pathText)}"` +
-        ` data-no-rewrite title="Open ${escapeHtml(pathText)} in graph">${escapeHtml(pathText)}</a>`;
+        ` data-no-rewrite title="Open on its own">${escapeHtml(pathText)}</a>`;
       const copyBtn =
-        `<button type="button" class="accordion-path-copy"` +
-        ` data-copy-path="${escapeHtml(pathText)}"` +
-        ` title="Copy path" aria-label="Copy path">` +
-        `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor"` +
-        ` stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">` +
-        `<rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>` +
-        `<path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>` +
-        `</svg>` +
-        `</button>`;
+        `<button type="button" class="icon-btn" data-copy-path="${escapeHtml(pathText)}"` +
+        ` title="Copy path" aria-label="Copy path">${COPY_ICON}</button>`;
       const pathRow = `<div class="accordion-path">${pathLink}${copyBtn}</div>`;
 
       let body: string;
@@ -70,9 +69,9 @@ export function renderAccordion(
           : `<div class="accordion-body">${pathRow}</div>`;
       }
 
-      const openAttr = idx === 0 ? " open" : "";
+      const openAttr = item.id === openId ? " open" : "";
 
-      return `<details class="accordion-item"${openAttr}>
+      return `<details class="accordion-item" name="refs" data-item-id="${escapeHtml(item.id)}"${openAttr}>
   <summary class="accordion-summary">${summaryHeadline}${badge}</summary>
   ${body}
 </details>`;
@@ -85,22 +84,25 @@ export function renderAccordion(
  * by the explorer transform (path for module/file/folder, id otherwise) so a
  * step can be labelled before its node's chunk is loaded.
  */
-interface FlowStepEntry {
+export interface FlowStepEntry {
   nodeId: string;
   label?: string;
   type?: string;
   display?: string;
 }
 
-function renderFlowSteps(item: ExplorerNode, deps: AccordionDeps): string {
-  const raw = item.detail.stepsJson as string | undefined;
-  if (!raw) return "";
-  let steps: FlowStepEntry[];
+/** The steps a flow node carries, in order. */
+export function flowSteps(item: ExplorerNode): FlowStepEntry[] {
   try {
-    steps = JSON.parse(raw) as FlowStepEntry[];
+    return JSON.parse((item.detail.stepsJson as string | undefined) ?? "[]") as FlowStepEntry[];
   } catch {
-    return "";
+    return [];
   }
+}
+
+/** A flow node's steps as a numbered list of links, each with what happens there. */
+export function renderFlowSteps(item: ExplorerNode, deps: AccordionDeps): string {
+  const steps = flowSteps(item);
   if (steps.length === 0) return "";
   const items = steps
     .map((s, i) => {
@@ -112,7 +114,7 @@ function renderFlowSteps(item: ExplorerNode, deps: AccordionDeps): string {
       const labelHtml = s.label
         ? `<span class="flow-step-label">${escapeHtml(s.label)}</span>`
         : "";
-      return `<li class="flow-step">
+      return `<li class="flow-step" data-step="${i}">
   <span class="flow-step-num">${i + 1}</span>
   <div class="flow-step-content">
     <a class="tskb-ref" data-node-id="${escapeHtml(s.nodeId)}"${typeAttr}${displayAttr}>${escapeHtml(s.nodeId)}</a>

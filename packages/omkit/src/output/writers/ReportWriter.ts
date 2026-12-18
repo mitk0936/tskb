@@ -1,4 +1,4 @@
-import { readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { open, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -22,8 +22,12 @@ const SNAPSHOT_CAP = 2 * 1024 * 1024;
 const IMAGE_CAP = 25 * 1024 * 1024;
 /** Images stop being embedded once this many bytes are in the page. */
 const IMAGES_TOTAL_CAP = 200 * 1024 * 1024;
-/** Text artifacts (logs, json, md, …) are embedded up to this size. */
-const TEXT_CAP = 1024 * 1024;
+/**
+ * Text artifacts (logs, json, md, …) are embedded up to this size; a longer one is embedded as
+ * its first this-many bytes. A run's text files are mostly logs it also tailed into the run's
+ * own log, so the whole of each would be in the page twice.
+ */
+const TEXT_CAP = 64 * 1024;
 
 const IMAGE_MIME: Record<string, string> = {
   ".png": "image/png",
@@ -60,8 +64,10 @@ interface ReportFile {
   readonly description?: string;
   /** Id of the `<script>` block holding the base64 payload, when embedded. */
   readonly asset?: string;
-  /** Inline text content, for text artifacts under {@link TEXT_CAP}. */
+  /** Inline text content, for text artifacts: the whole file, or its start past {@link TEXT_CAP}. */
   readonly text?: string;
+  /** Set when {@link text} is only the file's start. */
+  readonly truncated?: boolean;
   /** Why the content is not in the page, when it is not. */
   readonly omitted?: string;
 }
@@ -95,8 +101,8 @@ export async function writeReport(file: string, input: ReportInput): Promise<voi
     ...(await definitionCode(input.run.root, mapSites)),
     library: librarySites(input.run.root),
     generatedAt: Date.now(),
-    run: input.run,
-    entries: input.entries,
+    run: { ...input.run, root: compactNode(input.run.root, input.folder) },
+    entries: compactEntries(input.entries),
     snapshots,
     files,
   };
@@ -155,7 +161,7 @@ async function collectFiles(
 
   const add = async (
     abs: string,
-    meta: Omit<ReportFile, "rel" | "file" | "size" | "asset" | "text" | "omitted">
+    meta: Omit<ReportFile, "rel" | "file" | "size" | "asset" | "text" | "truncated" | "omitted">
   ): Promise<void> => {
     const key = path.resolve(abs).toLowerCase();
     if (seen.has(key)) return;
@@ -179,14 +185,10 @@ async function collectFiles(
         assets.push({ id, mime: meta.mime, data: (await readFile(abs)).toString("base64") });
         out.push({ ...base, size, asset: id });
       }
-    } else if (isText(meta.mime) && size <= TEXT_CAP) {
-      out.push({ ...base, size, text: await readFile(abs, "utf8") });
+    } else if (isText(meta.mime)) {
+      out.push({ ...base, size, ...(await textStart(abs, size)) });
     } else {
-      out.push({
-        ...base,
-        size,
-        omitted: isText(meta.mime) ? `larger than ${mb(TEXT_CAP)}` : "binary",
-      });
+      out.push({ ...base, size, omitted: "binary" });
     }
   };
 
@@ -244,6 +246,54 @@ async function collectSnapshots(input: ReportInput): Promise<ReportSnapshot[]> {
   return out;
 }
 
+/** A text file's content, or its first {@link TEXT_CAP} bytes (cut at a line end) when longer. */
+async function textStart(
+  abs: string,
+  size: number
+): Promise<{ text: string; truncated?: boolean } | { omitted: string }> {
+  try {
+    if (size <= TEXT_CAP) return { text: await readFile(abs, "utf8") };
+    const fh = await open(abs, "r");
+    try {
+      const buf = Buffer.alloc(TEXT_CAP);
+      const { bytesRead } = await fh.read(buf, 0, TEXT_CAP, 0);
+      const text = buf.subarray(0, bytesRead).toString("utf8");
+      const cut = text.lastIndexOf("\n");
+      return { text: cut > 0 ? text.slice(0, cut + 1) : text, truncated: true };
+    } finally {
+      await fh.close();
+    }
+  } catch {
+    return { omitted: "file not readable" };
+  }
+}
+
+/** Terminal colour codes: the page shows plain text, so they would only be noise in it. */
+const ANSI = /\x1b\[[0-9;?]*[A-Za-z]/g;
+
+/**
+ * The log as the viewer reads it: no `child` / `tag` lines (the run's tree already holds what
+ * they say), no `path` (always its node's, which the tree has), and no colour codes.
+ */
+function compactEntries(entries: readonly LogEntry[]): unknown[] {
+  const out: unknown[] = [];
+  for (const e of entries) {
+    if (e.level === "child" || e.level === "tag") continue;
+    const { path: _path, ...rest } = e;
+    out.push(e.message.includes("\x1b") ? { ...rest, message: e.message.replace(ANSI, "") } : rest);
+  }
+  return out;
+}
+
+/** The tree with each log file relative to the run folder, which the viewer joins back on. */
+function compactNode(n: NodeView, folder: string): NodeView {
+  return {
+    ...n,
+    ...(n.logFile ? { logFile: relTo(folder, n.logFile) } : {}),
+    children: n.children.map((c) => compactNode(c, folder)),
+  };
+}
+
 /** `ts` of each `artifact` timeline line, keyed by `(nodeId, file)` — the latest wins. */
 function artifactTimes(entries: readonly LogEntry[]): Map<string, number> {
   const out = new Map<string, number>();
@@ -292,12 +342,13 @@ function definitionSources(
   return out;
 }
 
-/** Every site the report shows code for: actions' `definedAt`/`calledAt`, and the map's nodes. */
+/** Every site the report shows code for: actions, their links and events, and the map's nodes. */
 function allSites(root: NodeView, mapSites: readonly string[]): Set<string> {
   const sites = new Set<string>(mapSites);
   const visit = (n: NodeView): void => {
     if (n.definedAt) sites.add(n.definedAt);
     if (n.calledAt) sites.add(n.calledAt);
+    for (const x of [...(n.links ?? []), ...(n.events ?? [])]) if (x.site) sites.add(x.site);
     n.children.forEach(visit);
   };
   visit(root);
@@ -379,7 +430,8 @@ function librarySites(root: NodeView): string[] {
     return (!rel.startsWith("..") && !path.isAbsolute(rel)) || /[\\/]node_modules[\\/]/.test(file);
   };
   const visit = (n: NodeView): void => {
-    for (const site of [n.definedAt, n.calledAt]) {
+    const own = [...(n.links ?? []), ...(n.events ?? [])].map((x) => x.site);
+    for (const site of [n.definedAt, n.calledAt, ...own]) {
       if (site && inside(site.replace(/:\d+(:\d+)?$/, ""))) out.add(site);
     }
     n.children.forEach(visit);

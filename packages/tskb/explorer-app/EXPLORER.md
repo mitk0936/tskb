@@ -5,65 +5,55 @@ Opens via `tskb explore`. Exportable as static HTML via `tskb explore --export`.
 
 ## Architecture
 
-### Layout — three horizontal lanes stacked vertically
+### Layout: three columns
 
 ```
-┌────────────────────────────────────────────────────────────┐
-│  LANE 1 — STRUCTURE                                        │
-│  [Root] → [Folder A] → [Module 1] → [Export X]            │
-│         ↘ [Folder B] → [Module 2]                         │
-├────────────────────────────────────────────────────────────┤
-│  LANE 2 — DOCS  (essential → constraint → supplementary)  │
-│  [Doc A] ────────────────────────────╮ (cross-lane edges) │
-├───────────────────────────────────────────────────────────┤
-│  LANE 3 — TERMS / FLOWS / EXTERNALS                       │
-└───────────────────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────┐
+│ toolbar: project, search, zoom, theme                    │
+├───────────┬──────────────────────────────┬───────────────┤
+│ Outline   │ Graph or Map                 │ Details       │
+│ Structure │  Structure                   │ the selected  │
+│ Docs      │  [Folder] → [Module] → [Exp] │ node, or what │
+│ Flows     │  ──────────────────────────  │ to read first │
+│ Terms     │  Externals                   │               │
+└───────────┴──────────────────────────────┴───────────────┘
 ```
 
-- **Horizontal expansion**: click `▶` on a node → children appear to the right
-- **Cross-lane edges**: docs/flows reference code nodes above (curved SVG paths)
-- **Zoom/pan**: standard D3 zoom on the SVG canvas
+- **Outline** shows the same open folders as the map. Search results replace it while searching.
+- **Graph** shows what is connected to what, docs, flows and terms included. With nothing open
+  it is the whole repo; opening a node fans out its connections, and a flow becomes a path you can
+  walk step by step (buttons below it, or `n` and `p`).
+- **Map** draws code and external dependencies. Click a card to select it; use its pill, or a
+  double click, to open its children. Drag to pan, scroll to zoom.
+- **Details** shows one view at a time. Each is a step in the browser's history, and its address
+  holds everything needed to show it again.
+- **Terms** never open a page: a card explains them next to where they were picked.
 
 ### Data loading — chunked, on demand
 
 ```
 chunks/
   meta.json           ← always loaded first (folders summary + docs + flows)
+  search-index.json   ← loaded by the search worker
   folder-{id}.json    ← loaded when folder is expanded
 ```
-
-### Node component interface
-
-Each node type implements `NodeComponent`:
-
-- `enter(selection)` — append initial SVG elements
-- `update(selection)` — update positions/state
-- `anchor(node, side)` — connection point for edges
-- `getSize(node)` — bounding box
 
 ### File structure
 
 ```
 explorer-app/src/
-  main.ts                       App entry: fetch meta, mount canvas, render loop
-  types.ts                      Shared types: ExplorerNode, ExplorerLink, PositionedNode
-  store/
-    graph-store.ts              State: meta, chunks, expanded set, selected node
-  graph/
-    chunk-types.ts              Discriminated union for all chunk shapes + URL builder
-    loader.ts                   Type-safe fetch with LRU cache
-  layout/
-    lane-engine.ts              Position computation (d3.tree for structure, lists for docs/other)
-  components/
-    nodes/
-      base.ts                   NodeComponent interface + BaseNodeRenderer (rounded rect)
-      index.ts                  Factory: type → component
-    edges/
-      EdgeRenderer.ts           SVG cubic-bezier paths between node anchors
-  ui/
-    Spinner.ts                  Global + per-node loading spinner
-    DetailPanel.ts              Right-side detail panel (sketch for MVP)
+  main.ts          App controller: state, selection, render loop
+  render-state.ts  Pure step between app logic and drawing
+  graph/, store/   Chunk loading and the loaded graph data
+  graph-view/      The graph: its nodes and links, their places, and the drawing
+  layout/          Which nodes are visible, and where they go
+  components/      Cards, edges and boundary boxes on the map
+  search/          Ranking; runs inside workers/
+  router/          Panel views and the parts they share
+  ui/              Outline, panel shell, tooltips, theme
 ```
+
+The `.tskb.tsx` docs under `docs/src/tskb/explorer/` describe each part.
 
 ## Commands
 
@@ -82,7 +72,7 @@ tskb explore --export ./docs/explorer
 
 ```bash
 cd packages/tskb
-npm run build:app        # build SPA only
+npm run build:explorer   # build SPA only
 npm run build            # build SPA + library
 ```
 

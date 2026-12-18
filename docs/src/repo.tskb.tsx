@@ -4,16 +4,16 @@ declare global {
   namespace tskb {
     interface Folders {
       docs: Folder<{
-        desc: "A folder that contains all the repo docs (.tskb.tsx) files. Uses its own ts configuration.";
+        desc: "All the repo's docs (.tskb.tsx files), with their own tsconfig.";
         path: "docs/";
       }>;
       packages: Folder<{
-        desc: "A folder that contains independent packages in the repo (npm worskspace)";
+        desc: "The independent npm packages of this repo.";
         path: "packages";
       }>;
 
       references: Folder<{
-        desc: "A folder that contains git tracked references used for documentation illustration purposes, referenced on npm";
+        desc: "Images the READMEs show.";
         path: "references";
       }>;
     }

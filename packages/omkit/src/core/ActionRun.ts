@@ -369,7 +369,15 @@ export class ActionRun<
       emit: ((key: keyof Events, payload: unknown) => {
         (this.emitter.emit as (k: keyof Events, p?: unknown) => void)(key, payload);
         const rendered = payload === undefined ? "" : ` · ${renderValue(payload)}`;
-        this.log("event", "event", `${String(key)}${rendered}`);
+        const site = callerSite();
+        this.store.append({
+          nodeId: this.id,
+          path: this.path,
+          level: "event",
+          source: "event",
+          message: `${String(key)}${rendered}`,
+          event: { key: String(key), ...(site ? { site } : {}) },
+        });
         this.bubble(`⚡ ${String(key)}${rendered}`);
       }) as unknown as Emitter<Events>["emit"],
       attach: (handle: Handle) => this.attach(handle),

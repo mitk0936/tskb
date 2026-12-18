@@ -1,4 +1,4 @@
-import { Doc, H1, P, Relation, Flow, Step, ref } from "tskb";
+import { Doc, H1, P, Flow, Step, ref } from "tskb";
 
 // ─── Refs ─────────────────────────────────────────────────────────────────────
 
@@ -33,9 +33,9 @@ export default (
 
     <Flow
       name="omkit-interactive-stop"
-      desc="The user presses Esc or Ctrl+C during a run; the child shuts down what it started and reports, and only then does the app move on"
+      desc="The user stops a run; the child shuts down what it started and reports, and only then does the app move on"
     >
-      <Step node={AppModule} label="the user presses Esc or Ctrl+C; the app calls cancel() once" />
+      <Step node={AppModule} label="the user asks to stop; the app cancels once" />
       <Step node={ChannelModule} label="sends a cancel message to the child" />
       <Step node={SupervisorExport} label="receives it and asks the run to cancel" />
       <Step node={ExecutionTreeModule} label="tears down: cancels every node" />
@@ -44,11 +44,5 @@ export default (
       <Step node={RunSessionExport} label="resolves the verdict" />
       <Step node={AppModule} label="shows the result, or quits" />
     </Flow>
-
-    <Relation
-      from={AppModule}
-      to={RunSessionExport}
-      label="cancels, then waits for the verdict of"
-    />
   </Doc>
 );

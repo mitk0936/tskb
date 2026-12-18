@@ -1,4 +1,4 @@
-import { type Module, type Export, Doc, H1, H2, P, Relation, Snippet, Flow, Step, ref } from "tskb";
+import { type Module, type Export, Doc, H1, H2, P, Snippet, Flow, Step, Relation, ref } from "tskb";
 import { action, om } from "packages/omkit/src/index.js";
 
 // ─── Registry ─────────────────────────────────────────────────────────────────
@@ -21,7 +21,7 @@ declare global {
       }>;
 
       "omkit.ActionRun.commit": Export<{
-        desc: "Runs the armed body once, one microtask after the launching call — the window that keeps pre-body config (withCache) chainable.";
+        desc: "Starts the body of a launched action, just after the launching call.";
         type: InstanceType<ActionRunClass>["commit"];
       }>;
 
@@ -57,8 +57,6 @@ export default (
       <code>result</code>, <code>ref</code>, <code>on</code>, <code>once</code>, <code>tag</code>,{" "}
       <code>cancel</code>).
     </P>
-
-    <Relation from={ActionRunExport} to={ActivityExport} label="implements" />
 
     <H2>The body runs a microtask late</H2>
     <P>

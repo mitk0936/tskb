@@ -7,9 +7,9 @@ import {
   P,
   List,
   Li,
-  Relation,
   Flow,
   Step,
+  Relation,
   ref,
 } from "tskb";
 
@@ -23,19 +23,19 @@ declare global {
         type: typeof import("packages/omkit/src/cli/ui/views/OmList.js");
       }>;
       "omkit.cli.ui.run-view": Module<{
-        desc: "The live run panel above the dock: phase and elapsed time, the running nodes with their latest line, and the finished tally. Grows during a run but never shrinks.";
+        desc: "The panel that shows a live run.";
         type: typeof import("packages/omkit/src/cli/ui/views/RunView.js");
       }>;
       "omkit.cli.ui.run-result": Module<{
-        desc: "The panel held in place of the picker after a run ends: outcome, timing, node tally, a failure's first error, and the run's last log lines.";
+        desc: "The panel that shows how a run ended.";
         type: typeof import("packages/omkit/src/cli/ui/views/RunResult.js");
       }>;
       "omkit.cli.ui.fuzzy": Module<{
-        desc: "Fuzzy matching for the searchable lists: letters in order and close together, with the best match first.";
+        desc: "Fuzzy matching for the searchable lists, best match first.";
         type: typeof import("packages/omkit/src/cli/ui/fuzzy.js");
       }>;
       "omkit.cli.ui.scrollback": Module<{
-        desc: "The session's record of outcomes (run headers, finished nodes, failures, verdicts), drawn as a bottom-anchored viewport that fills the free height and scrolls back with PgUp/PgDn.";
+        desc: "The session's record of outcomes, which you can scroll back through.";
         type: typeof import("packages/omkit/src/cli/ui/views/Scrollback.js");
       }>;
       "omkit.cli.ui.shell-lines": Module<{
@@ -65,10 +65,8 @@ declare global {
 
 const AppModule = ref as tskb.Modules["omkit.cli.ui.app"];
 const OmListModule = ref as tskb.Modules["omkit.cli.ui.om-list"];
-const RunViewModule = ref as tskb.Modules["omkit.cli.ui.run-view"];
 const RunResultModule = ref as tskb.Modules["omkit.cli.ui.run-result"];
 const FuzzyModule = ref as tskb.Modules["omkit.cli.ui.fuzzy"];
-const ScrollbackModule = ref as tskb.Modules["omkit.cli.ui.scrollback"];
 const OpenFileModule = ref as tskb.Modules["omkit.cli.ui.open-file"];
 const RunModelModule = ref as tskb.Modules["omkit.output.run-model"];
 const ByNesting = ref as tskb.Exports["omkit.byNesting"];
@@ -76,7 +74,6 @@ const OutlineModule = ref as tskb.Modules["omkit.client.outline"];
 const SkillModelModule = ref as tskb.Modules["omkit.skill.model"];
 const LsCommand = ref as tskb.Modules["omkit.cli.commands.ls"];
 const ClientExport = ref as tskb.Exports["omkit.OmkitClient"];
-const RunSessionExport = ref as tskb.Exports["omkit.RunSession"];
 const SupervisedRun = ref as tskb.Terms["supervised-run"];
 const DiscoveryModule = ref as tskb.Modules["omkit.client.discovery"];
 const DetailsOf = ref as tskb.Exports["omkit.detailsOf"];
@@ -117,10 +114,10 @@ export default (
       desc="The interactive app builds its om list from the project's source, without running any om"
     >
       <Step node={AppModule} label="asks the client to discover the project" />
-      <Step node={ClientExport} label="discover() scans the files in the project's tsconfig" />
-      <Step node={DiscoveryModule} label="finds every om() call" />
+      <Step node={ClientExport} label="scans the files of the project" />
+      <Step node={DiscoveryModule} label="finds every om" />
       <Step node={OutlineModule} label="reads each om's summary and steps from the source" />
-      <Step node={DetailsOf} label="reads its other describe props" />
+      <Step node={DetailsOf} label="reads what else each om says about itself" />
       <Step node={ByNesting} label="orders the oms, root first" />
       <Step node={OmListModule} label="shows the list and the highlighted om's details" />
     </Flow>
@@ -144,16 +141,6 @@ export default (
       <Li>Ctrl+O: open the last run's report, through {OpenFileModule}.</Li>
     </List>
 
-    <Relation from={AppModule} to={ClientExport} label="drives" />
-    <Relation from={AppModule} to={RunSessionExport} label="renders live from" />
-    <Relation from={AppModule} to={OmListModule} label="opens on, and returns to between runs" />
-    <Relation from={AppModule} to={RunViewModule} label="shows while a run is live" />
-    <Relation from={AppModule} to={RunResultModule} label="shows when a run ends" />
-    <Relation from={AppModule} to={ScrollbackModule} label="writes each run's record to" />
-    <Relation from={AppModule} to={RunModelModule} label="folds each run's log through" />
-    <Relation from={AppModule} to={OpenFileModule} label="opens the report with" />
-    <Relation from={OmListModule} to={ByNesting} label="orders its rows with" />
-    <Relation from={OmListModule} to={FuzzyModule} label="filters its rows with" />
     <Relation from={OmListModule} to={OutlineModule} label="details the highlighted om from" />
   </Doc>
 );

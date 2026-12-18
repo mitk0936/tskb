@@ -15,13 +15,14 @@
   --cancel: #f59e0b;
   --running: #38bdf8;
   /* identity: a map's paths, a timeline's actions (contrast and colour-blind checked as a set) */
-  --p1: #338ced;
-  --p2: #e76624;
-  --p3: #00a888;
-  --p4: #d28e05;
-  --p5: #e24d8b;
-  --p6: #9887ef;
-  --p7: #57a65c;
+  /* actions' own colours: cool hues only, so red, amber and green still mean failed,
+     cancelled and ok; even lightness and soft saturation, so none shouts over the rest */
+  --p1: #5b8def;
+  --p2: #34a89e;
+  --p3: #9a86f0;
+  --p4: #45a7cf;
+  --p5: #b57ec8;
+  --p6: #7b8fc0;
   /* …and its neutral ground: platforms, nested ones, folders, the parts on them */
   --slab: #19223f;
   --slab-2: #222d51;
@@ -46,13 +47,12 @@
   --text-3: #66718f;
   --accent: #2563eb;
   --accent-soft: rgba(37, 99, 235, 0.12);
-  --p1: #1f6fd6;
-  --p2: #d4500f;
-  --p3: #00897b;
-  --p4: #a87400;
-  --p5: #d63f8c;
-  --p6: #6a4ce2;
-  --p7: #2f7d32;
+  --p1: #2f6fd0;
+  --p2: #14837a;
+  --p3: #6d55d6;
+  --p4: #1a7fa8;
+  --p5: #8b4fa6;
+  --p6: #52689a;
   --slab: #eaeef7;
   --slab-2: #f6f8fc;
   --slab-plate: #e3e9f5;
@@ -75,13 +75,12 @@
     --text-3: #66718f;
     --accent: #2563eb;
     --accent-soft: rgba(37, 99, 235, 0.12);
-    --p1: #1f6fd6;
-    --p2: #d4500f;
-    --p3: #00897b;
-    --p4: #a87400;
-    --p5: #d63f8c;
-    --p6: #6a4ce2;
-    --p7: #2f7d32;
+    --p1: #2f6fd0;
+    --p2: #14837a;
+    --p3: #6d55d6;
+    --p4: #1a7fa8;
+    --p5: #8b4fa6;
+    --p6: #52689a;
     --slab: #eaeef7;
     --slab-2: #f6f8fc;
     --slab-plate: #e3e9f5;
@@ -291,7 +290,7 @@ button {
   display: flex;
   align-items: center;
 }
-.tl-head svg {
+.tl-head svg.axis {
   display: block;
   width: 100%;
   height: 34px;
@@ -324,6 +323,56 @@ button {
 }
 .row.selected {
   background: var(--accent-soft);
+}
+/* the selected action's row, carried across the chart */
+.chart rect.band {
+  fill: transparent;
+  pointer-events: none;
+}
+.chart g.r.sel rect.band {
+  fill: var(--accent-soft);
+}
+/* folding the action list away: a tab on the list's edge, halfway down the timeline */
+.timeline .tree-fold {
+  position: absolute;
+  top: calc(50% + 17px); /* the middle of the rows, below the 34px head */
+  left: calc(var(--tree-w, 360px) - 13px);
+  transform: translateY(-50%);
+  z-index: 6;
+  width: 26px;
+  height: 44px;
+  border-radius: 8px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+.timeline .tree-fold svg {
+  width: 16px;
+  height: 16px;
+  transform: rotate(180deg);
+}
+.timeline.tree-off {
+  --tree-w: 0px !important;
+}
+.timeline.tree-off .tree,
+.timeline.tree-off .tl-head .cols {
+  overflow: hidden;
+  border-right: 0;
+  visibility: hidden;
+}
+.timeline.tree-off .tree-fold {
+  left: 6px;
+}
+.timeline.tree-off .tree-fold svg {
+  transform: none;
+}
+.timeline.tree-off .legend-btn,
+.timeline.tree-off .legend-pop {
+  left: 8px;
+}
+/* the facts' names in the details card */
+.details .kv .k {
+  font-weight: 600;
+  color: var(--text);
 }
 .row .name {
   display: flex;
@@ -380,6 +429,16 @@ button {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+}
+.row .l2:empty {
+  display: none;
+}
+.row .l2 .st:not(.ok) {
+  color: var(--fail);
+  font-weight: 600;
+}
+.row .l2 .st.cancelled {
+  color: var(--cancel);
 }
 .row .l2 .dot {
   width: 7px;
@@ -453,7 +512,9 @@ button {
   position: relative;
   min-width: 0;
 }
+/* up and down scrolls the list; across and pinch are the timeline's (see the touch handlers) */
 .chart svg {
+  touch-action: pan-y !important;
   display: block;
   overflow: hidden;
 }
@@ -516,68 +577,11 @@ button {
   stroke: var(--line);
 }
 
-.flow-view {
-  position: absolute;
-  inset: 0;
-}
-.flow-view svg {
-  width: 100%;
-  height: 100%;
-  display: block;
-  cursor: grab;
-}
-.flow-card rect.box {
-  fill: var(--raise);
-  stroke: var(--line);
-  rx: 8;
-}
-.flow-card.selected rect.box {
-  stroke: var(--accent);
-  stroke-width: 2;
-}
 .flow-card text {
   fill: var(--text);
   font-size: 12px;
 }
-.flow-card text.nm {
-  font-weight: 600;
-}
 .flow-card .flow-icon {
-  pointer-events: none;
-}
-.flow-seq {
-  fill: none;
-  stroke: var(--text-3);
-  stroke-width: 1.4;
-  stroke-dasharray: 5 4;
-}
-.flow-seq.parallel {
-  stroke-dasharray: 1 4;
-  stroke-linecap: round;
-  stroke-width: 2;
-  opacity: 0.8;
-}
-.flow-arrowhead {
-  fill: var(--text-3);
-}
-.flow-par {
-  fill: var(--text-3);
-  font-size: 10px;
-  font-style: italic;
-}
-.flow-shot-t {
-  fill: var(--text-3);
-  font-size: 10.5px;
-  pointer-events: none;
-  stroke: var(--panel);
-  stroke-width: 4px;
-  paint-order: stroke;
-}
-.flow-card text.sub {
-  fill: var(--text-3);
-  font-size: 11px;
-}
-.flow-card .flow-hue {
   pointer-events: none;
 }
 .flow-card .tchip rect {
@@ -591,53 +595,487 @@ button {
 .flow-card .tchip.more text {
   fill: var(--text-3);
 }
-.flow-link {
+.flow-view {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: radial-gradient(var(--line-soft) 1px, transparent 1.4px) 0 0 / 22px 22px;
+}
+.flow-view[hidden] {
+  display: none;
+}
+.flow-canvas {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.flow-canvas > svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  cursor: grab;
+  position: absolute;
+  inset: 0;
+  user-select: none;
+}
+.flow-canvas > svg:active {
+  cursor: grabbing;
+}
+.flow-rail {
   fill: none;
-  stroke: var(--text-3);
-  stroke-width: 1.3;
-}
-/* a lane that is not toggled open fades back; hovering (or selecting) an item brings it forward */
-.flow-view [data-lane] {
-  transition: opacity 0.15s;
-}
-.flow-view [data-lane].dim {
-  opacity: 0.45;
-}
-.flow-view g[data-lane].dim:hover,
-.flow-view .flow-card.dim.selected,
-#app.hl-on .flow-view .flow-card.dim.err,
-#app.hl-on .flow-view .flow-card.dim.err-path {
-  opacity: 1;
-}
-.lane-btn {
-  cursor: pointer;
-}
-.lane-btn circle {
-  fill: var(--panel);
-  stroke: var(--text-3);
-  stroke-width: 1.2;
-}
-.lane-btn .eye {
-  fill: none;
-  stroke: var(--text-2);
-  stroke-width: 2.4;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+.flow-chev {
+  fill: none;
+  stroke: var(--panel);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.flow-stop {
+  cursor: pointer;
+}
+.flow-stop circle {
+  stroke: var(--panel);
+  stroke-width: 3;
+}
+.flow-stop text {
+  font: 800 12px var(--sans);
   pointer-events: none;
 }
-.lane-btn:not(.open) circle {
-  stroke-dasharray: 2 2;
+.flow-stop text.flow-at {
+  font: 600 10.5px var(--sans);
+  fill: var(--text-2);
+  font-variant-numeric: tabular-nums;
+  paint-order: stroke;
+  stroke: var(--bg);
+  stroke-width: 4px;
+  stroke-linejoin: round;
 }
-.lane-btn:hover circle {
+/* what happened on a line between its stops: an icon on the line, its words beside it */
+.flow-mark {
+  cursor: pointer;
+}
+.flow-mark rect.pad {
+  fill: transparent;
+}
+.flow-mark circle {
+  fill: var(--panel);
+  stroke: var(--hue);
+  stroke-width: 1.5;
+}
+.flow-mark path {
+  fill: none;
+  stroke: var(--hue);
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.flow-mark text {
+  font: 500 10.5px var(--sans);
+  fill: var(--text-2);
+}
+.flow-mark.fail text {
+  fill: var(--fail);
+}
+.flow-mark:hover circle {
+  stroke-width: 2.5;
+}
+.flow-mark:hover text {
+  fill: var(--text);
+}
+.flow-end {
+  cursor: pointer;
+}
+.flow-end rect {
+  fill: var(--panel);
+  stroke: var(--hue);
+  stroke-width: 2;
+}
+.flow-end:hover rect {
+  stroke-width: 3;
+}
+.flow-end text {
+  font: 600 11px var(--sans);
+  fill: var(--text-2);
+}
+.flow-end .no {
+  font-weight: 800;
+  fill: var(--text);
+}
+.flow-card {
+  cursor: pointer;
+}
+.flow-card rect.base {
+  fill: var(--panel);
+}
+.flow-card rect.box {
+  rx: 11;
+  fill: var(--raise);
+  stroke: var(--line);
+  stroke-width: 1.5;
+}
+.flow-card.d1 rect.box {
+  fill: color-mix(in srgb, var(--hue) 17%, var(--raise));
+  stroke: color-mix(in srgb, var(--hue) 55%, var(--line));
+}
+/* what an action did itself: a ref call, a wait, a cancel, an event */
+.flow-card.act rect.box {
+  fill: var(--panel);
+  stroke: color-mix(in srgb, var(--hue) 55%, var(--line));
+  stroke-dasharray: 5 4;
+}
+.flow-card text.flow-call.bad {
+  fill: var(--fail);
+}
+.flow-card.failed rect.box {
+  fill: color-mix(in srgb, var(--fail) 13%, var(--raise));
+  stroke: var(--fail);
+}
+.flow-card.selected rect.box {
+  stroke: var(--accent);
+  stroke-width: 3;
+}
+.flow-card:hover rect.box {
+  stroke: var(--hue);
+}
+.flow-card .tile {
+  fill: color-mix(in srgb, var(--hue) 22%, transparent);
+}
+.flow-card.d0 .tile,
+.flow-card.d1 .tile {
+  fill: var(--hue);
+}
+.flow-card.act .tile {
+  fill: color-mix(in srgb, var(--hue) 22%, transparent);
+}
+.flow-card text.flow-title {
+  font: 600 13px var(--sans);
+  letter-spacing: 0.1px;
+}
+.flow-card text.flow-call {
+  font: 500 10.5px var(--mono);
+  fill: var(--text-2);
+}
+.flow-card text.flow-meta {
+  font-size: 11px;
+  fill: var(--text-3);
+}
+.flow-card text.flow-dur {
+  font: 500 11px var(--sans);
+  fill: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.flow-code {
+  cursor: pointer;
+}
+.flow-code rect {
+  fill: var(--panel);
+  stroke: var(--line);
+}
+.flow-code:hover rect {
   stroke: var(--accent);
 }
-.lane-btn:hover .eye {
+.flow-fold {
+  cursor: pointer;
+}
+.flow-fold rect {
+  fill: var(--panel);
+  stroke: var(--text-3);
+  stroke-width: 1.5;
+}
+.flow-fold text {
+  font: 700 11px var(--sans);
+  fill: var(--text);
+}
+.flow-fold:hover rect {
   stroke: var(--accent);
+}
+
+.timeline.is-flow .legend-btn {
+  top: 10px;
+}
+.flow-card.hot rect.box {
+  stroke: var(--hue);
+  stroke-width: 3;
+}
+.flow-code.on rect {
+  fill: var(--accent);
+  stroke: var(--accent);
+}
+.flow-code.on path {
+  stroke: #fff;
+}
+.flow-join {
+  fill: none;
+  stroke-width: 3;
+  stroke-dasharray: 1 7;
+  stroke-linecap: round;
+}
+.flow-join.hot {
+  stroke-dasharray: none;
+  stroke-width: 5;
+}
+.flow-view .flow-file {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  height: 22px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  font: 11.5px var(--mono);
+  color: var(--text-2);
+  cursor: pointer;
+}
+.flow-view .flow-file span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.flow-view .flow-file b {
+  flex: none;
+  font: 600 11px var(--sans);
+  color: var(--accent);
+}
+.flow-view .flow-file:hover {
+  background: var(--raise);
+}
+.flow-view .flow-file svg {
+  flex: none;
+  width: 13px;
+  height: 13px;
+}
+.flow-lines {
+  font: 11.5px/18px var(--mono);
+  color: var(--text-2);
+}
+.flow-l {
+  display: flex;
+  width: 100%;
+  height: 18px;
+  box-sizing: border-box;
+  white-space: pre;
+  overflow: hidden;
+  border-radius: 0;
+}
+.flow-lines .ln {
+  flex: none;
+  width: 38px;
+  padding-right: 10px;
+  box-sizing: border-box;
+  text-align: right;
+  color: var(--text-3);
+}
+.flow-lines .lc {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* folded lines: one quiet row that opens them */
+.flow-gap {
+  display: flex;
+  width: 100%;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: color-mix(in srgb, var(--text-3) 8%, transparent);
+  color: var(--text-3);
+  font: 500 10.5px/18px var(--sans);
+  text-align: left;
+  cursor: pointer;
+}
+.flow-gap .ln {
+  font-family: var(--mono);
+}
+.flow-gap:hover {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.flow-l.call {
+  cursor: pointer;
+  color: var(--text);
+  background: color-mix(in srgb, var(--hue) 20%, var(--panel));
+  box-shadow: inset 4px 0 var(--hue);
+}
+.flow-l.call.hot {
+  background: color-mix(in srgb, var(--hue) 38%, var(--panel));
+}
+.flow-l em {
+  flex: none;
+  padding: 0 8px;
+  font: 600 10px/18px var(--sans);
+  color: var(--text-3);
+}
+.flow-use {
+  fill: none;
+  stroke-width: 1.4;
+  opacity: 0.75;
+}
+.flow-use.hot {
+  stroke-width: 3;
+  opacity: 1;
+}
+.flow-l.use {
+  color: var(--text);
+}
+.flow-l.use:hover {
+  background: var(--raise);
+}
+.flow-view .flow-in {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 16px;
+  margin: 1px 4px 1px 6px;
+  padding: 0 6px;
+  border: 1.5px solid var(--hue);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  font: 700 10px var(--sans);
+  cursor: pointer;
+}
+.flow-view .flow-in:hover {
+  background: color-mix(in srgb, var(--hue) 30%, var(--panel));
+}
+.flow-view .flow-in svg {
+  width: 10px;
+  height: 10px;
+}
+.flow-view .flow-edge {
+  position: absolute;
+  top: 50%;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 44px;
+  margin-top: -22px;
+  padding: 0;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  cursor: pointer;
+}
+.flow-view .flow-edge[hidden] {
+  display: none;
+}
+.flow-view .flow-edge.right {
+  right: 0;
+  border-radius: 10px 0 0 10px;
+}
+.flow-view .flow-edge.left {
+  left: 0;
+  border-radius: 0 10px 10px 0;
+}
+.flow-view .flow-edge.left svg {
+  transform: scaleX(-1);
+}
+.flow-view .flow-edge:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.flow-view .flow-edge svg {
+  width: 18px;
+  height: 18px;
+}
+.flow-heads {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.flow-head {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+.flow-head[hidden] {
+  display: none;
+}
+.flow-view .flow-head button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 34px;
+  box-sizing: border-box;
+  padding: 0 12px;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  font: 13px var(--sans);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  pointer-events: auto;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.flow-view .flow-head .flow-name {
+  position: relative;
+  z-index: 1;
+  background: var(--panel-2);
+  border-bottom: 1px solid var(--line);
+}
+.flow-view .flow-head .flow-open {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 2;
+  width: 34px;
+  padding: 0 9px;
+}
+.flow-view .flow-head .flow-open:hover {
+  color: var(--accent);
+}
+.flow-view .flow-head .flow-open svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+.flow-head b,
+.flow-head .flow-call > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.flow-head-clip {
+  height: 34px;
+  overflow: hidden;
+}
+.flow-view .flow-head .flow-call {
+  background: color-mix(in srgb, var(--hue) 20%, var(--panel));
+  box-shadow: inset 4px 0 var(--hue);
+}
+.flow-call code {
+  flex: 1;
+  min-width: 0;
+  font: 11.5px var(--mono);
+  white-space: pre;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.flow-no {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  min-width: 19px;
+  height: 19px;
+  border-radius: 10px;
+  font: 800 11px var(--sans);
 }
 
 /* ── details ────────────────────────────────────────────── */
 .details {
   display: grid;
+  grid-template-columns: minmax(0, 1fr); /* a long name must not push the close button out */
   grid-template-rows: auto auto minmax(0, 1fr);
   overflow: hidden;
 }
@@ -647,6 +1085,18 @@ button {
   justify-content: space-between;
   padding: 10px 14px;
   font-weight: 600;
+}
+.details .details-close {
+  display: none;
+  margin-left: 8px;
+}
+.details-btn {
+  display: none;
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  z-index: 6;
+  box-shadow: var(--shadow);
 }
 .details .who,
 .map-act .who {
@@ -666,6 +1116,30 @@ button {
 .who .icon svg {
   width: 16px;
   height: 16px;
+}
+.who .who-t {
+  display: grid;
+  gap: 1px;
+  flex: 1;
+  min-width: 0;
+}
+.who .who-st {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.who .who-st .dot {
+  width: 7px;
+  height: 7px;
+}
+.who .who-st.failed {
+  color: var(--fail);
+}
+.who .who-st.cancelled {
+  color: var(--cancel);
 }
 .who .nm {
   font-size: 16px;
@@ -692,6 +1166,158 @@ button {
 .kv .v.mono-sm {
   font: 11.5px var(--mono);
   color: var(--text-2);
+}
+/* an action's timeline: called with, what happened in order, what it returned */
+.tl {
+  list-style: none;
+  margin: 4px 0 8px;
+  padding: 0;
+  position: relative;
+}
+.tl-i {
+  display: grid;
+  grid-template-columns: 48px 18px minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+  padding: 5px 0;
+  position: relative;
+}
+/* the rail, through the dots */
+.tl-i::before {
+  content: "";
+  position: absolute;
+  left: 64px;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--line);
+}
+.tl-i:first-child::before {
+  top: 12px;
+}
+.tl-i:last-child::before {
+  bottom: calc(100% - 12px);
+}
+.tl-t {
+  color: var(--text-3);
+  font-size: 11px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  padding-top: 2px;
+}
+.tl-dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  position: relative;
+  box-shadow: 0 0 0 3px var(--panel);
+}
+.tl-dot svg {
+  width: 10px;
+  height: 10px;
+}
+.tl-b {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding-top: 1px;
+}
+.tl-h {
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+.tl-i.ev .tl-b,
+.tl-i.shot .tl-b {
+  padding-top: 1px;
+}
+.tl-i[data-item],
+.tl-i[data-link],
+.tl-i[data-child] {
+  cursor: pointer;
+  border-radius: 6px;
+}
+.tl-i[data-item]:hover .m,
+.tl-i[data-link]:hover .m,
+.tl-i[data-child]:hover .m {
+  color: var(--accent);
+}
+.tl-i.fail .m,
+.tl-i.err .tl-h {
+  color: var(--fail);
+}
+.tl-i.err pre {
+  max-height: 180px;
+  overflow: auto;
+  margin: 0;
+}
+/* error output, like what it was called with and returned, uses the card's whole width */
+.tl-i.err > .tl-b {
+  display: contents;
+}
+.tl-i.err .tl-h {
+  grid-column: 3;
+}
+.tl-i.err pre {
+  grid-column: 1 / -1;
+  position: relative; /* over the rail */
+  min-width: 0;
+}
+/* what it was called with and what it returned use the card's whole width, under their stop */
+.tl-i.start > .tl-b,
+.tl-i.end > .tl-b {
+  display: contents;
+}
+.tl-i.start .tl-h,
+.tl-i.end .tl-h {
+  grid-column: 3;
+}
+.tl-i.start .params,
+.tl-i.start .code-box,
+.tl-i.end .code-box {
+  grid-column: 1 / -1;
+  position: relative; /* over the rail */
+  min-width: 0;
+}
+.tl-i.start .params {
+  background: var(--panel);
+  padding-left: 8px;
+}
+.tl-i.shot .dshot {
+  margin: -4px 0 -4px -4px;
+}
+.tl-i.shot .dshot .t {
+  display: none;
+}
+.tl-i.start .tl-h:only-child,
+.tl-i.end .tl-h:only-child {
+  margin: 0;
+}
+.acc-sec + .d-foot {
+  border-top: 0;
+  margin-top: 0;
+}
+.logs-box .cl {
+  grid-template-columns: 58px auto;
+}
+.logs-box .cl.err .lc {
+  color: var(--fail);
+}
+.d-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 0 0;
+  margin-top: 6px;
+  border-top: 1px solid var(--line-soft);
+  font-size: 12px;
+}
+.d-foot .defined-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono);
 }
 /* details accordion */
 .acc {
@@ -971,6 +1597,9 @@ body.resizing-x * {
   padding: 0 10px;
   align-items: center;
 }
+.lower .lower-fold {
+  display: none;
+}
 .lower .tabs .spacer {
   flex: 1;
 }
@@ -1129,12 +1758,28 @@ table.list tr:hover td {
   max-width: 360px;
   font-size: 12px;
 }
-.tip .tt {
+.tip .tt,
+.map-info .tt {
   font-weight: 600;
   margin-bottom: 2px;
 }
 .tip .ts {
   color: var(--text-2);
+}
+/* opened by a finger: it stays until closed, so it can be touched and scrolled */
+.tip.pinned {
+  pointer-events: auto;
+  box-sizing: border-box;
+  max-width: min(420px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  overflow: auto;
+  min-height: 42px;
+}
+.tip-close {
+  float: right;
+  width: 30px;
+  height: 28px;
+  margin: 0 0 6px 10px;
 }
 .tip.wide {
   max-width: 420px;
@@ -1148,7 +1793,8 @@ table.list tr:hover td {
 .tip .small {
   color: var(--text-2);
 }
-.tip .summary {
+.tip .summary,
+.map-info .summary {
   margin: 6px 0 0;
   line-height: 1.45;
 }
@@ -1289,6 +1935,8 @@ table.list tr:hover td {
   max-width: min(1200px, 100%);
   max-height: 100%;
   display: grid;
+  /* a long line in the body must not push the header's buttons out of the box */
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
   overflow: hidden;
 }
@@ -1403,16 +2051,13 @@ table.list tr:hover td {
 a.icon-btn {
   text-decoration: none;
 }
-.chart .code-btn,
-.flow-card .code-btn {
+.chart .code-btn {
   cursor: pointer;
   opacity: 0;
   transition: opacity 0.12s;
 }
 .chart g.r:hover .code-btn,
-.chart g.r.sel .code-btn,
-.flow-card:hover .code-btn,
-.flow-card.selected .code-btn {
+.chart g.r.sel .code-btn {
   opacity: 1;
 }
 .code-btn circle {
@@ -1637,17 +2282,20 @@ a.icon-btn {
 .details .who-call {
   margin: 0 0 10px;
 }
-.tip .tmeta {
+.tip .tmeta,
+.map-info .tmeta {
   display: flex;
   align-items: center;
   gap: 6px;
   color: var(--text-2);
   font-size: 11px;
 }
-.tip .tmeta .sep {
+.tip .tmeta .sep,
+.map-info .tmeta .sep {
   color: var(--text-3);
 }
-.tip .tmeta .mcp {
+.tip .tmeta .mcp,
+.map-info .tmeta .mcp {
   color: var(--accent);
   font-weight: 600;
 }
@@ -1659,21 +2307,6 @@ a.icon-btn {
   color: var(--fail);
   font: 11px var(--mono);
   overflow-wrap: anywhere;
-}
-.flow-shots .shot {
-  cursor: pointer;
-}
-.flow-shots .shot rect {
-  fill: var(--panel-2);
-  stroke: var(--line);
-}
-.flow-shots .shot:hover rect {
-  stroke: var(--accent);
-}
-.flow-shots .shot text {
-  fill: var(--text-3);
-  font: 600 9px var(--mono);
-  pointer-events: none;
 }
 
 /* ── returned values ───────────────────────────────────── */
@@ -1688,14 +2321,76 @@ a.icon-btn {
 .code-btn:hover path {
   stroke: var(--accent);
 }
+/* a code view's toolbar: find on the left, its actions on the right */
 .cp-tools {
+  flex: none;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 6px 10px 6px 14px;
-  border-bottom: 1px solid var(--line-soft);
+  gap: 8px;
+  padding: 5px 6px 5px 10px;
   font-size: 12px;
+  background: var(--panel-2);
+  border-bottom: 1px solid var(--line);
+}
+.cs {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-3);
+  cursor: text;
+}
+.cs > svg {
+  flex: none;
+  width: 13px;
+  height: 13px;
+}
+.cs input {
+  flex: 1;
+  min-width: 60px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+  font: 12px var(--sans);
+  padding: 3px 4px;
+}
+.cs input::-webkit-search-cancel-button {
+  display: none;
+}
+.cs:focus-within > svg {
+  color: var(--accent);
+}
+.cs-n {
+  flex: none;
+  font: 11px var(--mono);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.cs-n.none {
+  color: var(--fail);
+}
+.cs .icon-btn {
+  width: 22px;
+  height: 20px;
+}
+.cs .icon-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+  border-color: var(--line);
+}
+.cs-n:empty ~ .icon-btn {
+  display: none;
+}
+mark.cs-hit {
+  background: color-mix(in srgb, var(--cancel) 30%, transparent);
+  color: inherit;
+  border-radius: 2px;
+}
+mark.cs-hit.cur {
+  background: var(--cancel);
+  color: var(--bar-text);
 }
 .btn.small {
   padding: 3px 9px;
@@ -1705,12 +2400,19 @@ a.icon-btn {
   width: 13px;
   height: 13px;
 }
+/* the same window as the code popover: a toolbar strip over the code, one border round both */
 .code-box {
-  border: 1px solid var(--line-soft);
-  border-radius: 8px;
-  background: var(--panel-2);
-  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  overflow: hidden;
   max-height: 60vh;
+}
+.code-box .cb-scroll {
+  overflow: auto;
+  min-height: 0;
 }
 .code-box .cp-code,
 .code-pop .cp-code {
@@ -1822,6 +2524,28 @@ a.icon-btn {
   width: 13px;
   height: 13px;
   color: var(--fail);
+}
+.err-sec-h.fold {
+  border: 0;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+  font-size: 12px;
+}
+.err-sec-h.fold .twist svg {
+  color: var(--text-3);
+  transition: transform 0.15s;
+}
+.err-sec-h.fold .twist.open svg {
+  transform: rotate(90deg);
+}
+.err-sec.output .err-sec-h > svg {
+  color: var(--text-3);
+}
+.tab-more {
+  font-size: 11px;
 }
 .err-entry {
   border: 1px solid var(--line-soft);
@@ -1962,7 +2686,7 @@ a.icon-btn {
 .tree .row {
   transition: opacity 0.15s;
 }
-/* cross-node links: hollow points on the caller's row, chips in the flow */
+/* cross-node links: hollow points on the caller's row, steps in the flow */
 .chart circle.mark.link {
   stroke-width: 2;
 }
@@ -1987,19 +2711,91 @@ a.icon-btn {
   stroke-width: 2;
   opacity: 1;
 }
-.flow-shots .shot rect[stroke] {
-  stroke-width: 1.5;
-}
 
+.top .wide {
+  margin-left: -3px;
+}
 @media (max-width: 1100px) {
+  .top {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .top .titles {
+    flex: 1 1 calc(100% - 60px);
+  }
+  /* the menu goes up beside the title */
+  .top > :not(.titles) {
+    order: 2;
+  }
+  .top > #more {
+    order: 1;
+  }
+  .details .who .nm {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
   .split-x {
     display: none;
   }
   .main {
     grid-template-columns: minmax(0, 1fr);
   }
+  /* the details are a sheet over the graph: at the side here, from the bottom on a phone */
   .details {
     display: none;
+    position: fixed;
+    inset: 0 0 0 auto;
+    z-index: 55;
+    width: min(400px, 92vw);
+    border-radius: 12px 0 0 12px;
+    box-shadow: var(--shadow);
+  }
+  .details.open {
+    display: grid;
+  }
+  .details .details-close {
+    display: grid;
+  }
+  .details-btn {
+    display: inline-flex;
+  }
+}
+@media (max-width: 700px) {
+  #app {
+    height: 100dvh;
+    padding: 10px;
+    grid-template-rows: auto minmax(0, 1fr) min(var(--bottom-h, 170px), 40dvh);
+  }
+  .timeline {
+    --tree-w: 200px !important;
+  }
+  .legend-pop {
+    left: auto;
+    right: 8px;
+    max-width: calc(100% - 16px);
+    box-sizing: border-box;
+  }
+  .top .wide {
+    display: none;
+  }
+  .top .meta {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+  .top .btn {
+    padding-inline: 10px;
+  }
+  .details {
+    inset: auto 0 0 0;
+    width: auto;
+    height: 58dvh;
+    border-radius: 14px 14px 0 0;
+  }
+  .code-pop:not(.map-act) {
+    inset: 8px !important;
+    width: auto;
+    max-width: none;
+    max-height: none;
   }
 }
 
@@ -2283,34 +3079,111 @@ a.icon-btn {
   box-shadow: var(--shadow);
 }
 .map-end-role {
-  font-size: 11px;
-  color: var(--text-2);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+}
+/* the step's number, as on the path: which step these two ends belong to */
+.map-end-no {
+  display: grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  box-sizing: border-box;
+  border-radius: 10px;
+  font: 800 11px var(--sans);
+}
+.map-end.has-code .map-end-role {
+  padding-right: 30px;
+}
+.map-end-code {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  font: 700 9px var(--mono);
+  pointer-events: auto;
+}
+.map-end-code:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
 }
 .map-end-role b {
-  margin-right: 8px;
+  font-weight: 600;
   color: var(--end);
 }
 .map-end-name {
-  margin-top: 2px;
-  font-size: 17px;
+  margin-top: 6px;
+  font-size: 16px;
   font-weight: 700;
   line-height: 1.25;
   overflow-wrap: anywhere;
 }
-.map-end-sym {
-  margin-top: 2px;
-  font: 12px var(--mono);
+.map-end-where {
+  margin-top: 3px;
+  font-size: 12px;
   color: var(--text-2);
+}
+.map-end-sym {
+  margin-top: 1px;
+  font: 11.5px var(--mono);
+  color: var(--text-3);
   overflow-wrap: anywhere;
 }
+/* what it is in general: the least of the card, under a thin rule */
 .map-end-desc {
   margin-top: 8px;
-  font-size: 13px;
-  line-height: 1.45;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--text-3);
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 6;
+  -webkit-line-clamp: 3;
   overflow: hidden;
+}
+
+.map-info {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  max-width: min(400px, calc(100% - 16px));
+  max-height: 60%;
+  box-sizing: border-box;
+  overflow: auto;
+  padding: 10px 14px 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: var(--shadow);
+  overflow-wrap: anywhere;
+  pointer-events: auto;
+}
+.map-node.crowded .map-label {
+  display: none;
+}
+.map-picks,
+.map-nav [data-all] {
+  display: none;
+}
+/* previous and next: through the picked path's steps */
+.map-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  white-space: nowrap;
+}
+.map-nav [data-nav="-1"] svg {
+  transform: rotate(180deg);
+}
+.map-at {
+  min-width: 44px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
 }
 
 /* the Map tab's panels: the paths to pick from at the right, the picked one below */
@@ -2394,7 +3267,7 @@ a.icon-btn {
   gap: 8px;
   padding: 5px 8px;
   border-radius: 6px;
-  cursor: default;
+  cursor: pointer;
 }
 .map-er:hover,
 .map-er.on {
@@ -2410,16 +3283,6 @@ a.icon-btn {
 }
 .map-arrow {
   color: var(--text-3);
-}
-.map-proof + .map-proof {
-  margin-top: 8px;
-  padding-top: 8px;
-  border-top: 1px solid var(--line-soft);
-}
-.map-proof-h {
-  font-size: 11px;
-  color: var(--text-3);
-  margin-bottom: 4px;
 }
 .map-e {
   display: flex;
@@ -2437,7 +3300,9 @@ a.icon-btn {
 }
 .map-e:hover {
   background: var(--panel);
-  color: var(--text);
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 .map-e-ic {
   width: 14px;
@@ -2455,16 +3320,18 @@ a.icon-btn {
 .map-e.bad .map-e-ic {
   color: var(--fail);
 }
-.map-sites {
-  margin-top: 6px;
-  font-size: 11px;
-  color: var(--text-3);
+.map-tip-code {
   display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
 }
-.map-sites a {
-  color: var(--text-2);
+.map-tip-code .muted {
+  font-size: 11px;
+  overflow-wrap: anywhere;
 }
 .map-tip-row {
   display: flex;
@@ -2610,4 +3477,219 @@ a.icon-btn {
 }
 .proof-e.bad {
   color: var(--fail);
+}
+
+/* ── the map on a small screen: pick a path below it, then go through its steps ── */
+@media (max-width: 1100px) {
+  .map-nav [data-all] {
+    display: inline-flex;
+  }
+  .map-hint {
+    display: none;
+  }
+  /* the paths are listed below the map */
+  .timeline.is-map .details-btn {
+    display: none;
+  }
+  .map-picks {
+    display: grid;
+    gap: 2px;
+  }
+  .map-t-name small {
+    display: block;
+    font-weight: 400;
+    color: var(--text-2);
+  }
+}
+@media (max-width: 700px), (max-height: 560px) {
+  #app:has(.timeline.is-map) {
+    grid-template-rows: auto minmax(0, 1fr) 38dvh;
+  }
+  .lower .map-ph {
+    flex-wrap: wrap;
+  }
+  .map-ph-traj {
+    display: none;
+  }
+  .map-nav {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+  }
+  .map-nav [data-all] {
+    margin-left: auto;
+  }
+  .map-path {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .map-er {
+    padding-block: 9px;
+  }
+  /* only the step you are on says its name: the list below has the others */
+  .map-hop:not(.on) .map-elabel {
+    display: none;
+  }
+  .map-blabel {
+    font-size: 11px;
+  }
+  /* the two ends of a step side by side along the top, clear of the step itself */
+  .map-ends {
+    display: flex;
+    align-items: stretch;
+    gap: 8px;
+    inset: 8px 8px auto;
+    overflow: visible;
+  }
+  .map-end {
+    position: relative;
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: none;
+    padding: 8px 10px;
+    transform: none !important;
+  }
+  .map-end-name {
+    font-size: 14px;
+  }
+  .map-end-desc {
+    margin-top: 4px;
+    padding-top: 4px;
+    font-size: 11px;
+    -webkit-line-clamp: 2;
+  }
+  .map-info {
+    position: static;
+    max-width: none;
+    flex: 1;
+    max-height: 32dvh;
+  }
+  .map-node.hop-end .map-label {
+    visibility: visible;
+  }
+  .map-end.has-code .map-end-name {
+    padding-right: 28px;
+  }
+  .map-end-code {
+    width: 30px;
+    height: 28px;
+    top: 5px;
+    right: 5px;
+  }
+  .map-node.hop-end .map-code {
+    display: none; /* it is on the card */
+  }
+}
+/* a short screen has room for the names only */
+@media (max-width: 700px) and (max-height: 700px), (max-height: 560px) {
+  .map-end-where,
+  .map-end-sym,
+  .map-end-desc {
+    display: none;
+  }
+}
+/* a phone on its side: the header on one row, and the height shared out */
+@media (max-height: 560px) {
+  #app {
+    height: 100dvh;
+    gap: 8px;
+    padding: 8px 10px;
+    grid-template-rows: auto minmax(0, 1fr) min(var(--bottom-h, 230px), 34dvh);
+  }
+}
+@media (max-height: 560px) and (min-width: 701px) {
+  .top {
+    flex-wrap: nowrap;
+  }
+  .top .titles {
+    flex: 1 1 0;
+  }
+  .top > :is(.btn-group, select, #more) {
+    order: 0;
+    flex: none;
+  }
+  .top .meta {
+    flex-wrap: nowrap;
+    overflow: clip; /* not `hidden`: focusing its link would scroll it */
+    white-space: nowrap;
+  }
+  .map-nav {
+    flex: none;
+  }
+}
+/* the bottom panel folds to its heading, which stays: tabs to open, or a path's steps to go through */
+@media (max-width: 700px), (max-height: 560px) {
+  #app:has(.lower.shut) {
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+  .lower.shut {
+    grid-template-rows: auto;
+  }
+  .lower.shut .body,
+  .lower.shut .filter {
+    display: none;
+  }
+  .lower.shut .tabs {
+    border-bottom: 0;
+  }
+  .lower .lower-fold {
+    display: grid;
+    flex: none;
+    margin-left: auto;
+    width: 34px;
+    height: 30px;
+  }
+  /* the tabs scroll beneath it, out of sight to the edge */
+  .lower .tabs:not(.map-ph) .lower-fold {
+    position: sticky;
+    right: -10px;
+    margin-right: -10px;
+    width: 46px;
+    height: 34px;
+    border-width: 0 0 0 1px;
+    border-radius: 0;
+    background: var(--panel);
+  }
+  .lower-fold svg {
+    transform: rotate(90deg);
+  }
+  .shut .lower-fold svg {
+    transform: rotate(-90deg);
+  }
+  .split-y {
+    display: none;
+  }
+}
+@media (max-height: 560px) and (min-width: 701px) {
+  .map-nav {
+    margin-left: auto;
+  }
+  .map-ph:has(.map-nav) .lower-fold {
+    order: 1;
+    margin-left: 0;
+  }
+}
+/* a log row on a phone: when and whose on one line, what it says below, at full width */
+@media (max-width: 700px) {
+  table.list,
+  table.list tbody {
+    display: block;
+  }
+  table.list tr {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr);
+    gap: 2px 8px;
+    padding: 6px 4px;
+    border-bottom: 1px solid var(--line-soft);
+  }
+  table.list td {
+    padding: 0;
+    border: 0;
+  }
+  table.list td:is(.t, .p) {
+    width: auto;
+    max-width: none;
+  }
+  table.list td.m {
+    grid-column: 1 / -1;
+  }
 }

@@ -135,6 +135,70 @@ describe("cross-node links", () => {
   });
 });
 
+describe("the execution tree's record", () => {
+  const view = () => ExecutionTree.last!.runViewForTest().root;
+
+  test("a node carries the links it made, on the node that made them", async () => {
+    await om("links").run(async ({ cancel }) => {
+      const s = server();
+      await s.once("ready");
+      const counter = await s.ref;
+      counter.bump();
+      await action("user").run(async () => {
+        (await s.ref).bump();
+      })().result;
+      s.cancel();
+      await tick();
+      cancel();
+    });
+    const root = view();
+    const [srv, user] = root.children;
+    expect(root.links?.map((l) => [l.op, l.key, l.node, l.outcome])).toEqual([
+      ["once", "ready", srv!.path, "fired"],
+      ["ref", "bump", srv!.path, "ok"],
+      ["cancel", undefined, srv!.path, undefined],
+    ]);
+    expect(user!.links?.map((l) => [l.op, l.node])).toEqual([["ref", srv!.path]]);
+    expect(srv).not.toHaveProperty("links");
+    // `sequence` leads to the full entry in raw.jsonl
+    const entries = ExecutionTree.last!.store.entries();
+    for (const l of root.links!) {
+      expect(entries.find((e) => e.sequence === l.sequence)?.link).toMatchObject({ op: l.op });
+    }
+  });
+
+  test("a node carries the events it emitted, not its lifecycle", async () => {
+    await om("links").run(async ({ cancel }) => {
+      const s = server();
+      await s.once("ready");
+      cancel();
+    });
+    const [srv] = view().children;
+    expect(srv!.events?.map((e) => e.key)).toEqual(["ready"]);
+    expect(srv!.events?.[0]?.site).toMatch(/links\.test\.ts:\d+$/);
+    expect(view()).not.toHaveProperty("events");
+  });
+
+  test("a repeated call from one line is one entry with a count, split where a child started", async () => {
+    await om("links").run(async ({ cancel }) => {
+      const counter = await server().ref;
+      for (let i = 0; i < 6; i++) {
+        counter.bump();
+        await tick();
+        if (i === 3) {
+          await action("between").run(async () => tick())().result;
+          await tick();
+        }
+      }
+      cancel();
+    });
+    expect(view().links?.map((l) => [l.key, l.count])).toEqual([
+      ["bump", 4],
+      ["bump", 2],
+    ]);
+  });
+});
+
 describe("traceHandle", () => {
   test("passes primitives and nullish handles through", () => {
     const report = { call: () => {}, capped: () => {} };

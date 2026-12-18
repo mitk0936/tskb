@@ -1,4 +1,4 @@
-import { type Module, type Export, Doc, H1, H2, P, Flow, Step, ref } from "tskb";
+import { type Module, type Export, Doc, H1, H2, P, List, Li, ref } from "tskb";
 
 // ─── Registry ─────────────────────────────────────────────────────────────────
 
@@ -31,92 +31,55 @@ const TransformModule = ref as tskb.Modules["explorer.transform"];
 const TransformGraphExport = ref as tskb.Exports["explorer.transformGraph"];
 const GhostNodeTerm = ref as tskb.Terms["ghostNode"];
 const ChunkTerm = ref as tskb.Terms["knowledgeChunk"];
+const SearchIndexTerm = ref as tskb.Terms["searchIndexChunk"];
 
 // ─── Documentation ────────────────────────────────────────────────────────────
 
 export default (
   <Doc explains="How does the KnowledgeGraph become the chunks the explorer SPA loads?">
-    <H1>Graph Transform</H1>
+    <H1>From graph to chunks</H1>
     <P>
-      {TransformModule} is the single step between the raw knowledge graph and what the browser
-      receives. {TransformGraphExport} is implemented as a class (
-      <code>GraphToExplorerTransformer</code>) whose <code>transform()</code> method orchestrates
-      all steps — edge indexing, meta assembly, folder chunk recursion, ghost injection, and child
-      count patching.
+      The whole graph is too big to load at once, so {TransformGraphExport} in {TransformModule}{" "}
+      cuts it into {ChunkTerm}s. It is the only place that knows both shapes, the graph and the
+      chunks.
     </P>
 
-    <H2>Output shape</H2>
+    <H2>What goes where</H2>
+    <List>
+      <Li>
+        <strong>The meta chunk</strong> has everything the explorer needs at the start: the top
+        folders, all docs, flows, terms and externals, and every link between nodes.
+      </Li>
+      <Li>
+        <strong>A folder chunk</strong> has what is directly inside one folder, and loads when the
+        reader opens it.
+      </Li>
+      <Li>
+        <strong>The {SearchIndexTerm}</strong> covers all nodes, so search finds what is not loaded
+        yet.
+      </Li>
+    </List>
     <P>
-      The output is <code>ExplorerChunks</code>: a <code>MetaChunk</code> plus a{" "}
-      <code>Map&lt;folderId, FolderChunk&gt;</code>. The server and exporter serialize each entry to
-      a separate {ChunkTerm} JSON file: <code>meta.json</code> and{" "}
-      <code>folder-&#123;sanitizedId&#125;.json</code>.
-    </P>
-    <P>
-      <strong>MetaChunk</strong> contains: root folder node, top-level folder summaries (with{" "}
-      <code>_hasChildren</code> / <code>_childCount</code> hints), all doc nodes, flow nodes, term
-      nodes, external nodes, and cross-lane <code>references</code> edges.
-    </P>
-    <P>
-      <strong>FolderChunk</strong> contains: direct sub-folders, direct modules, all exports of
-      those modules, import edges between modules in this folder (<code>internalEdges</code>), and
-      import edges that cross the folder boundary (<code>externalEdges</code>).
-    </P>
-
-    <H2>Edge lookup indexes</H2>
-    <P>
-      Before anything else, the transformer builds two <code>Map&lt;nodeId, GraphEdge[]&gt;</code>{" "}
-      indexes — one keyed by the source node id (<code>edgesBySource</code>) and one by the target
-      node id (<code>edgesByTarget</code>). All subsequent queries run in O(1) per node instead of
-      scanning the full edge list.
+      A link can point at a node whose folder chunk is not loaded. So the meta chunk also has the
+      kind and the display name of every linked node, and the panel never has to show a raw registry
+      key.
     </P>
 
-    <H2>Recursive folder chunking</H2>
+    <H2>Ghost nodes</H2>
     <P>
-      <code>buildAllFolderChunksRecursively()</code> does a depth-first walk starting from the root
-      folder, following <code>contains</code> edges. For each folder it finds direct modules (via{" "}
-      <code>belongs-to</code> edges pointing at the folder) and direct sub-folders (via{" "}
-      <code>contains</code> edges from the folder). Folders with neither are skipped but still
-      recursed into, so deeply nested folders with content are always reached.
+      Docs do not declare every folder and file, and a map with silent gaps would be misleading. The
+      transform adds a {GhostNodeTerm} in two cases:
     </P>
-
-    <H2>Ghost node injection</H2>
+    <List>
+      <Li>
+        A declared node sits deeper than its declared folder. The folders between them become
+        ghosts, so the tree matches the disk.
+      </Li>
+      <Li>A declared folder has files or folders on disk that no doc declares.</Li>
+    </List>
     <P>
-      Ghost injection runs in two passes. First, <code>buildGhostIntermediaryChains()</code> detects
-      path gaps between a declared folder's path and its owned modules or sub-folders. When a module
-      lives at <code>pkg/src/core/server.ts</code> but its declared parent folder has path{" "}
-      <code>pkg</code>, the transformer synthesizes {GhostNodeTerm} <code>FolderChunk</code> entries
-      for every intermediate directory (<code>pkg/src</code>, <code>pkg/src/core</code>) and
-      re-parents the module to the deepest one. The chain is not synthesized if any intermediate
-      path is already owned by a declared folder.
+      Child counts are written last, so the number on a card includes its ghosts. Any new step that
+      adds nodes has to run before that.
     </P>
-    <P>
-      Second, <code>injectGhostNodes()</code> scans every declared folder's{" "}
-      <code>folder.children.files</code> and <code>folder.children.folders</code> (scanner data
-      recorded during <code>tskb build</code>). Any <code>.ts</code> / <code>.tsx</code> file not
-      already in a chunk becomes a ghost module node. Any direct child directory not already
-      represented (either as a declared folder or a ghost intermediary) and not a transparent
-      intermediary becomes a ghost folder node. Ghost intermediary chunks are not processed by this
-      pass — they only contain what the graph already knows.
-    </P>
-
-    <H2>Child count patching</H2>
-    <P>
-      After ghost injection is complete, <code>patchFolderChildCounts()</code> writes the final{" "}
-      <code>_hasChildren</code> and <code>_childCount</code> detail fields on every folder{" "}
-      <code>ExplorerNode</code>. These fields drive the expand button visibility and badge in the
-      SPA. The patch runs last so ghost nodes are included in the counts.
-    </P>
-
-    <Flow
-      name="graph-to-chunks-transform"
-      desc="The explorer asks transformGraph to chunk a KnowledgeGraph for delivery: edges are indexed, the meta chunk is built, folder chunks are walked, ghosts are filled in, then counts and ordering are finalised"
-    >
-      <Step node={TransformGraphExport} label="indexes the edges, then runs the phases below" />
-      <Step node={TransformModule} label="builds the meta chunk" />
-      <Step node={TransformModule} label="builds one folder chunk per folder" />
-      <Step node={TransformModule} label="injects ghost nodes for undeclared files and folders" />
-      <Step node={TransformModule} label="patches child counts and finalises ordering" />
-    </Flow>
   </Doc>
 );

@@ -16,6 +16,11 @@ declare global {
         desc: "Computes positions for all visible nodes.";
         type: typeof import("packages/tskb/explorer-app/src/layout/lane-engine.js").computeLayout;
       }>;
+
+      "explorer.spa.buildVisibleTree": Export<{
+        desc: "The tree of nodes that are visible right now. The map and the outline both draw it.";
+        type: typeof import("packages/tskb/explorer-app/src/layout/lane-engine.js").buildVisibleTree;
+      }>;
     }
   }
 }
@@ -24,39 +29,40 @@ declare global {
 
 const LaneEngineModule = ref as tskb.Modules["explorer.spa.lane-engine"];
 const ComputeLayoutExport = ref as tskb.Exports["explorer.spa.computeLayout"];
-const MainModule = ref as tskb.Modules["explorer.spa.main"];
+const BuildVisibleTreeExport = ref as tskb.Exports["explorer.spa.buildVisibleTree"];
+const SidebarModule = ref as tskb.Modules["explorer.spa.sidebar"];
+const BoundaryRendererModule = ref as tskb.Modules["explorer.spa.boundary-renderer"];
 const LaneTerm = ref as tskb.Terms["explorerLane"];
 
 // ─── Documentation ────────────────────────────────────────────────────────────
 
 export default (
-  <Doc explains="How does the lane engine arrange nodes into three lanes on the canvas?">
-    <H1>Three-lane layout</H1>
+  <Doc explains="How does the lane engine decide where a node goes?">
+    <H1>Map layout</H1>
     <P>
-      {LaneEngineModule} computes all SVG positions in a single pass. The canvas has three{" "}
-      {LaneTerm}s stacked vertically:
+      {LaneEngineModule} computes every position in one pass. The map has two {LaneTerm}s:{" "}
+      <strong>Structure</strong> (folders, modules, files, exports) and, below it,{" "}
+      <strong>Externals</strong>. Docs, flows and terms are not drawn on the map: they can be found
+      in the outline, the search results and the panel.
     </P>
+    <P>{ComputeLayoutExport} follows three rules:</P>
     <List>
+      <Li>Each level of depth is a column, so the tree grows to the right.</Li>
       <Li>
-        <strong>Structure</strong> — builds a <code>d3.hierarchy</code> from the visible tree (root
-        → expanded folders → modules → exports, including sub-folder nesting). Runs{" "}
-        <code>d3.tree().nodeSize()</code> for left-to-right positioning. Collapsed folders with{" "}
-        <code>_childCount &gt; 0</code> inject ghost placeholder nodes so the tree pre-reserves
-        space for their children.
+        A parent is level with its first child. Opening a folder pushes down what is below it, and
+        moves nothing else. The reader keeps their place.
       </Li>
       <Li>
-        <strong>Docs</strong> — horizontal list ordered by priority (essential → constraint →
-        supplementary).
-      </Li>
-      <Li>
-        <strong>Terms / Flows</strong> — horizontal list below docs.
+        Every subtree owns a rectangle that no other node enters. This is what lets{" "}
+        {BoundaryRendererModule} draw a boundary as a plain box that holds its members and nothing
+        else.
       </Li>
     </List>
     <P>
-      On every expand or collapse, {MainModule} calls {ComputeLayoutExport} and fully re-renders the
-      D3 selection with enter/update/exit.
+      {BuildVisibleTreeExport} decides which nodes are visible. {SidebarModule} draws the same tree,
+      so the map and the outline cannot show different things open.
     </P>
 
-    <Relation from={MainModule} to={LaneEngineModule} label="positions nodes on each render" />
+    <Relation from={SidebarModule} to={BuildVisibleTreeExport} label="draws the same tree from" />
   </Doc>
 );

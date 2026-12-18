@@ -1,4 +1,4 @@
-import { type Export, Doc, H1, P, List, Li, Relation, Snippet, ref } from "tskb";
+import { type Export, Doc, H1, P, List, Li, Snippet, Relation, ref } from "tskb";
 import { om } from "packages/omkit/src/index.js";
 
 // ─── Registry ─────────────────────────────────────────────────────────────────
@@ -30,7 +30,10 @@ const ReportWriterModule = ref as tskb.Modules["omkit.output.writers.report"];
 // ─── Documentation ────────────────────────────────────────────────────────────
 
 export default (
-  <Doc explains="What can .describe() hold, and where does it show up?" priority="supplementary">
+  <Doc
+    explains="What can an om or action say about itself with .describe()?"
+    priority="supplementary"
+  >
     <H1>Describing an om or action</H1>
     <P>
       {OmDescription} needs a <code>summary</code>. You can add any other props, such as an owner, a
@@ -74,7 +77,6 @@ export default (
       the run happened, so it has every value.
     </P>
 
-    <Relation from={DiscoveryModule} to={DetailsOf} label="reads describe props with" />
     <Relation from={OmListModule} to={OmDescription} label="shows literal props of" />
     <Relation from={WriteResultExport} to={OmDescription} label="records each node's" />
     <Relation from={ReportWriterModule} to={OmDescription} label="lists every prop of" />

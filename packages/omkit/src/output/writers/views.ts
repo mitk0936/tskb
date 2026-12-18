@@ -13,6 +13,43 @@ export interface RunMap extends MapSpec {
   readonly nodes: readonly MapNodeSpec[];
 }
 
+/**
+ * Something a node did to another one: called a method on its `.ref` (`ref`), waited on one of
+ * its events (`once`), or cancelled it (`cancel`). Recorded on the node that did it.
+ */
+export interface LinkView {
+  readonly op: "ref" | "once" | "cancel";
+  /** Path of the other node. */
+  readonly node: string;
+  /** The called method (`ref`) or the awaited event (`once`). */
+  readonly key?: string;
+  /** `file:line` of the call. */
+  readonly site?: string;
+  readonly startedAt: number;
+  readonly endedAt: number;
+  /** Millis spent in it — the sum, when it is several folded into one. */
+  readonly duration: number;
+  /** `ok` | `failed` for a ref call; `fired` | `ended` | `failed` for a wait. */
+  readonly outcome?: string;
+  /** How many in a row this stands for, when more than one. */
+  readonly count?: number;
+  /** Its place in `raw.jsonl` — the first one's, when several. */
+  readonly sequence: number;
+}
+
+/** An event a node emitted with `ctx.emit`. Its payload is in `raw.jsonl`, at `sequence`. */
+export interface EventView {
+  readonly key: string;
+  /** `file:line` of the `emit` call. */
+  readonly site?: string;
+  readonly startedAt: number;
+  /** When the last one was emitted; `startedAt` again for a single one. */
+  readonly endedAt: number;
+  /** How many in a row this stands for, when more than one. */
+  readonly count?: number;
+  readonly sequence: number;
+}
+
 export interface NodeView {
   readonly id: string;
   readonly uuid: string;
@@ -53,6 +90,10 @@ export interface NodeView {
     readonly path: string;
     readonly evidence: readonly ProofEvidenceView[];
   };
+  /** What the node did to others — ref calls, waits, cancels — in start order; absent when nothing. */
+  readonly links?: readonly LinkView[];
+  /** The events the node emitted, in order; absent when none. */
+  readonly events?: readonly EventView[];
   readonly children: readonly NodeView[];
 }
 

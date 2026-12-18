@@ -16,7 +16,7 @@ stays the same from run to run:
 The run's report draws the map, lists every trajectory with its paths, and switches between them.
 Every code landmark links to its declaration.
 
-![The Map tab of a run report: the map drawn isometrically, nested boundaries raised inside their parents, a trajectory path traced step by step. Below, the trajectories and their paths, each proven or not.](https://raw.githubusercontent.com/mitk0936/tskb/main/references/omkit/report-map.png)
+![The Map tab of a run report: the map drawn isometrically, nested boundaries raised inside their parents, one path traced step by step. At the right, the trajectories and their paths, each proven or not; below, the picked path's steps and the proofs behind it.](https://raw.githubusercontent.com/mitk0936/tskb/main/references/omkit/report-map.png)
 
 ## Contents
 
@@ -207,7 +207,7 @@ om("checkout").trajectories(Checkout, Refund).run(async (ctx) => { … });
 }
 ```
 
-With the omkit project in `om/`, `import type { OrderService } from "api/src/orders/service.js"` resolves to `<repo>/api/src/orders/service.ts`. Anything that isn't a repository path still resolves from `node_modules`. Code compiled to CommonJS exposes its default export as `module.default`, so name it as `Code<typeof service.default>`.
+With the omkit project in `om/`, `import type { OrderService } from "api/src/orders/service.js"` resolves to `<repo>/api/src/orders/service.ts`. Anything that isn't a repository path still resolves from `node_modules`. Code compiled to CommonJS exposes its default export as `module.default`, so name it as `Code<typeof service.default>`. When your types need `typeof service.default.default`, omkit reads that as the same default export. If the default export is an instance (`export default new OrderService()`), its members are found on its class.
 
 ## What the run records
 

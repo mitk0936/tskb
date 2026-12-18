@@ -315,6 +315,231 @@ describe("report.html", () => {
     expect(mapClicks).not.toMatch(/focusTrajectory\(/);
   });
 
+  /** One function of the viewer, run on its own with `scope` standing in for what it reaches. */
+  async function viewerFn(name: string, scope: Record<string, unknown>) {
+    const source = await readFile(
+      path.resolve(import.meta.dirname, "../../../src/output/writers/report/report.js"),
+      "utf8"
+    );
+    const from = source.indexOf(`    function ${name}(`);
+    expect(from).toBeGreaterThan(0);
+    const fn = source.slice(from, source.indexOf("\n    }\n", from) + 6);
+    return vm.runInNewContext(`(${fn.trim()})`, scope);
+  }
+  const siteOf = (s: string) => ({ file: s.split(":")[0], line: Number(s.split(":")[1]) });
+
+  test("the flow marks where a step ended only when later ones started meanwhile", async () => {
+    const flowEnds = await viewerFn("flowEnds", {});
+    const step = (start: number, end: number) => ({ start, end });
+    expect(flowEnds([step(0, 10), step(10, 20), step(20, 30)]).size).toBe(0);
+    // 1 outlives everything, 2 outlives 3 but is over before 4 starts
+    const ends = flowEnds([step(0, 100), step(10, 50), step(20, 30), step(60, 90)]);
+    const shown = [...ends].map(([after, list]: any) => [after, list.map((e: any) => e.no)]);
+    expect(shown.sort()).toEqual([
+      [2, [2]],
+      [3, [1]],
+    ]);
+  });
+
+  const flowWide = new Set<string>();
+
+  test("the flow cuts a parent's code at its calls, once each, and repeats a looped call alone", async () => {
+    const lines = ["run(() => {", "  a();", "  x;", "  y;", "  b();", "  z;", "});"];
+    const steps = [2, 5, 5].map((line, i) => ({
+      k: { id: `s${i}` },
+      no: i + 1,
+      line,
+      from: line,
+      to: line,
+    }));
+    const cutCode = await viewerFn("cutCode", {
+      flowSource: () => ({
+        site: "om.ts:1",
+        code: { text: lines.join("\n"), start: 1 },
+        body: { from: 1, to: 7 },
+        steps,
+      }),
+      flowUses: () => new globalThis.Map(),
+      innerCalls: () => new globalThis.Map(),
+      siteOf,
+      highlight: (text: string) => text.split("\n"),
+      flowWide,
+    });
+    const { cuts, tail } = cutCode({ id: "main" });
+    const shown = (rows: any[]) => rows.map((r) => r.ln);
+    expect(shown(cuts.get("s0").rows)).toEqual([1, 2]);
+    expect(shown(cuts.get("s1").rows)).toEqual([3, 4, 5]);
+    expect(cuts.get("s2").again).toBe(true);
+    expect(shown(cuts.get("s2").rows)).toEqual([5]);
+    expect(shown(tail)).toEqual([6, 7]);
+    // `at` is the row that sits level with the stop
+    for (const c of cuts.values()) expect(c.rows[c.at].call).toBe(true);
+  });
+
+  test("a code column is as wide as its longest line, within bounds", async () => {
+    const scope = { FLOW: { CODE: [300, 760] }, codeChar: 7 };
+    const codeWidth = await viewerFn("codeWidth", scope);
+    const code = (...lens: number[]) => ({
+      cuts: new globalThis.Map([["s", { rows: [{ len: lens[0] }] }]]),
+      tail: [...lens.slice(1).map((len) => ({ len })), { gap: 3 }],
+    });
+    expect(codeWidth(code(10, 5))).toBe(300);
+    expect(codeWidth(code(20, 80))).toBe(80 * 7 + 50);
+    expect(codeWidth(code(400))).toBe(760);
+  });
+
+  test("a long run of code folds to its ends, keeps lines that feed a step, and opens on a click", async () => {
+    const lines = ["a();", ...Array.from({ length: 20 }, (_, i) => `l${i + 2};`)];
+    const cutCode = await viewerFn("cutCode", {
+      flowSource: () => ({
+        site: "om.ts:1",
+        code: { text: lines.join("\n"), start: 1 },
+        body: { from: 1, to: 21 },
+        steps: [{ k: { id: "a" }, no: 1, line: 1, from: 1, to: 1 }],
+      }),
+      flowUses: () => new globalThis.Map([[12, [{ to: {} }]]]),
+      innerCalls: () => new globalThis.Map(),
+      siteOf,
+      highlight: (text: string) => text.split("\n"),
+      flowWide,
+    });
+    const shown = (rows: any[]) => rows.map((r) => r.ln ?? `+${r.gap}`);
+    const { tail } = cutCode({ id: "main" });
+    expect(shown(tail)).toEqual([2, 3, 4, "+7", 12, "+8", 21]);
+    expect(tail.find((r: any) => r.ln === 12).uses).toBeDefined();
+    flowWide.add(tail[3].key);
+    expect(shown(cutCode({ id: "main" }).tail)).toEqual(
+      Array.from({ length: 20 }, (_, i) => i + 2)
+    );
+    flowWide.clear();
+  });
+
+  test("the flow finds where code comes back to a step: recorded links, and .result/.ref reads", async () => {
+    const lines = [
+      "run(async () => {",
+      "  const web = build();",
+      "  const out = await pack().result;",
+      "  // web.result in a comment",
+      "  out.result;",
+      "  shop.seed();",
+      "  await web.result;",
+      "  other.web.result;",
+      "});",
+    ];
+    const [web, pack] = ["web", "pack"].map((id) => ({ id }));
+    const main = { id: "main" };
+    const flowUses = await viewerFn("flowUses", {
+      flowSource: () => ({
+        site: "om.ts:1",
+        code: { text: lines.join("\n"), start: 1 },
+        body: { from: 1, to: 9 },
+        steps: [
+          { k: web, line: 2 },
+          { k: pack, line: 3 },
+        ],
+      }),
+      siteOf,
+      isLib: () => false,
+      callOf: (n: any) => ({ bind: n === web ? "web" : "out" }),
+      model: {
+        links: [
+          { from: main, to: web, site: "om.ts:6" },
+          { from: main, to: web, site: "elsewhere.ts:8" },
+          { from: pack, to: web, site: "om.ts:5" },
+        ],
+      },
+      linkTip: () => "",
+      displayName: (n: any) => n.id,
+      esc: (s: string) => s,
+    });
+    const uses = [...flowUses(main)].map(([line, list]: any) => [
+      line,
+      list.map((u: any) => u.to.id),
+    ]);
+    expect(uses.sort()).toEqual([
+      [6, ["web"]],
+      [7, ["web"]],
+    ]);
+  });
+
+  describe("the flow's steps", () => {
+    const node = (id: string, start: number, seq: number, children: any[] = [], v = {}): any => ({
+      id,
+      v: { path: id, ...v },
+      start,
+      depth: 1,
+      branch: 0,
+      children,
+      entries: [{ e: { sequence: seq } }],
+    });
+    /** `main`'s steps as ids, an act spelled by its op and rows. */
+    const stepsOf = async (kids: any[], v: { links?: any[]; events?: any[] }) => {
+      const source = await readFile(
+        path.resolve(import.meta.dirname, "../../../src/output/writers/report/report.js"),
+        "utf8"
+      );
+      const from = source.indexOf("  function collectActs(");
+      const fn = source.slice(from, source.indexOf("\n  }\n", from) + 4);
+      const collectActs = vm.runInNewContext(`(${fn.trim()})`, { actLabel: () => "" });
+      const main = node("main", 0, 1, kids, v);
+      const { stepsBy } = collectActs([main, ...kids], [], [], 0);
+      return stepsBy
+        .get("main")
+        .map((s: any) =>
+          s.act ? `${s.act.op}:${s.act.rows.map((r: any) => `${r.key}x${r.count}`)}` : s.id
+        );
+    };
+    const ref = (key: string, at: number, sequence: number, more = {}) => ({
+      op: "ref",
+      node: "page",
+      key,
+      startedAt: at,
+      endedAt: at,
+      duration: 0,
+      sequence,
+      ...more,
+    });
+
+    test("calls in a row on one ref are one step; a launch between them makes two", async () => {
+      const kids = [node("page", 1, 2), node("pay", 30, 10)];
+      expect(
+        await stepsOf(kids, {
+          links: [ref("goto", 10, 5), ref("fill", 20, 6, { count: 3 }), ref("title", 40, 12)],
+        })
+      ).toEqual(["page", "ref:gotox1,fillx3", "pay", "ref:titlex1"]);
+    });
+
+    test("in the same millisecond, the log's order decides", async () => {
+      const kids = [node("page", 1, 2), node("pay", 10, 8)];
+      expect(await stepsOf(kids, { links: [ref("goto", 10, 5), ref("title", 10, 12)] })).toEqual([
+        "page",
+        "ref:gotox1",
+        "pay",
+        "ref:titlex1",
+      ]);
+    });
+
+    test("nothing is done to an action before it starts, and waits stay apart", async () => {
+      const once = (key: string, sequence: number) => ref(key, 1, sequence, { op: "once" });
+      expect(
+        await stepsOf([node("page", 2, 2)], { links: [once("ready", 5), once("open", 6)] })
+      ).toEqual(["page", "once:readyx1", "once:openx1"]);
+    });
+
+    test("events emitted in a row are one step", async () => {
+      const ev = (key: string, at: number, sequence: number, count = 1) => ({
+        key,
+        startedAt: at,
+        endedAt: at,
+        sequence,
+        count,
+      });
+      expect(await stepsOf([], { events: [ev("up", 1, 2), ev("hit", 2, 3, 40)] })).toEqual([
+        "emit:upx1,hitx40",
+      ]);
+    });
+  });
+
   test("the map spreads nodes out, and hovering a step dims every node but its two ends", async () => {
     const dir = path.resolve(import.meta.dirname, "../../../src/output/writers/report");
     const source = await readFile(path.join(dir, "report.js"), "utf8");
@@ -346,7 +571,7 @@ describe("report.html", () => {
     expect(source).not.toMatch(/map-legend/);
     // a step's arrow and its row go through the same highlight, which says what both ends are
     expect(source.match(/lightStep\(t, /g)?.length).toBeGreaterThanOrEqual(3);
-    expect(source).toMatch(/card\(edge\.from, "from"\) \+ card\(edge\.to, "to"\)/);
+    expect(source).toMatch(/card\(edge\.from, "From"\) \+ card\(edge\.to, "To"\)/);
   });
 
   test("paths this run didn't prove are listed last and drawn grey, beneath the proven ones", async () => {

@@ -1,4 +1,4 @@
-import { type Export, Doc, H1, H2, P, Relation, Snippet, Flow, Step, ref } from "tskb";
+import { type Export, Doc, H1, H2, P, Snippet, Flow, Step, Relation, ref } from "tskb";
 import { createOmkitClient } from "packages/omkit/src/client/index.js";
 
 // ─── Refs ─────────────────────────────────────────────────────────────────────
@@ -32,10 +32,7 @@ const BareRun = ref as tskb.Terms["bare-run"];
 // ─── Documentation ────────────────────────────────────────────────────────────
 
 export default (
-  <Doc
-    explains="What's the difference between a supervised run and a bare run, and why are there two?"
-    priority="supplementary"
-  >
+  <Doc explains="Why can an om run either supervised or bare?" priority="supplementary">
     <H1>Supervised vs bare runs</H1>
     <P>
       {ClientExport} runs an om two ways, and {RunnerModule} forks both the same way — the om file
@@ -89,7 +86,7 @@ export default (
       name="omkit-supervised-run"
       desc="A frontend runs an om as a supervised child and renders what it sends back"
     >
-      <Step node={ClientExport} label="run() starts a supervised run" />
+      <Step node={ClientExport} label="starts a supervised run" />
       <Step node={RunnerModule} label="forks the om file as a child, in supervised mode" />
       <Step node={ExecutionTreeModule} label="runs the om in the child" />
       <Step node={SupervisorExport} label="sends logs, prompts, and the verdict up the channel" />
@@ -97,13 +94,9 @@ export default (
       <Step node={RunSessionExport} label="the frontend listens to it and awaits the verdict" />
     </Flow>
 
-    <Relation from={ClientExport} to={SupervisedRun} label="run() produces" />
-    <Relation from={ClientExport} to={BareRun} label="runBare() produces" />
-    <Relation
-      from={RunnerModule}
-      to={InteractionModule}
-      label="flips supervised mode via OMKIT_SUPERVISED"
-    />
+    <Relation from={ClientExport} to={SupervisedRun} label="can produce" />
+    <Relation from={ClientExport} to={BareRun} label="can produce" />
+    <Relation from={RunnerModule} to={InteractionModule} label="switches supervised mode for" />
     <Relation from={UiFolder} to={SupervisedRun} label="drives" />
   </Doc>
 );

@@ -24,7 +24,7 @@ declare global {
 
     interface Modules {
       "omkit.cli.ui.app": Module<{
-        desc: "The interactive shell's state machine: pick → run → result → back to the picker, until you quit; owns the stop, new-om, rerun, open-report, and quit keys.";
+        desc: "The interactive app: pick an om, watch it run, read the result, go back to the picker.";
         type: typeof import("packages/omkit/src/cli/ui/app.js");
       }>;
     }
@@ -48,7 +48,7 @@ const RunSessionExport = ref as tskb.Exports["omkit.RunSession"];
 
 export default (
   <Doc
-    explains="What runs in the omkit CLI process versus an om run, and where is that boundary?"
+    explains="Where is the boundary between the omkit CLI process and an om run?"
     priority="supplementary"
   >
     <H1>The omkit CLI boundary</H1>

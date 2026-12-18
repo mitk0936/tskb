@@ -5,7 +5,7 @@
 
 **The operational-model kit.** _Humans orchestrate. Runs narrate. AI assistants follow along._
 
-![An omkit run report: the timeline of a dev stack, with each action's call site, tags, events and the calls actions made on each other](https://raw.githubusercontent.com/mitk0936/tskb/main/references/omkit/report-timeline.png)
+![An omkit run report: the timeline of a run, each action's call site, tags and duration, and the selected action's details as a timeline of what it did](https://raw.githubusercontent.com/mitk0936/tskb/main/references/omkit/report-timeline.png)
 
 omkit is a small TypeScript runtime for the workflows **around** your code: start the API, wait until it actually answers, seed it, open the app in a real browser, check what a user would see, and tear it all down together. You write that orchestration as ordinary TypeScript (`await`, `if`, loops, variables). omkit runs each step as a supervised, typed **action** and writes down everything the run did: what launched, what came up, what each step handed the next, what failed, and what the world looked like at the time.
 
@@ -288,14 +288,14 @@ flakyJob().result.catch((err) => console.warn("job failed, carrying on", err));
 
 Every run writes a folder under the project that owns the config: `logs/<name>-<hash8>/<date>/<time>/`.
 
-| File                                                          | Contents                                                                                                                                                                  |
-| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `report.html`                                                 | The whole run as one self-contained page; see below.                                                                                                                      |
-| `result.json`                                                 | The run tree: each node's status, timing, args, tags, returned `value`, `calledAt` and `definedAt` sites, its `.describe()`/`.mcp()`/`.args()` metadata, and the verdict. |
-| `raw.jsonl`                                                   | Every log entry, machine-readable, in order.                                                                                                                              |
-| `main.log`, `<action>_<id>.log`                               | Human-readable timelines, one per node.                                                                                                                                   |
-| `events.log`, `asserts.log`, `snapshots.log`, `artifacts.log` | Cross-cutting rollups.                                                                                                                                                    |
-| `snapshots/`                                                  | The JSON written by `snapshot(...)`.                                                                                                                                      |
+| File                                                          | Contents                                                                                                                                                                                                                                               |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `report.html`                                                 | The whole run as one self-contained page; see below.                                                                                                                                                                                                   |
+| `result.json`                                                 | The run tree: each node's status, timing, args, tags, returned `value`, the `links` it made (ref calls, waits, cancels) and the `events` it emitted, `calledAt` and `definedAt` sites, its `.describe()`/`.mcp()`/`.args()` metadata, and the verdict. |
+| `raw.jsonl`                                                   | Every log entry, machine-readable, in order.                                                                                                                                                                                                           |
+| `main.log`, `<action>_<id>.log`                               | Human-readable timelines, one per node.                                                                                                                                                                                                                |
+| `events.log`, `asserts.log`, `snapshots.log`, `artifacts.log` | Cross-cutting rollups.                                                                                                                                                                                                                                 |
+| `snapshots/`                                                  | The JSON written by `snapshot(...)`.                                                                                                                                                                                                                   |
 
 Because the folder is keyed by the om's name and its defining file, a script or an assistant can always find "the latest `dev` run", diff two runs of the same workflow, and answer questions with evidence: _did the server pass its healthcheck? which process died first? what config did the build run with?_
 
@@ -305,14 +305,17 @@ The report needs no server: the data, images and viewer are all inlined, so it o
 
 - **Timeline:** every action as a bar. Each row shows how your code called it (`shop = api(…)`), its tags, status and duration, and points for its events, snapshots, assertions and errors.
 - **Links between actions:** who waited on whose event (`once`), who cancelled whom, and the method calls made on another action's `.ref`. These show as points on the caller's row, with a dashed line to the target.
-- **Flow:** the run as a graph of lanes. Snapshots and links ride along as chips.
-- **Details:** for the selected action, its summary, tags and call site, plus sections for errors, args, the returned value, snapshots, events, links, logs and assertions.
-- **Source:** the `<>` button next to an action opens its call site, its definition, its args and its returned value, editor-style.
-- **Errors:** every failure, failed assertion and block of error output, with a switch that highlights where they came from.
+- **Flow:** the run as metro lines. Each action's steps are numbered stops in start order, and a step that kept running while later ones started is marked on the line where it ended. What an action did itself is a stop too, with a dashed border: calls on another action's `.ref` (calls in a row share one card), waits with `once(...)`, cancels, and the events it emitted. Only the run's own steps are open at first; unfold any card to see its steps. Snapshots, assertions and artifacts sit on the line of the step that made them.
+- **Code in the flow:** the om's own code runs down beside its line, each call level with the step it started. `<>` on any other card with steps opens its code the same way. Long stretches between calls fold to `⋯ N more lines` (click to open them), so an `intent` with a lot of inline code doesn't bury the steps around it. **Open file** above the code shows the whole file. Thin lines lead from each `.result`, `.ref`, `once(...)` or ref call back to the step it uses.
+- **Details:** the selected action as a timeline of what it did: the arguments it started with, the actions it called (click one to jump to it), its events, errors and what it returned. On a small screen it slides over the graph when you pick an action.
+- **Source:** the `<>` button next to an action opens its call site, its definition and its returned value, editor-style. Every code window has a find box that scrolls to the match.
+- **Bottom panel:** Errors, Assertions, Logs, Events and Snapshots, each with a filter. Log files and artifacts open in a new tab. On a phone the panel starts folded: tap a tab to open it.
 
-![The flow view of the same run: actions as cards in lanes, with snapshot and link chips](https://raw.githubusercontent.com/mitk0936/tskb/main/references/omkit/report-flow.png)
+Colours tell actions apart and stay in cool hues, so red, amber and green only ever mean failed, cancelled and ok. The report stays small: the viewer is minified, and text files over 64 KB are included up to their first 64 KB, with a note pointing at the full file in the run folder.
 
-![The source popup on an action, on its Args tab](https://raw.githubusercontent.com/mitk0936/tskb/main/references/omkit/report-popup.png)
+![The flow view of a run: the om's code beside its line, each call level with the step it started, and the steps as cards](https://raw.githubusercontent.com/mitk0936/tskb/main/references/omkit/report-flow.png)
+
+![The source window on an action: its definition, with a find box and a tab for the value it returned](https://raw.githubusercontent.com/mitk0936/tskb/main/references/omkit/report-code.png)
 
 ## Batteries (`omkit/actions`)
 
@@ -553,9 +556,9 @@ Checkout.proof("card accepted", [
 ]);
 ```
 
-Code is named by type only (`import type`), so it is never loaded, and omkit finds each declaration in your source when the run finishes. `omkit init` sets the tsconfig up so imports resolve from your repository root. Each proof is a node in the timeline and the flow diagram. The report's **Map** tab draws the map, lists every trajectory and path as proven, failed or not proven, and shows one path at a time or all of them.
+Code is named by type only (`import type`), so it is never loaded, and omkit finds each declaration in your source when the run finishes. `omkit init` sets the tsconfig up so imports resolve from your repository root. Each proof is a node in the timeline and the flow diagram. The report's **Map** tab draws the map, lists every trajectory and path as proven, failed or not proven, and shows one path at a time or all of them. Pick a path to go through it step by step.
 
-![The Map tab: a trajectory path traced across the processes of one machine](https://raw.githubusercontent.com/mitk0936/tskb/main/references/omkit/report-map.png)
+![The Map tab: one path picked, its numbered steps traced across the processes on the map, with the steps and their proofs listed below](https://raw.githubusercontent.com/mitk0936/tskb/main/references/omkit/report-map.png)
 
 The full guide covers the map, landmarks, trajectories, proofs, importing your code, the run record, the report, and how to write trajectories that explain: **[Maps, trajectories and proofs](https://github.com/mitk0936/tskb/blob/main/packages/omkit/MAPS.md)** (also shipped as `MAPS.md` in the package).
 

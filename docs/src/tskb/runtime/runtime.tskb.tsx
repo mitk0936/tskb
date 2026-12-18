@@ -1,17 +1,4 @@
-import {
-  type Module,
-  type Export,
-  type DocPriority,
-  Doc,
-  H1,
-  ref,
-  val,
-  P,
-  H2,
-  List,
-  Li,
-  Relation,
-} from "tskb";
+import { type Module, type Export, Doc, H1, P, List, Li, type DocPriority, ref, val } from "tskb";
 
 declare global {
   namespace tskb {
@@ -97,56 +84,29 @@ const RefExport = ref as tskb.Exports["jsx.ref"];
 const DocPriorityExport = ref as tskb.Exports["DocPriority"];
 const FlowExport = ref as tskb.Exports["jsx.Flow"];
 const StepExport = ref as tskb.Exports["jsx.Step"];
-const ExampleTerm = ref as tskb.Terms["graph"];
+const RelationExport = ref as tskb.Exports["jsx.Relation"];
 
 const Essential = val as Extract<DocPriority, "essential">;
 const Constraint = val as Extract<DocPriority, "constraint">;
 const Supplementary = val as Extract<DocPriority, "supplementary">;
 
 export default (
-  <Doc
-    explains="What does the runtime module provide and what does it not do?"
-    priority="essential"
-  >
+  <Doc explains="What does the runtime module give doc authors?">
     <H1>Runtime</H1>
     <P>
-      Located in {RuntimeFolder}. Contains registry type definitions and JSX primitives - no actual
-      runtime execution.
+      {RuntimeFolder} holds the types and tags that doc files import. It does nothing when it runs:
+      tskb reads doc files, it does not execute them. Its job is to let the TypeScript compiler
+      check a doc.
     </P>
-    <H2>Modules</H2>
     <List>
+      <Li>{RegistryModule} has the types for declaring nodes in the registry.</Li>
       <Li>
-        {JsxModule}: JSX runtime with {DocExport} (requires explains prop and optional priority via{" "}
-        {DocPriorityExport}: <code>{Essential}</code>, <code>{Constraint}</code>, or{" "}
-        <code>{Supplementary}</code>). Includes heading/paragraph/list components, {AdrExport} for
-        Architecture Decision Records, and {RefExport} for type-safe registry references.
+        {JsxModule} has the tags for the content. {DocExport} is the root: it needs the question the
+        doc answers and takes a {DocPriorityExport} of <code>{Essential}</code>,{" "}
+        <code>{Constraint}</code>, or <code>{Supplementary}</code>. {FlowExport} with {StepExport}{" "}
+        describes a process, {RelationExport} links two nodes, and {AdrExport} records a decision.
       </Li>
-      <Li>
-        {JsxModule} also provides {FlowExport} and {StepExport} for defining named, ordered
-        sequences through the system. Flows become first-class graph nodes with priority support.
-        Only Step children are allowed inside Flow (validated at build time).
-      </Li>
-      <Li>
-        {RegistryModule}: Type definitions for Folder, Module, Export, Term interfaces used in
-        global namespace augmentation.
-      </Li>
+      <Li>{RefExport} points at a declared node, and the compiler checks that the node exists.</Li>
     </List>
-    <H2>Purpose</H2>
-    <P>
-      Provides TypeScript types and JSX functions for authoring *.tskb.tsx files. Registry
-      interfaces enable type-safe vocabulary declarations. JSX components structure documentation
-      content.
-    </P>
-    <H2>Semantic Relations</H2>
-    <P>
-      The <b>Relation</b> tag creates a semantic edge in the knowledge graph between two nodes. It
-      is type-safe and supports any registered Folder, Module, Term, or Export. The optional{" "}
-      <b>label</b> prop allows you to describe the relationship (e.g., "depends on").
-    </P>
-    <Relation from={JsxModule} to={ExampleTerm} label="runtime describes graph" />
-    <P>
-      This will emit a <b>related-to</b> edge from the <b>runtime.jsx</b> module to the <b>Graph</b>{" "}
-      term in the TSKB graph, with the label "runtime describes graph".
-    </P>
   </Doc>
 );

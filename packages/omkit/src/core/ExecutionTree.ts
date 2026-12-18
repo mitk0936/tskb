@@ -14,6 +14,7 @@ import { writeNodeLogs } from "../output/writers/NodeLogWriter.ts";
 import { writeRollup } from "../output/writers/RollupWriter.ts";
 import { writeResult } from "../output/writers/ResultWriter.ts";
 import { writeReport } from "../output/writers/ReportWriter.ts";
+import { nodeRecords, type NodeRecord } from "../output/writers/nodeRecord.ts";
 import { mapCodeFailure, withMapCode } from "../output/writers/mapCode.ts";
 import type {
   ArtifactView,
@@ -555,7 +556,11 @@ export class ExecutionTree {
     return this.faults.length === 0;
   }
 
-  private nodeView(node: ActionRun): NodeView {
+  private nodeView(
+    node: ActionRun,
+    records: ReadonlyMap<string, NodeRecord> = new Map()
+  ): NodeView {
+    const { links = [], events = [] } = records.get(node.id) ?? {};
     return {
       id: node.id,
       uuid: node.uuid,
@@ -574,7 +579,9 @@ export class ExecutionTree {
       logFile: this.logFile(node.path),
       ...this.metaView(node),
       ...valueView(node.value),
-      children: node.children.map((child) => this.nodeView(child)),
+      ...(links.length ? { links } : {}),
+      ...(events.length ? { events } : {}),
+      children: node.children.map((child) => this.nodeView(child, records)),
     };
   }
 
@@ -625,6 +632,10 @@ export class ExecutionTree {
   private runView(): RunView {
     const value = serialisable(this.root.value);
     const map = this.runMap();
+    const records = nodeRecords(
+      this.store.entries(),
+      this.registry.map((n) => ({ id: n.id, childStarts: n.children.map((c) => c.startedAt) }))
+    );
     return {
       ok: this.faults.length === 0,
       failures: [...this.faults],
@@ -633,7 +644,7 @@ export class ExecutionTree {
       endedAt: this.root.endedAt,
       duration: this.root.duration,
       rawStream: this.rawStreamPath(),
-      root: this.nodeView(this.root),
+      root: this.nodeView(this.root, records),
       artifacts: this.curatedArtifacts(),
       trajectories: [...this.trajectories.values()],
       proofs: [...this.proofs],

@@ -1,0 +1,155 @@
+/* Colour and type tokens, kept close to the omkit report so the two tools read as
+   one family. Everything else in the app refers to these by name. */
+:root {
+  --bg: #0b1020;
+  --canvas: #0c1226;
+  --panel: #111831;
+  --panel-2: #0e152b;
+  --raise: #18213f;
+  --line: #222c4d;
+  --line-soft: #1a2342;
+  --text: #e6eaf5;
+  --text-2: #a9b2cc;
+  --text-3: #8793b6;
+  --accent: #3b82f6;
+  --accent-text: #7fb0ff;
+  --accent-soft: rgba(59, 130, 246, 0.18);
+  --warn: #f59e0b;
+  --danger: #ef4444;
+  --card: #18213f;
+  --card-line: #2f3c69;
+
+  /* node kinds */
+  --n-folder: #338ced;
+  --n-module: #d28e05;
+  --n-export: #57a65c;
+  --n-doc: #9887ef;
+  --n-flow: #00a888;
+  --n-term: #e76624;
+  --n-external: #e24d8b;
+  --n-file: #8d9cc6;
+
+  /* code */
+  --c-comment: #8793b6;
+  --c-keyword: #ff8b96;
+  --c-string: #9ecbff;
+  --c-number: #79b8ff;
+  --c-title: #c9b1ff;
+  --c-name: #85e89d;
+
+  --shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  --mono: ui-monospace, "SF Mono", "Cascadia Code", Consolas, monospace;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color-scheme: dark;
+}
+
+:root[data-theme="light"] {
+  --bg: #f4f6fb;
+  --canvas: #fbfcff;
+  --panel: #ffffff;
+  --panel-2: #f8f9fc;
+  --raise: #eef1f8;
+  --line: #dde2ee;
+  --line-soft: #e9ecf4;
+  --text: #182033;
+  --text-2: #4b5672;
+  --text-3: #66718f;
+  --accent: #2563eb;
+  --accent-text: #1d4fc4;
+  --accent-soft: rgba(37, 99, 235, 0.12);
+  --warn: #b45309;
+  --danger: #dc2626;
+  --card: #ffffff;
+  --card-line: #c9d2e5;
+
+  --n-folder: #1f6fd6;
+  --n-module: #a87400;
+  --n-export: #2f7d32;
+  --n-doc: #6a4ce2;
+  --n-flow: #00897b;
+  --n-term: #d4500f;
+  --n-external: #d63f8c;
+  --n-file: #5d6b94;
+
+  --c-comment: #66718f;
+  --c-keyword: #c9303f;
+  --c-string: #032f62;
+  --c-number: #005cc5;
+  --c-title: #6f42c1;
+  --c-name: #1b7a34;
+
+  --shadow: 0 10px 30px rgba(20, 30, 60, 0.15);
+  color-scheme: light;
+}
+
+/* One class per node kind, for anything tinted by what it stands for. */
+.k-folder {
+  --k: var(--n-folder);
+}
+.k-module {
+  --k: var(--n-module);
+}
+.k-export {
+  --k: var(--n-export);
+}
+.k-doc {
+  --k: var(--n-doc);
+}
+.k-flow {
+  --k: var(--n-flow);
+}
+.k-term {
+  --k: var(--n-term);
+}
+.k-external {
+  --k: var(--n-external);
+}
+.k-file {
+  --k: var(--n-file);
+}
+
+.hljs-comment,
+.hljs-quote {
+  color: var(--c-comment);
+  font-style: italic;
+}
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-subst,
+.hljs-doctag,
+.hljs-deletion {
+  color: var(--c-keyword);
+}
+.hljs-string,
+.hljs-regexp,
+.hljs-addition,
+.hljs-meta-string {
+  color: var(--c-string);
+}
+.hljs-number,
+.hljs-literal,
+.hljs-attr,
+.hljs-attribute,
+.hljs-variable,
+.hljs-template-variable,
+.hljs-type,
+.hljs-symbol,
+.hljs-bullet,
+.hljs-link {
+  color: var(--c-number);
+}
+.hljs-title,
+.hljs-section {
+  color: var(--c-title);
+}
+.hljs-built_in,
+.hljs-tag,
+.hljs-name {
+  color: var(--c-name);
+}
+.hljs-emphasis {
+  font-style: italic;
+}
+.hljs-strong {
+  font-weight: bold;
+}

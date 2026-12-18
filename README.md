@@ -17,13 +17,14 @@ This repo uses both on itself: tskb documents the repo in [docs/](./docs), and o
 
 > **Your AI assistant authors the docs. You navigate them.**
 
-![tskb explorer](./references/explorer.png)
+![The tskb explorer: the outline, a doc's connections in the Graph, and the doc in the details](./references/explorer.png)
 
 🔗 **Live demo:** [tskb's own graph](https://tskb-static-b3hqdl4xbq-ew.a.run.app/) · 🎬 [Explorer walkthrough video](./references/tskb-explorer-video.webm)
 
 - **Refactor-proof.** Docs reference real code via `typeof import()`. Rename a function and the docs build fails, so stale docs show up as a build error instead of drifting silently.
 - **AI authors, humans navigate.** AI assistants write `.tskb.tsx` files during normal engineering work. You read the result in the explorer or query it from the CLI.
 - **One graph across teams.** Every file's registry merges into one `tskb` namespace. There's no central manifest, and the type system connects the pieces.
+- **Graph and Map in the explorer.** The Graph shows what connects to what; the Map shows where it lives. Walk a flow step by step across both, search everything with `/`, and share any selection by its link.
 
 ```tsx
 const Login = ref as tskb.Exports["auth.service.login"];
@@ -52,9 +53,12 @@ npx --no -- tskb explore    # open the visual explorer
 
 > **Humans orchestrate. Runs narrate. AI assistants follow along.**
 
+![An omkit run report: the timeline of a run, and the selected action's details as a timeline of what it did](./references/omkit/report-timeline.png)
+
 - **Workflows are plain TypeScript.** You write `await`, `if`, and loops instead of YAML or `concurrently` + `wait-on` + shell glue.
 - **Steps pass typed values to each other.** For example, a live browser page or a port, rather than strings scraped from stdout.
-- **Every run is recorded.** Each run gets a folder with `result.json`, per-step logs, and a verdict. A human or an assistant can check what actually happened instead of guessing.
+- **Every run is recorded.** Each run gets a folder with `result.json`, per-step logs, a verdict, and a self-contained `report.html`: a timeline, a flow view with your code beside each step, and the details of every action. A human or an assistant can check what actually happened instead of guessing.
+- **Prove the paths through your system (beta).** Declare a map of your system and the trajectories a request takes through it; proofs in a run mark each path proven or not, and the report's Map tab draws them step by step.
 - **Works over MCP.** Assistants can list, start, poll, and stop your workflows directly.
 
 ```ts

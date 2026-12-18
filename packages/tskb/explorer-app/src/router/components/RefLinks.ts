@@ -1,13 +1,14 @@
 import { showDomTooltip, hideDomTooltip } from "../../ui/DomTooltip";
 import { copyToClipboard } from "../../ui/HeaderActions";
-import { NODE_COLORS, exportDisplayLabel } from "../../components/nodes/base";
+import { exportDisplayLabel, nodeTitle } from "../../components/nodes/title";
 import { shortNodeLabel } from "./NodeLabel";
-import type { ExplorerNode } from "../../types";
+import type { ExplorerNode, NodeRefHooks, NodeType } from "../../types";
 import type { GetNodeFn, OnNodeHighlightFn, OnNodePrefetchFn, OnNodeRefClick } from "../../types";
 
 interface RefLinksDeps {
   getNode: GetNodeFn;
   onNodeRef: OnNodeRefClick;
+  onPointAt: NodeRefHooks["onPointAt"];
   onNodeHighlight: OnNodeHighlightFn;
   onNodePrefetch: OnNodePrefetchFn;
 }
@@ -23,6 +24,9 @@ interface RootWithHandler extends HTMLElement {
 /**
  * Wires every `a.tskb-ref` under `rootEl`:
  *   - click → onNodeRef (delegated, idempotent across renders)
+ *             With `keepOpen`, the first click only shows the node on the map, so
+ *             the reader keeps the doc or flow they are in; a second click on the
+ *             same node opens it. Docs and flows open right away.
  *   - hover → DomTooltip + graph highlight, with chunk prefetch fallback
  *   - text  → rewritten to the node's short display label (see displayFor),
  *             unless the anchor carries `data-no-rewrite` (used by accordion
@@ -30,17 +34,30 @@ interface RootWithHandler extends HTMLElement {
  *             Refs whose label lives only on the node (exports) are prefetched
  *             and relabelled in place once their chunk lands.
  */
-export function wireRefs(rootEl: HTMLElement, deps: RefLinksDeps): void {
+export function wireRefs(
+  rootEl: HTMLElement,
+  deps: RefLinksDeps,
+  { keepOpen = false }: { keepOpen?: boolean } = {}
+): void {
   const root = rootEl as RootWithHandler;
 
   const previous = root[HANDLER_KEY];
   if (previous) root.removeEventListener("click", previous);
   const handler = (e: MouseEvent): void => {
-    const anchor = (e.target as Element | null)?.closest("a.tskb-ref");
-    if (!anchor) return;
+    const anchor = (e.target as Element | null)?.closest<HTMLElement>("a.tskb-ref");
+    // Let modified clicks open the link's own URL in a new tab.
+    if (!anchor || e.ctrlKey || e.metaKey || e.shiftKey) return;
     e.preventDefault();
+    hideDomTooltip();
     const nodeId = anchor.getAttribute("data-node-id");
-    if (nodeId) deps.onNodeRef(nodeId);
+    if (!nodeId) return;
+    if (keepOpen && !anchor.classList.contains("pointed") && deps.onPointAt(nodeId)) {
+      root
+        .querySelectorAll("a.tskb-ref")
+        .forEach((a) => a.classList.toggle("pointed", a.getAttribute("data-node-id") === nodeId));
+      return;
+    }
+    deps.onNodeRef(nodeId, anchor);
   };
   root.addEventListener("click", handler);
   root[HANDLER_KEY] = handler;
@@ -56,13 +73,14 @@ export function wireRefs(rootEl: HTMLElement, deps: RefLinksDeps): void {
       a.textContent = displayFor(node, a, nodeId);
       if (!node && needsNodeForLabel(a)) unlabelled.push(a);
     }
-    a.title = node?.path ?? a.getAttribute("data-node-display") ?? nodeId;
+    // A real link: focusable, and openable in a new tab.
+    a.href = `#/node/${encodeURIComponent(nodeId)}`;
 
     let hovering = false;
     a.addEventListener("mouseenter", () => {
       hovering = true;
       const liveNode = deps.getNode(nodeId) ?? node;
-      showRefTooltip(liveNode, a, nodeId);
+      showRefTooltip(liveNode, a, nodeId, keepOpen);
       deps.onNodeHighlight(nodeId);
 
       if (!liveNode) {
@@ -71,7 +89,7 @@ export function wireRefs(rootEl: HTMLElement, deps: RefLinksDeps): void {
           .then(() => {
             if (!hovering) return;
             const fresh = deps.getNode(nodeId);
-            if (fresh) showRefTooltip(fresh, a, nodeId);
+            if (fresh) showRefTooltip(fresh, a, nodeId, keepOpen);
           })
           .catch(() => {
             /* ignore prefetch errors */
@@ -86,6 +104,19 @@ export function wireRefs(rootEl: HTMLElement, deps: RefLinksDeps): void {
   });
 
   relabelWhenLoaded(unlabelled, deps);
+}
+
+/**
+ * Reports which nodes the paragraph, list item or heading under the pointer links
+ * to, so the graph can light them while that passage is being read.
+ */
+export function wirePassages(rootEl: HTMLElement, deps: Pick<NodeRefHooks, "onPassage">): void {
+  rootEl.querySelectorAll<HTMLElement>("p, li, .tskb-relation").forEach((el) => {
+    const ids = [...el.querySelectorAll("a.tskb-ref")].map((a) => a.getAttribute("data-node-id")!);
+    if (!ids.length) return;
+    el.addEventListener("mouseenter", () => deps.onPassage(ids));
+    el.addEventListener("mouseleave", () => deps.onPassage([]));
+  });
 }
 
 /**
@@ -114,7 +145,6 @@ function relabelWhenLoaded(anchors: HTMLAnchorElement[], deps: RefLinksDeps): vo
         const node = deps.getNode(nodeId);
         if (!node) continue;
         a.textContent = displayFor(node, a, nodeId);
-        a.title = node.path ?? a.title;
       }
     }
   );
@@ -167,13 +197,29 @@ function displayFor(
 function showRefTooltip(
   liveNode: ExplorerNode | undefined,
   anchor: HTMLAnchorElement,
-  nodeId: string
+  nodeId: string,
+  keepOpen: boolean
 ): void {
   const preloadLabel = anchor.getAttribute("data-node-display") ?? nodeId;
-  const label = liveNode?.label || preloadLabel;
-  const nodeType = liveNode?.type ?? anchor.getAttribute("data-node-type") ?? null;
-  const color = nodeType
-    ? (NODE_COLORS[nodeType as keyof typeof NODE_COLORS] ?? "#64748b")
-    : "#64748b";
-  showDomTooltip(label, liveNode?.path, liveNode?.description ?? "", color, anchor);
+  const preloadType = anchor.getAttribute("data-node-type") as NodeType | null;
+  const type = liveNode?.type ?? preloadType;
+  const onMap = type !== null && type !== "doc" && type !== "flow" && type !== "term";
+  const pointed = anchor.classList.contains("pointed");
+  showDomTooltip(
+    {
+      title: liveNode ? nodeTitle(liveNode) : preloadLabel,
+      type,
+      path: liveNode?.path,
+      description: liveNode?.description,
+      hint:
+        type === "term"
+          ? "Click to see where it is used"
+          : keepOpen && onMap
+            ? pointed
+              ? "Click to open its details"
+              : "Click to point at it, again to open its details"
+            : undefined,
+    },
+    anchor
+  );
 }

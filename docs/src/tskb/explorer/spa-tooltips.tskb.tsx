@@ -1,4 +1,4 @@
-import { type Module, type Export, Doc, H1, H2, P, Relation, ref } from "tskb";
+import { type Module, type Export, Doc, H1, H2, P, ref } from "tskb";
 
 // ─── Registry ─────────────────────────────────────────────────────────────────
 
@@ -20,9 +20,19 @@ declare global {
         type: typeof import("packages/tskb/explorer-app/src/ui/CodeTooltip.js");
       }>;
 
+      "explorer.spa.tip": Module<{
+        desc: "Shared base of the hover tooltips: one element, one markup, kept inside the window.";
+        type: typeof import("packages/tskb/explorer-app/src/ui/tip.js");
+      }>;
+
       "explorer.spa.dom-tooltip": Module<{
-        desc: "Tooltip anchored to a DOM element, used by the doc panel.";
+        desc: "Tooltip for links in the doc panel and nodes in the graph.";
         type: typeof import("packages/tskb/explorer-app/src/ui/DomTooltip.js");
+      }>;
+
+      "explorer.spa.term-card": Module<{
+        desc: "Explains a term next to the word, with the places that use it.";
+        type: typeof import("packages/tskb/explorer-app/src/ui/TermCard.js");
       }>;
     }
 
@@ -46,8 +56,8 @@ const SpinnerModule = ref as tskb.Modules["explorer.spa.spinner"];
 const NodeTooltipModule = ref as tskb.Modules["explorer.spa.node-tooltip"];
 const CodeTooltipModule = ref as tskb.Modules["explorer.spa.code-tooltip"];
 const DomTooltipModule = ref as tskb.Modules["explorer.spa.dom-tooltip"];
-const NodeBaseModule = ref as tskb.Modules["explorer.spa.node-base"];
-const DocPanelModule = ref as tskb.Modules["explorer.spa.doc-panel"];
+const TermCardModule = ref as tskb.Modules["explorer.spa.term-card"];
+const TipModule = ref as tskb.Modules["explorer.spa.tip"];
 const MainModule = ref as tskb.Modules["explorer.spa.main"];
 
 const ShowNodeSpinnerExport = ref as tskb.Exports["explorer.spa.showNodeSpinner"];
@@ -56,36 +66,35 @@ const RemoveNodeSpinnerExport = ref as tskb.Exports["explorer.spa.removeNodeSpin
 // ─── Documentation ────────────────────────────────────────────────────────────
 
 export default (
-  <Doc explains="How do tooltips and spinners track canvas nodes as they pan and zoom?">
+  <Doc explains="How do the hover cards and previews stay attached to their node?">
     <H1>Tooltips and spinners</H1>
 
     <H2>Spinners</H2>
     <P>
-      {SpinnerModule} provides a full-screen global spinner (shown while <code>meta.json</code>{" "}
-      loads) and a per-node inline spinner: {ShowNodeSpinnerExport} appends an animated SVG ring at
-      the node's canvas position; {RemoveNodeSpinnerExport} removes it in the <code>finally</code>{" "}
-      block after the chunk fetch settles.
+      {SpinnerModule} covers the page while the first data loads. After that,{" "}
+      {ShowNodeSpinnerExport} marks just the node that is loading, and {RemoveNodeSpinnerExport}{" "}
+      clears it, also when the load fails.
     </P>
 
     <H2>Hover and code tooltips</H2>
     <P>
-      {NodeTooltipModule} appears on hover, anchored to the node's right-center SVG position.{" "}
-      {CodeTooltipModule} is a click-toggled code preview popup anchored to the node's top-center
-      SVG position. Both receive <code>updateXxxTransform()</code> calls from {MainModule} on every
-      D3 zoom event so they reposition to track their anchor nodes as the canvas pans and zooms.
+      {NodeTooltipModule} appears after a short hover, next to the node. {CodeTooltipModule} is a
+      code preview that the code button on a card opens and closes. Both are told by {MainModule}{" "}
+      about every zoom and pan, so they stay attached to their node.
     </P>
 
     <H2>DOM tooltip</H2>
     <P>
-      {DomTooltipModule} is anchored to a DOM element rather than an SVG node. It is used by{" "}
-      {DocPanelModule} to show a small popup on <code>a.tskb-ref</code> hover with the referenced
-      node's path, type color, and description.
+      {DomTooltipModule} is anchored to a place on the page rather than a map node. The panel shows
+      it on <code>a.tskb-ref</code> hover with the node's name, path and description. {TipModule}{" "}
+      gives both hover tooltips the same look and keeps them inside the window.
     </P>
 
-    <Relation from={MainModule} to={NodeTooltipModule} label="propagates zoom transform to" />
-    <Relation from={MainModule} to={CodeTooltipModule} label="propagates zoom transform to" />
-    <Relation from={NodeBaseModule} to={NodeTooltipModule} label="triggers show/hide on hover" />
-    <Relation from={NodeBaseModule} to={CodeTooltipModule} label="triggers toggle on <> click" />
-    <Relation from={DocPanelModule} to={DomTooltipModule} label="shows on ref link hover" />
+    <H2>Term card</H2>
+    <P>
+      A term is something to look up while reading. So wherever one is picked (in a doc, the
+      outline, the search results or the graph), {TermCardModule} explains it right there and the
+      open doc stays. It closes on a click elsewhere, on Escape, and when the text under it scrolls.
+    </P>
   </Doc>
 );

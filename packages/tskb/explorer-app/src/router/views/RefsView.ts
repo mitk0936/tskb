@@ -1,47 +1,49 @@
 import type { View, ViewContext } from "../types";
-import type { NodeRefHooks } from "../../types";
-import { renderAccordion } from "../components/Accordion";
+import type { ExplorerNode, NodeRefHooks } from "../../types";
+import { byPriority, renderAccordion } from "../components/Accordion";
 import { enhanceRelations } from "../components/Relations";
-import { wireRefs, wireCopyButtons } from "../components/RefLinks";
+import { wireRefs, wireCopyButtons, wirePassages } from "../components/RefLinks";
 import { shortNodeLabel } from "../components/NodeLabel";
-import { exportDisplayLabel } from "../../components/nodes/base";
-
-const escapeHtml = (s: string): string =>
-  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+import { exportDisplayLabel } from "../../components/nodes/title";
+import { escapeHtml } from "../../ui/html";
 
 export type RefsKind = "docs" | "flows";
 
 /**
  * "Docs/Flows related to <node>" — accordion list of every doc or flow that
- * cross-references the given node. Instantiated per navigation with its own
- * deps; call the static parse() factory for hash restoration.
+ * cross-references the given node. The one being read is part of the address, so
+ * coming back to the list reopens that one and not the first. Instantiated per
+ * navigation with its own deps; call the static parse() factory for hash restoration.
  */
 export class RefsView implements View {
   static readonly prefix = "refs";
 
   get route(): string {
-    return `${RefsView.prefix}/${encodeURIComponent(this.nodeId)}/${this.kind}`;
+    const list = `${RefsView.prefix}/${encodeURIComponent(this.nodeId)}/${this.kind}`;
+    return this.openId === undefined ? list : `${list}/${encodeURIComponent(this.openId)}`;
+  }
+
+  get readingId(): string | undefined {
+    return this.currentId() || undefined;
   }
 
   constructor(
-    private readonly nodeId: string,
+    readonly nodeId: string,
     private readonly kind: RefsKind,
-    private readonly deps: NodeRefHooks
+    private readonly deps: NodeRefHooks,
+    /** The entry being read; "" when the reader closed them all, undefined for the first one. */
+    private openId?: string
   ) {}
 
   static parse(rest: string, deps: NodeRefHooks): RefsView | null {
-    const slash = rest.lastIndexOf("/");
-    if (slash <= 0 || slash === rest.length - 1) return null;
-    const rawId = rest.slice(0, slash);
-    const kind = rest.slice(slash + 1);
-    if (kind !== "docs" && kind !== "flows") return null;
-    let nodeId: string;
+    const [rawId, kind, openId] = rest.split("/");
+    if (!rawId || (kind !== "docs" && kind !== "flows")) return null;
     try {
-      nodeId = decodeURIComponent(rawId);
+      const open = openId === undefined ? undefined : decodeURIComponent(openId);
+      return new RefsView(decodeURIComponent(rawId), kind, deps, open);
     } catch {
       return null;
     }
-    return new RefsView(nodeId, kind as RefsKind, deps);
   }
 
   renderHeader(headerEl: HTMLElement, _ctx: ViewContext): void {
@@ -56,12 +58,12 @@ export class RefsView implements View {
     const targetLink =
       `<a class="tskb-ref title-refs-target-link" data-node-id="${escapeHtml(this.nodeId)}"` +
       ` data-node-display="${escapeHtml(target)}"` +
-      ` data-no-rewrite title="Open ${escapeHtml(target)} in graph">${escapeHtml(display)}</a>`;
+      ` data-no-rewrite>${escapeHtml(display)}</a>`;
     headerEl.dataset.refs = "true";
     headerEl.dataset.refsRoute = this.route;
     headerEl.innerHTML =
-      `<span class="title-kind-chip title-kind-${this.kind}">${kindLabel}</span>` +
-      `<span class="title-refs-target">related to ${targetLink}</span>`;
+      `<span class="kind-badge k-${this.kind === "docs" ? "doc" : "flow"}">${kindLabel}</span>` +
+      `<span class="title-refs-target">that mention ${targetLink}</span>`;
     wireRefs(headerEl, this.deps);
 
     // A hash-restored view can render before the target's folder chunk is loaded,
@@ -82,10 +84,28 @@ export class RefsView implements View {
   }
 
   renderBody(bodyEl: HTMLElement): void {
-    const items = this.deps.getRefsFor(this.nodeId, this.kind);
-    bodyEl.innerHTML = renderAccordion(items, this.kind, { getNode: this.deps.getNode });
+    bodyEl.innerHTML = renderAccordion(this.items(), this.kind, this.deps, this.currentId());
     enhanceRelations(bodyEl, this.deps);
-    wireRefs(bodyEl, this.deps);
+    wireRefs(bodyEl, this.deps, { keepOpen: true });
     wireCopyButtons(bodyEl);
+    wirePassages(bodyEl, this.deps);
+    bodyEl.querySelectorAll<HTMLDetailsElement>("details[data-item-id]").forEach((item) =>
+      item.querySelector("summary")!.addEventListener("click", () => {
+        // Runs before the browser toggles it.
+        const opening = !item.open;
+        this.openId = opening ? item.dataset.itemId! : "";
+        this.deps.onAddressChange();
+        // The one above closes at the same time, which would pull this one out of sight.
+        if (opening) requestAnimationFrame(() => item.scrollIntoView({ block: "nearest" }));
+      })
+    );
+  }
+
+  private items(): ExplorerNode[] {
+    return byPriority(this.deps.getRefsFor(this.nodeId, this.kind));
+  }
+
+  private currentId(): string | null {
+    return this.openId ?? this.items()[0]?.id ?? null;
   }
 }

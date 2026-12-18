@@ -1,4 +1,4 @@
-import { type Module, type Export, Doc, H1, H2, P, List, Li, Relation, Snippet, ref } from "tskb";
+import { type Module, type Export, Doc, H1, H2, P, List, Li, Snippet, Relation, ref } from "tskb";
 import { action } from "packages/omkit/src/index.js";
 
 // ─── Registry ─────────────────────────────────────────────────────────────────
@@ -29,8 +29,6 @@ declare global {
 
 const ConsoleCaptureModule = ref as tskb.Modules["omkit.output.console-capture"];
 const UntilAbortedExport = ref as tskb.Exports["omkit.untilAborted"];
-const ActionContextExport = ref as tskb.Exports["omkit.ActionContext"];
-const OmContextExport = ref as tskb.Exports["omkit.OmContext"];
 const TailLogExport = ref as tskb.Exports["omkit.tailLog"];
 
 // ─── Documentation ────────────────────────────────────────────────────────────
@@ -54,16 +52,6 @@ export default (
       from={UntilAbortedExport}
       to={ConsoleCaptureModule}
       label="keeps attribution correct for"
-    />
-    <Relation
-      from={ActionContextExport}
-      to={UntilAbortedExport}
-      label="exposes as ctx.untilAborted()"
-    />
-    <Relation
-      from={OmContextExport}
-      to={UntilAbortedExport}
-      label="exposes as ctx.untilAborted()"
     />
 
     <H2>The rules</H2>

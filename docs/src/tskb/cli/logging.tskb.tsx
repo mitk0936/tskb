@@ -1,4 +1,4 @@
-import { type External, Doc, H1, H2, P, List, Li, Snippet, Relation, ref } from "tskb";
+import { type External, Doc, H1, H2, P, List, Li, Snippet, ref } from "tskb";
 import { createLogger } from "packages/tskb/src/log/index.js";
 
 declare global {
@@ -22,73 +22,48 @@ const BuildModule = ref as tskb.Modules["cli.commands.build"];
 const DebugExternal = ref as tskb.Externals["debug"];
 
 export default (
-  <Doc
-    explains="How does tskb route log output across verbosity levels and streams?"
-    priority="essential"
-  >
+  <Doc explains="How does tskb route log output across verbosity levels and streams?">
     <H1>Logging</H1>
     <P>
-      {LogModule} is the central logger for the Node side (CLI and core). It is built on{" "}
-      {DebugExternal}. Each area gets its own logger from {CreateLogger} (for example,
-      createLogger("cli:build") logs under tskb:cli:build). {Configure} runs once at startup in{" "}
-      {IndexModule} to pick the level and enable the diagnostic namespaces.
+      {LogModule} is the logger for the CLI and the core. {Configure} sets it up once, in{" "}
+      {IndexModule}; after that each area makes its own logger with {CreateLogger}.
     </P>
-    <Relation from={IndexModule} to={LogModule} label="configures once at startup" />
 
-    <H2>Two tiers</H2>
+    <H2>Two kinds of output</H2>
     <List>
       <Li>
-        Normal output (always on): error, warn, and info are plain and undecorated. info goes to
-        stdout — this is the lib's user-facing output, like the build progress and stats from{" "}
-        {BuildModule}. warn and error go to stderr.
+        <strong>Always on:</strong> <code>info</code>, <code>warn</code> and <code>error</code>.{" "}
+        <code>info</code> is what the user came for, such as the build progress of {BuildModule},
+        and goes to stdout. The other two go to stderr.
       </Li>
       <Li>
-        The firehose (opt-in): debug and trace go through {DebugExternal} — namespaced
-        (tskb:&lt;area&gt;) and colored, written to stderr. Off by default.
+        <strong>Off by default:</strong> <code>debug</code> and <code>trace</code>. They go through{" "}
+        {DebugExternal} to stderr, marked with the area they come from.
       </Li>
     </List>
-
-    <H2>Using it</H2>
-    <P>
-      Each module makes one logger under its own namespace, then calls the level methods. info is
-      the always-on user-facing output; debug/trace only show when the firehose is on:
-    </P>
+    <P>One logger in use, and where each line ends up:</P>
     <Snippet
       code={() => {
         const log = createLogger("cli:build");
         log.info("Found 3 documentation files"); // → stdout, always shown
-        log.debug("resolved %d paths", 12); // → stderr firehose, only with --verbose / DEBUG
-        const done = log.infoTime("Building graph"); // label on stdout, elapsed in the firehose
+        log.debug("resolved %d paths", 12); // → stderr, only when turned on
+        const done = log.infoTime("Building graph"); // the label always, the time when turned on
         done();
       }}
     />
 
-    <H2>Turning on the firehose</H2>
-    <List>
-      <Li>--verbose enables every tskb namespace.</Li>
-      <Li>
-        DEBUG=tskb:cli:build (env var) enables one area; the browser explorer uses
-        localStorage.debug or the ?debug= URL param.
-      </Li>
-      <Li>
-        TSKB_LOG_LEVEL (browser: localStorage.tskb_log_level) sets the numeric level; enabling the
-        firehose raises it so the extra output is actually shown.
-      </Li>
-    </List>
-
-    <H2>The stdout rule</H2>
+    <H2>Turning on the rest</H2>
     <P>
-      Query commands (search, pick, ls, context, docs, flows, registry) put only their result on
-      stdout, through {OutputModule} (jsonOut / plainOut). They never call info, so their stdout
-      stays pure, machine-readable data. Everything diagnostic — debug, trace, warnings, and errors
-      — goes to stderr. Breaking this would corrupt piped output, so keep it.
+      <code>--verbose</code> turns on every area. The <code>DEBUG</code> environment variable turns
+      on one, for example <code>DEBUG=tskb:cli:build</code>. The explorer has the same two kinds of
+      output in the browser console, turned on with <code>?debug=</code> in its URL.
     </P>
 
-    <H2>Browser</H2>
+    <H2>Keep stdout clean</H2>
     <P>
-      The explorer SPA has its own logger with the same model: error, warn, and info go to the
-      console, while debug and trace use the namespaced firehose. Toggle it with localStorage.debug
-      (and localStorage.tskb_log_level), or pass ?debug= and ?log= on the URL.
+      A query command may put only its result on stdout, through {OutputModule}, and never calls{" "}
+      <code>info</code>. People and assistants pipe that output into other tools, and one stray line
+      breaks them.
     </P>
   </Doc>
 );

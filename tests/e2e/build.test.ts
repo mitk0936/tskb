@@ -66,12 +66,12 @@ describe("build output", () => {
     const tasksDoc = docs.find((d) => d.filePath.endsWith("tasks.tskb.tsx"));
     expect(tasksDoc).toBeDefined();
     const html = tasksDoc!.content;
-    expect(html).toContain("<strong>statuses ");
-    expect(html).toContain("<code>todo ");
-    expect(html).toContain("<kbd>Ctrl ");
+    expect(html).toContain("<strong>statuses</strong> as work");
+    expect(html).toContain("<code>todo</code>, ");
+    expect(html).toContain("<kbd>Ctrl</kbd>");
     expect(html).toContain("<br>");
-    expect(html).toContain("<del>strikethrough ");
-    expect(html).toContain("<em>italics ");
+    expect(html).toContain("<del>strikethrough</del>");
+    expect(html).toContain("<em>italics</em>");
     expect(html).not.toMatch(/<(div|script|iframe|img)\b/);
   });
 

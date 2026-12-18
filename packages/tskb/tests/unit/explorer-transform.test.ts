@@ -415,3 +415,32 @@ describe("transformGraph — flow steps", () => {
     ]);
   });
 });
+
+describe("transformGraph — link labels and child counts", () => {
+  const graph = makeGraph({
+    folders: { pkg: { desc: "package", path: "pkg" } },
+    modules: { "pkg.a": { desc: "a", resolvedPath: "pkg/a.ts" } },
+    exports: { "pkg.a.run": { desc: "run", resolvedPath: "pkg/a.ts" } },
+    files: { "pkg.readme": { desc: "readme", path: "pkg/README.md" } },
+    edges: [
+      { from: ROOT, to: "pkg", type: "contains" },
+      { from: "pkg.a", to: "pkg", type: "belongs-to" },
+      { from: "pkg.readme", to: "pkg", type: "belongs-to" },
+      { from: "pkg.a.run", to: "pkg.a", type: "belongs-to" },
+      { from: "pkg.a.run", to: "pkg.a", type: "related-to" },
+    ],
+  });
+  const result = transformGraph(graph);
+
+  it("labels both ends of every cross edge, so links read before their chunk loads", () => {
+    expect(result.meta.refs).toEqual({
+      "pkg.a.run": { type: "export", display: "run" },
+      "pkg.a": { type: "module", display: "pkg/a.ts" },
+    });
+  });
+
+  it("counts files among a folder's children, and exports among a module's", () => {
+    expect(result.meta.topFolders[0].detail["_childCount"]).toBe("2");
+    expect(result.folders.get("pkg")!.modules[0].detail["_childCount"]).toBe("1");
+  });
+});

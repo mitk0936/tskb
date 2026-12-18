@@ -34,6 +34,7 @@ const MAX_HOPS = 8;
 /**
  * A declaration found: the module it is in, and the declaring statement — or no statement, for
  * a whole module (`typeof import("…")`). `container` is the class a member is read from.
+ * `byDefault` marks what a module exports as its default.
  */
 interface Found {
   readonly file: string;
@@ -41,6 +42,7 @@ interface Found {
   readonly decl?: Node;
   readonly name: string;
   readonly container?: string;
+  readonly byDefault?: boolean;
 }
 
 /**
@@ -201,7 +203,7 @@ function follow(src: Sources, sf: SourceFile, file: string, chain: string[]): Fo
   if (!b) return undefined;
   return rest.reduce<Found | undefined>(
     (at, name) => (at ? member(src, at, name) : undefined),
-    b.kind === "import" ? exportFound(src, b.file, b.name, 0) : b.found
+    b.kind === "import" ? exported(src, b.file, b.name) : b.found
   );
 }
 
@@ -341,10 +343,50 @@ function membersOf(ts: TS, decl: Node): readonly import("typescript").Node[] | u
   return undefined;
 }
 
-/** `name` read off `at`: an export of a module, or a member of a class or interface. */
+/** `export default <expression>` in `sf`. */
+function defaultExpression(
+  ts: TS,
+  sf: SourceFile
+): import("typescript").ExportAssignment | undefined {
+  return sf.statements.find(
+    (s): s is import("typescript").ExportAssignment => ts.isExportAssignment(s) && !s.isExportEquals
+  );
+}
+
+/** What a declaration of a value holds: its declared type, if it has one, and its value. */
+function valueOf(
+  ts: TS,
+  decl: Node,
+  name: string
+): { type?: import("typescript").TypeNode; init?: import("typescript").Expression } | undefined {
+  if (ts.isExportAssignment(decl)) return { init: decl.expression };
+  if (!ts.isVariableStatement(decl)) return undefined;
+  const d = decl.declarationList.declarations.find(
+    (x) => ts.isIdentifier(x.name) && x.name.text === name
+  );
+  return d && { type: d.type, init: d.initializer };
+}
+
+/** The type of the value `at` declares: the type it is given, or `Cls` for `new Cls(…)`. */
+function valueType(src: Sources, at: Found): Found | undefined {
+  const { ts } = src;
+  const value = at.decl && valueOf(ts, at.decl, at.name);
+  if (!value) return undefined;
+  if (value.type) return typeTarget(src, at.sf, at.file, value.type);
+  if (!value.init || !ts.isNewExpression(value.init)) return undefined;
+  const cls = value.init.expression;
+  return ts.isIdentifier(cls) ? follow(src, at.sf, at.file, [cls.text]) : undefined;
+}
+
+/**
+ * `name` read off `at`: an export of a module, or a member of a class or interface — or of the
+ * one a value is an instance of. `default` read off a default export is that export again: a
+ * module that imports CommonJS sees its default as `module.default.default`.
+ */
 function member(src: Sources, at: Found, name: string): Found | undefined {
   const { ts } = src;
-  if (!at.decl) return exportFound(src, at.file, name, 0);
+  if (!at.decl) return exported(src, at.file, name);
+  if (name === "default" && at.byDefault) return at;
   // a namespace: what its block declares (`namespace A.B {}` nests B as A's body)
   if (ts.isModuleDeclaration(at.decl)) {
     const body = at.decl.body;
@@ -356,9 +398,17 @@ function member(src: Sources, at: Found, name: string): Found | undefined {
           : undefined;
     return inner ? { file: at.file, sf: at.sf, decl: inner, name } : undefined;
   }
+  const type = valueType(src, at);
+  if (type) return member(src, type, name);
   const members = membersOf(ts, at.decl);
   const m = members?.find((el) => memberName(ts, el) === name);
   return m ? { file: at.file, sf: at.sf, decl: m, name, container: at.name } : undefined;
+}
+
+/** What `file` exports as `name`, marked when that is its default export. */
+function exported(src: Sources, file: string, name: string): Found | undefined {
+  const found = exportFound(src, file, name, 0);
+  return found && name === "default" ? { ...found, byDefault: true } : found;
 }
 
 /** Where `file` exports `name` from — its own declaration, or wherever a re-export points. */
@@ -369,6 +419,8 @@ function exportFound(src: Sources, file: string, name: string, hops: number): Fo
   if (!sf) return undefined;
   const byDefault = name === "default" ? defaultDeclaration(ts, sf) : undefined;
   if (byDefault) return { file, sf, decl: byDefault, name: declaredName(ts, byDefault) ?? name };
+  const expression = name === "default" ? defaultExpression(ts, sf) : undefined;
+  if (expression) return defaultValue(src, sf, file, expression, hops);
   const own = declarationIn(ts, sf, name);
   if (own) return { file, sf, decl: own, name };
   for (const s of sf.statements) {
@@ -377,6 +429,30 @@ function exportFound(src: Sources, file: string, name: string, hops: number): Fo
     if (found !== null) return found;
   }
   return undefined;
+}
+
+/** What `export default x` names: `x`'s own declaration, or the statement for any other value. */
+function defaultValue(
+  src: Sources,
+  sf: SourceFile,
+  file: string,
+  s: import("typescript").ExportAssignment,
+  hops: number
+): Found | undefined {
+  if (!src.ts.isIdentifier(s.expression)) return { file, sf, decl: s, name: "default" };
+  return localFound(src, sf, file, s.expression.text, hops);
+}
+
+/** The declaration behind `name` as `sf` sees it: its own, or the one it imports. */
+function localFound(
+  src: Sources,
+  sf: SourceFile,
+  file: string,
+  name: string,
+  hops: number
+): Found | undefined {
+  const b = binding(src, sf, file, name);
+  return b?.kind === "import" ? exportFound(src, b.file, b.name, hops + 1) : b?.found;
 }
 
 /**
@@ -399,9 +475,7 @@ function reExportFound(
   if (!el) return null;
   const inner = (el.propertyName ?? el.name).text;
   if (from) return exportFound(src, from, inner, hops + 1);
-  const b = binding(src, sf, file, inner);
-  if (b?.kind === "found") return b.found;
-  return b?.kind === "import" ? exportFound(src, b.file, b.name, hops + 1) : undefined;
+  return localFound(src, sf, file, inner, hops);
 }
 
 /** The module an `export … from "./x"` names, resolved; `undefined` for a local export. */
@@ -460,7 +534,9 @@ function symbolKind(ts: TS, decl: Node, name: string): string {
   if (ts.isTypeAliasDeclaration(decl)) return "type";
   if (ts.isEnumDeclaration(decl)) return "enum";
   if (ts.isModuleDeclaration(decl)) return "namespace";
-  if (ts.isVariableStatement(decl)) return variableKind(ts, decl, name);
+  if (ts.isVariableStatement(decl) || ts.isExportAssignment(decl)) {
+    return valueKind(ts, decl, name);
+  }
   return memberKind(ts, decl);
 }
 
@@ -480,16 +556,21 @@ function memberKind(ts: TS, decl: Node): string {
   return "variable";
 }
 
-/** A top-level `const`/`let`: by what it holds — a function, a class, an action, an om. */
-function variableKind(ts: TS, decl: import("typescript").VariableStatement, name: string): string {
-  const d = decl.declarationList.declarations.find(
-    (x) => ts.isIdentifier(x.name) && x.name.text === name
-  );
-  const init = d?.initializer;
+/**
+ * A top-level `const`/`let`, or an `export default` value: by what it holds — a function, a
+ * class, an action, an om.
+ */
+function valueKind(
+  ts: TS,
+  decl: import("typescript").VariableStatement | import("typescript").ExportAssignment,
+  name: string
+): string {
+  const init = valueOf(ts, decl, name)?.init;
   if (isFunctionLike(ts, init)) return "function";
   if (init && ts.isClassExpression(init)) return "class";
   const factory = init ? chainRoot(ts, init) : undefined;
   if (factory === "action" || factory === "om") return factory;
+  if (ts.isExportAssignment(decl)) return "const";
   return decl.declarationList.flags & ts.NodeFlags.Const ? "const" : "variable";
 }
 

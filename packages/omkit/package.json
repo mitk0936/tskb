@@ -1,6 +1,6 @@
 {
   "name": "omkit",
-  "version": "0.8.47",
+  "version": "0.8.54",
   "description": "A tiny runtime for developer workflows: typed actions that pass runtime capabilities and emit typed events, under one run and one shared log. The operational/runtime layer to tskb's knowledge layer.",
   "type": "module",
   "main": "./dist/index.js",
@@ -84,6 +84,7 @@
   "devDependencies": {
     "@types/node": "^24",
     "@types/react": "^19.2.17",
+    "esbuild": "^0.28.1",
     "ink-testing-library": "^4.0.0",
     "rimraf": "^6.0.1"
   }
