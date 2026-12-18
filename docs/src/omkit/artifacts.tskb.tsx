@@ -84,12 +84,6 @@ export default (
       <code>result.json</code> rather than one clobbering the other.
     </P>
 
-    <Relation
-      from={ExecutionTreeModule}
-      to={ArtifactStoreExport}
-      label="dedupes by (node, name) into result.json"
-    />
-
     <H2>Curation is a label, not a gate</H2>
     <P>
       A file the body never labels still exists under the {RunFolderTerm} and stays visible to

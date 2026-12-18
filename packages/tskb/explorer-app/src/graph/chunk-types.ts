@@ -1,4 +1,4 @@
-import type { ExplorerNode, ExplorerLink } from "../types";
+import type { ExplorerNode, ExplorerLink, NodeRefMeta } from "../types";
 
 // ─── Chunk shapes ────────────────────────────────────────────────────────────
 
@@ -30,6 +30,8 @@ export interface MetaChunk {
   parentOf: Record<string, string>;
   /** IDs of all folder nodes (declared + ghost intermediaries); used to decide which ancestors need chunk loading */
   folderIds: string[];
+  /** Kind and display text for every code node a cross edge touches. */
+  refs: Record<string, NodeRefMeta>;
 }
 
 export interface FolderChunk {

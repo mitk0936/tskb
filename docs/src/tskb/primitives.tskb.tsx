@@ -7,29 +7,23 @@ const ExportExport = ref as tskb.Exports["Export"];
 const TermExport = ref as tskb.Exports["Term"];
 const FileExport = ref as tskb.Exports["File"];
 const RefExport = ref as tskb.Exports["ref"];
+const ExternalExport = ref as tskb.Exports["External"];
 
 export default (
   <Doc explains="What primitives does tskb provide for writing documentation?" priority="essential">
-    <P>
-      The library exports a small set of registry primitives for declaring structural elements, plus
-      JSX components from {JsxRuntimeModule} for writing the prose around them.
-    </P>
+    <P>Declare what exists with the registry primitives:</P>
     <List>
-      <Li>{FolderExport} — logical groupings in the codebase (features, layers, packages).</Li>
-      <Li>{ModuleExport} — concrete code units (source files).</Li>
-      <Li>
-        {ExportExport} — type-safe reference to a named export. Uses <code>typeof import()</code> so
-        the compiler validates the symbol exists.
-      </Li>
-      <Li>{TermExport} — domain concepts and patterns not tied to a specific file.</Li>
-      <Li>{FileExport} — non-JS/TS files (README.md, yml configs, etc.) referenced by path.</Li>
-      <Li>
-        {RefExport} — placeholder for referencing any registered node from JSX via a type assertion.
-      </Li>
+      <Li>{FolderExport} — an area of the codebase.</Li>
+      <Li>{ModuleExport} — a source file.</Li>
+      <Li>{ExportExport} — a named export of a source file.</Li>
+      <Li>{FileExport} — any other file, such as a README or a config.</Li>
+      <Li>{ExternalExport} — something outside the repo: a package, an API, a service.</Li>
+      <Li>{TermExport} — a name from the vocabulary of an area.</Li>
     </List>
     <P>
-      JSX components from {JsxRuntimeModule} (Doc, H1, H2, H3, P, List, Li, Snippet, Flow, Step,
-      Relation, Adr) provide the structured-content syntax around those references.
+      Modules and exports are declared by their import type, so the compiler checks that they exist.
+      Then point at any of them with {RefExport}, and write the text with the tags from{" "}
+      {JsxRuntimeModule}.
     </P>
   </Doc>
 );

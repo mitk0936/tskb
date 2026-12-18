@@ -9,9 +9,10 @@ const TSCONFIG = `{
     "strict": true,
     "skipLibCheck": true,
     "noEmit": true,
-    "allowImportingTsExtensions": true
+    "allowImportingTsExtensions": true,
+    "paths": { "*": ["../*"] }
   },
-  "include": ["oms/**/*.ts", "actions/**/*.ts"]
+  "include": ["oms/**/*.ts", "actions/**/*.ts", "map.ts", "**/*.trajectory.ts"]
 }
 `;
 

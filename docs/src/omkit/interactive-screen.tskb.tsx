@@ -1,4 +1,4 @@
-import { type Module, Doc, H1, H2, P, List, Li, Relation, ref } from "tskb";
+import { type Module, Doc, H1, H2, P, List, Li, ref } from "tskb";
 
 // ─── Registry ─────────────────────────────────────────────────────────────────
 
@@ -6,23 +6,23 @@ declare global {
   namespace tskb {
     interface Modules {
       "omkit.cli.commands.ui": Module<{
-        desc: "launchUi: discovers first, then renders the interactive app on the alternate screen, and prints the last run's recap after you quit.";
+        desc: "Opens the interactive app, and prints the last run's recap after you quit.";
         type: typeof import("packages/omkit/src/cli/commands/ui.js");
       }>;
       "omkit.cli.ui.searchable-list": Module<{
-        desc: "The dock's searchable list: a title, a search field, and a fixed-height window of fuzzy matches under it; ↑↓ move, Enter picks.";
+        desc: "A list with a search field, shared by the picker and by prompts with choices.";
         type: typeof import("packages/omkit/src/cli/ui/views/SearchableList.js");
       }>;
       "omkit.cli.ui.prompt": Module<{
-        desc: "A run's pending prompt, answered in the dock: the question over the input field, with the choices listed under it.";
+        desc: "Shows a run's question in the dock and takes the answer.";
         type: typeof import("packages/omkit/src/cli/ui/views/Prompt.js");
       }>;
       "omkit.cli.ui.input-box": Module<{
-        desc: "The dock's parts: the one-row bordered input field, the title line above it, and the key line below.";
+        desc: "The dock's input field, with its title and key lines.";
         type: typeof import("packages/omkit/src/cli/ui/views/InputBox.js");
       }>;
       "omkit.cli.ui.high-water": Module<{
-        desc: "useHighWater: the tallest a box has been, as its minHeight, so a panel grows but never shrinks.";
+        desc: "Keeps a panel at the tallest it has been, so it grows but never shrinks.";
         type: typeof import("packages/omkit/src/cli/ui/highWater.js");
       }>;
     }
@@ -47,10 +47,7 @@ const RunModelModule = ref as tskb.Modules["omkit.output.run-model"];
 // ─── Documentation ────────────────────────────────────────────────────────────
 
 export default (
-  <Doc
-    explains="How is the interactive app's screen laid out, and why does nothing on it move?"
-    priority="supplementary"
-  >
+  <Doc explains="Why does nothing on the interactive app's screen move?" priority="supplementary">
     <H1>The full-screen layout</H1>
     <P>
       {LaunchModule} renders {AppModule} on the terminal's alternate screen, so the app takes the
@@ -101,14 +98,5 @@ export default (
       thousand lines.
     </P>
     <P>The scrollback and the run panel both read from one {RunModelModule} per run.</P>
-
-    <Relation from={ShellLinesModule} to={ScrollbackModule} label="picks the lines for" />
-    <Relation from={ShellLinesModule} to={RunModelModule} label="reads node status from" />
-    <Relation from={RunViewModule} to={RunModelModule} label="draws running nodes from" />
-    <Relation from={OmListModule} to={SearchableListModule} label="searches its oms with" />
-    <Relation from={PromptModule} to={SearchableListModule} label="lists a prompt's choices with" />
-    <Relation from={SearchableListModule} to={InputBoxModule} label="draws its field with" />
-    <Relation from={RunViewModule} to={HighWaterModule} label="holds its height with" />
-    <Relation from={AppModule} to={PromptModule} label="answers a run's prompts in" />
   </Doc>
 );

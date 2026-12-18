@@ -2,6 +2,7 @@
 // Shared factories for copy/close buttons used in panel and tooltip headers.
 
 import "./header-actions.css";
+import { COPY_ICON } from "../router/components/Details";
 import { showToast } from "./Toast";
 
 export type HeaderActionKind = "copy" | "close" | "back";
@@ -11,13 +12,6 @@ export interface HeaderButtonOptions {
   onClick: () => void;
   hidden?: boolean;
 }
-
-const COPY_ICON =
-  `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"` +
-  ` stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">` +
-  `<rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>` +
-  `<path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>` +
-  `</svg>`;
 
 const BACK_ICON =
   `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"` +
@@ -41,6 +35,7 @@ export function createHeaderButton(
   btn.type = "button";
   btn.className = `header-action-btn header-action-${kind}`;
   btn.title = options.title;
+  btn.setAttribute("aria-label", options.title);
   btn.innerHTML = ICONS[kind];
   if (options.hidden) btn.hidden = true;
   btn.addEventListener("click", options.onClick);
@@ -51,6 +46,6 @@ export function createHeaderButton(
 export function copyToClipboard(text: string, toastLabel?: string): void {
   if (!text) return;
   navigator.clipboard.writeText(text).then(() => {
-    showToast(`⎘ ${toastLabel ?? text}`);
+    showToast(`Copied ${toastLabel ?? text}`);
   });
 }

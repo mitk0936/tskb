@@ -1,4 +1,4 @@
-import { type Export, Doc, H1, H2, P, Flow, Step, Relation, ref } from "tskb";
+import { type Export, Doc, H1, H2, P, Flow, Step, ref } from "tskb";
 
 // ─── Registry ─────────────────────────────────────────────────────────────────
 
@@ -6,7 +6,7 @@ declare global {
   namespace tskb {
     interface Exports {
       "omkit.client.Transport": Export<{
-        desc: "The duplex seam the channel is built on — send / onMessage / onClose — so a real forked child or a test fake both drive a run the same way.";
+        desc: "The connection the channel is built on, so a real forked child or a test fake both drive a run the same way.";
         type: import("packages/omkit/src/client/channel.js").Transport;
       }>;
     }
@@ -48,9 +48,9 @@ export default (
 
     <H2>A transport, not the wire</H2>
     <P>
-      {ChannelModule} is built on {TransportExport} — a three-method seam (send, onMessage, onClose)
+      {ChannelModule} is built on {TransportExport} — a small interface (send, onMessage, onClose)
       rather than the Node IPC calls directly. A real forked child and a fake in a test satisfy the
-      same seam, so the whole run session can be exercised without spawning a process.
+      same interface, so the whole run session can be exercised without spawning a process.
     </P>
 
     <H2>From messages to a session</H2>
@@ -60,9 +60,6 @@ export default (
       resolves the verdict. If the child closes before it settles, the session resolves a failed
       verdict anyway, so a caller awaiting the result never hangs on a crashed child.
     </P>
-
-    <Relation from={ChannelModule} to={InteractionModule} label="speaks the protocol of" />
-    <Relation from={ChannelModule} to={TransportExport} label="built on" />
 
     <Flow
       name="omkit-prompt-roundtrip"

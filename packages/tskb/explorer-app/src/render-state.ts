@@ -1,6 +1,5 @@
 import type { PositionedNode } from "./types";
 import type { LaneLayout } from "./layout/lane-engine";
-import { NODE_SIZES } from "./layout/lane-engine";
 import {
   buildStructureLinks,
   buildRelationLinks,
@@ -13,29 +12,42 @@ export type { StructureLink, RelationLink };
 
 export interface RenderState {
   allNodes: PositionedNode[];
-  canvasW: number;
   structureLinks: StructureLink[];
   relationLinks: RelationLink[];
-  matchIds: Set<string> | null;
+  /** Nodes to keep lit while the rest dims; null when nothing should dim. */
+  litIds: Set<string> | null;
 }
 
 /**
- * Pure computation: derives everything the renderers need from store + layout + search.
+ * Pure computation: derives everything the renderers need from store + layout + focus.
  * No D3, no DOM — fully testable in isolation.
+ *
+ * `focusIds` are the nodes being pointed at (search matches, a flow's steps). Their
+ * ancestors stay lit too, so a match inside a closed folder still shows where it is.
+ * When the map can draw none of them, nothing dims: a fully faded map says nothing.
  */
 export function computeRenderState(
   store: GraphStore,
   layout: LaneLayout,
-  matchIds: Set<string> | null
+  focusIds: Iterable<string> | null
 ): RenderState {
-  const allNodes = [...layout.structureNodes, ...layout.docsNodes, ...layout.otherNodes];
-
-  const canvasW = Math.max(4000, Math.max(...allNodes.map((n) => n.x + NODE_SIZES[n.type].w), 0));
-
+  const allNodes = [...layout.structureNodes, ...layout.externalNodes];
   const structureLinks = buildStructureLinks(layout.structureNodes);
+  const relationLinks = buildRelationLinks(allNodes, store.meta?.crossEdges ?? []);
 
-  const crossEdges = store.meta?.crossEdges ?? [];
-  const relationLinks = buildRelationLinks(allNodes, crossEdges);
+  let litIds: Set<string> | null = null;
+  if (focusIds) {
+    const parentOf = store.meta?.parentOf ?? {};
+    const lit = new Set<string>();
+    for (const focusId of focusIds) {
+      let id: string | undefined = focusId;
+      while (id && !lit.has(id)) {
+        lit.add(id);
+        id = parentOf[id];
+      }
+    }
+    if (allNodes.some((n) => lit.has(n.id))) litIds = lit;
+  }
 
-  return { allNodes, canvasW, structureLinks, relationLinks, matchIds };
+  return { allNodes, structureLinks, relationLinks, litIds };
 }

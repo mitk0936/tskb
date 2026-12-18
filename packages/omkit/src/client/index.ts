@@ -5,6 +5,11 @@ import { runCheck } from "./check.ts";
 import type { OmkitClient } from "./types.ts";
 
 export { readRegistrations, discoverRegistrations } from "./discovery.ts";
+// The client's own parts, for code that models or drives it directly (`omkit/client`). The CLI
+// and MCP server reach them through `createOmkitClient`, as before.
+export { runOm, spawnBare } from "./runner.ts";
+export { createChannel } from "./channel.ts";
+export type { Transport } from "./channel.ts";
 
 export type {
   OmkitClient,

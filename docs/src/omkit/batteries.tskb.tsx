@@ -1,4 +1,4 @@
-import { type Export, Doc, H1, H2, P, Relation, Snippet, ref } from "tskb";
+import { type Export, Doc, H1, H2, P, Snippet, Relation, ref } from "tskb";
 import { existsSync } from "node:fs";
 import { om } from "packages/omkit/src/index.js";
 import { command, healthcheck, pollUntil } from "packages/omkit/src/actions/index.js";

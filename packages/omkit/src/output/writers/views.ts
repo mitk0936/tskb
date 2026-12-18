@@ -3,6 +3,52 @@
  * to the writers. Kept here (output) as data-only shapes so the writers never
  * import `core`.
  */
+import type { MapNodeSpec, MapSpec, TrajectorySpec } from "../../foundation/evidence.ts";
+
+/**
+ * The one map the run's trajectories are drawn on, as projected into `result.json`: its
+ * boundaries, whole, and every landmark the trajectories pass through, each once.
+ */
+export interface RunMap extends MapSpec {
+  readonly nodes: readonly MapNodeSpec[];
+}
+
+/**
+ * Something a node did to another one: called a method on its `.ref` (`ref`), waited on one of
+ * its events (`once`), or cancelled it (`cancel`). Recorded on the node that did it.
+ */
+export interface LinkView {
+  readonly op: "ref" | "once" | "cancel";
+  /** Path of the other node. */
+  readonly node: string;
+  /** The called method (`ref`) or the awaited event (`once`). */
+  readonly key?: string;
+  /** `file:line` of the call. */
+  readonly site?: string;
+  readonly startedAt: number;
+  readonly endedAt: number;
+  /** Millis spent in it — the sum, when it is several folded into one. */
+  readonly duration: number;
+  /** `ok` | `failed` for a ref call; `fired` | `ended` | `failed` for a wait. */
+  readonly outcome?: string;
+  /** How many in a row this stands for, when more than one. */
+  readonly count?: number;
+  /** Its place in `raw.jsonl` — the first one's, when several. */
+  readonly sequence: number;
+}
+
+/** An event a node emitted with `ctx.emit`. Its payload is in `raw.jsonl`, at `sequence`. */
+export interface EventView {
+  readonly key: string;
+  /** `file:line` of the `emit` call. */
+  readonly site?: string;
+  readonly startedAt: number;
+  /** When the last one was emitted; `startedAt` again for a single one. */
+  readonly endedAt: number;
+  /** How many in a row this stands for, when more than one. */
+  readonly count?: number;
+  readonly sequence: number;
+}
 
 export interface NodeView {
   readonly id: string;
@@ -32,8 +78,22 @@ export interface NodeView {
   readonly value?: unknown;
   /** Why a returned value is not in {@link value}: what it was, and that it was too big or not JSON. */
   readonly valueNote?: string;
-  /** `"intent"` for an inline `intent(…)` (or deprecated `step(…)`); absent for an action launched from a definition. */
-  readonly kind?: "intent";
+  /**
+   * `"intent"` for an inline `intent(…)` (or deprecated `step(…)`), `"proof"` for a trajectory
+   * path proven with `.proof(…)`; absent for an action launched from a definition.
+   */
+  readonly kind?: "intent" | "proof";
+  /** For a proof node: the path it proved, whether it held, and its evidence. */
+  readonly proof?: {
+    readonly ok: boolean;
+    readonly trajectory: string;
+    readonly path: string;
+    readonly evidence: readonly ProofEvidenceView[];
+  };
+  /** What the node did to others — ref calls, waits, cancels — in start order; absent when nothing. */
+  readonly links?: readonly LinkView[];
+  /** The events the node emitted, in order; absent when none. */
+  readonly events?: readonly EventView[];
   readonly children: readonly NodeView[];
 }
 
@@ -44,6 +104,38 @@ export interface ArtifactView {
   readonly file: string;
   readonly description?: string;
   readonly mime: string;
+}
+
+/**
+ * One piece of a proof's evidence, as projected into `result.json`: an assert by its message,
+ * a snapshot by its file. `node` is the path of the node that recorded it; `sequence` is its
+ * place in `raw.jsonl`.
+ */
+export type ProofEvidenceView =
+  | {
+      readonly assert: string;
+      readonly passed: boolean;
+      readonly node: string;
+      readonly sequence: number;
+    }
+  | {
+      readonly snapshot: string;
+      readonly file: string;
+      readonly node: string;
+      readonly sequence: number;
+    };
+
+/** One path proven during the run (`trajectory.proof(path, records)`), as projected into `result.json`. */
+export interface ProofView {
+  readonly trajectory: string;
+  readonly path: string;
+  /** `file:line` of the `.proof(...)` call. */
+  readonly provenAt?: string;
+  /** Path of the proof's own node. */
+  readonly node: string;
+  /** Whether every assert in the evidence passed. */
+  readonly ok: boolean;
+  readonly evidence: readonly ProofEvidenceView[];
 }
 
 export interface RunView {
@@ -58,6 +150,12 @@ export interface RunView {
   readonly root: NodeView;
   /** Files the run labelled via `ctx.artifact`, in registration order. */
   readonly artifacts: readonly ArtifactView[];
+  /** The trajectories the run draws: those the om listed, then those proven, each once. */
+  readonly trajectories: readonly TrajectorySpec[];
+  /** Paths proven during the run, in the order proven. */
+  readonly proofs: readonly ProofView[];
+  /** The map the trajectories are drawn on; absent when the run has none. */
+  readonly map?: RunMap;
   /**
    * What the om body returned, when it returned something JSON can carry. Absent
    * otherwise — most bodies return nothing; an action host returns its action's result.

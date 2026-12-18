@@ -47,6 +47,24 @@ const STEP_REF_KEYS: Record<string, keyof DocRefs> = {
 };
 
 /**
+ * The text JSX would render: lines are joined with one space, and the whitespace around a line
+ * break goes. Spaces at the start and end stay when they share a line with their neighbor, so
+ * the text next to a reference or an inline tag keeps its distance.
+ */
+function jsxTextContent(raw: string): string {
+  const lines = raw.split(/\r\n|\n|\r/);
+  return lines
+    .map((line, i) => {
+      let text = line.replace(/\t/g, " ");
+      if (i > 0) text = text.replace(/^ +/, "");
+      if (i < lines.length - 1) text = text.replace(/ +$/, "");
+      return text;
+    })
+    .filter(Boolean)
+    .join(" ");
+}
+
+/**
  * Stateful JSX tree walker. Created once per file by extractFromTsxFile.
  * Accumulates HTML, references, relations, and flows as it visits nodes.
  * Call extract() once with the default-export node.
@@ -105,8 +123,7 @@ export class JsxExtractor {
     if (ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node)) {
       this.visitElement(node);
     } else if (ts.isJsxText(node)) {
-      const text = node.text.trim();
-      if (text) this.html += text + " ";
+      this.html += jsxTextContent(node.text);
     } else if (ts.isJsxExpression(node) && node.expression) {
       this.visitExpression(node.expression);
     } else {
@@ -156,16 +173,16 @@ export class JsxExtractor {
 
   private visitExpression(expr: ts.Expression): void {
     if (ts.isStringLiteral(expr)) {
-      this.html += expr.text + " ";
+      this.html += expr.text;
     } else if (ts.isNoSubstitutionTemplateLiteral(expr)) {
-      this.html += `<em>${escapeHtml(expr.text)}</em> `;
+      this.html += `<em>${escapeHtml(expr.text)}</em>`;
     } else if (ts.isTemplateExpression(expr)) {
       let text = expr.head.text;
       for (const span of expr.templateSpans) {
         text += span.expression.getText();
         text += span.literal.text;
       }
-      this.html += `<em>${escapeHtml(text)}</em> `;
+      this.html += `<em>${escapeHtml(text)}</em>`;
     } else if (ts.isIdentifier(expr)) {
       const meta = this.constantRefs.get(expr.text);
       if (meta) {
@@ -174,7 +191,7 @@ export class JsxExtractor {
       } else if (this.constantValues.has(expr.text)) {
         this.html += escapeHtml(this.constantValues.get(expr.text)!);
       } else {
-        this.html += `{${expr.text}} `;
+        this.html += `{${expr.text}}`;
       }
     } else if (ts.isAsExpression(expr)) {
       const meta = parseTypeAssertion(expr);

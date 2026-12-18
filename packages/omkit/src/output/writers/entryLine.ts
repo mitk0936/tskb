@@ -37,8 +37,7 @@ const bodyOf = (e: LogEntry, refOf?: RefOf): string => {
     case "snapshot":
       return `📸 ${e.message}`;
     case "assert":
-      return e.message; // already ⊨/⊭-prefixed
-    // Plain output (console.log, proc stdout) — no action-name prefix, just a quiet marker.
+      return e.message; // already ⊨/⊭-prefixed    // Plain output (console.log, proc stdout) — no action-name prefix, just a quiet marker.
     case "info":
       return `▪ ${e.message}`;
     case "error":

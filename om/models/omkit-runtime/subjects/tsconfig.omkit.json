@@ -1,0 +1,5 @@
+{
+  "extends": "../../../tsconfig.omkit.json",
+  "include": ["*.ts"],
+  "exclude": []
+}

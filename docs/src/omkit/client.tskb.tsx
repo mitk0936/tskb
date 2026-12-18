@@ -46,7 +46,7 @@ declare global {
 
     interface Exports {
       "omkit.createOmkitClient": Export<{
-        desc: "Builds the headless engine over a project's tsconfig — the one seam the CLI, the interactive app, and a future MCP server share.";
+        desc: "Builds the headless engine over one project. Every frontend starts here.";
         type: typeof import("packages/omkit/src/client/index.js").createOmkitClient;
       }>;
 
@@ -83,6 +83,7 @@ const RunSessionExport = ref as tskb.Exports["omkit.RunSession"];
 
 const SupervisedRun = ref as tskb.Terms["supervised-run"];
 const BareRun = ref as tskb.Terms["bare-run"];
+const McpFolder = ref as tskb.Folders["omkit.mcp"];
 
 // ─── Documentation ────────────────────────────────────────────────────────────
 
@@ -93,14 +94,14 @@ export default (
       {ClientFolder} is a layer of its own, a peer of {CoreFolder} rather than a part of any one
       frontend. It is the whole backend a frontend needs: {CreateClient} builds one {ClientExport}{" "}
       over a project's tsconfig, and every operation — discover the project, run an om, typecheck —
-      is a method on that one handle. Nothing reaches around it: a direct terminal run and the
-      interactive app both go through the same client, and the tsconfig lives on the client instead
-      of being passed alongside it by each caller.
+      is a method on that one handle. Nothing reaches around it: a direct terminal run, the
+      interactive app and the MCP server all go through the same client, and the tsconfig lives on
+      the client instead of being passed alongside it by each caller.
     </P>
     <P>
       The engine holds no terminal or UI code. That is what lets {CliFolder}'s commands, the{" "}
-      {UiFolder} app, and a future MCP server all be thin frontends over the same backend — and it
-      is why the layer sits beside {CoreFolder}, not inside {CliFolder}.
+      {UiFolder} app, and the server in {McpFolder} all be thin frontends over the same backend. It
+      is also why the layer sits beside {CoreFolder}, not inside {CliFolder}.
     </P>
 
     <H2>Two shapes of run</H2>
@@ -113,6 +114,5 @@ export default (
     <Relation from={CliFolder} to={ClientFolder} label="runs on" />
     <Relation from={ClientFolder} to={CoreFolder} label="built on, never the reverse" />
     <Relation from={ClientFolder} to={InteractionModule} label="shares the wire protocol with" />
-    <Relation from={UiFolder} to={RunSessionExport} label="renders live from" />
   </Doc>
 );

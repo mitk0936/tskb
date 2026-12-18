@@ -78,96 +78,52 @@ const StepComponent = ref as tskb.Exports["jsx.Step"];
 
 const TypeAssertionTerm = ref as tskb.Terms["typeAssertion"];
 const ConstantReferencesMapTerm = ref as tskb.Terms["constantReferencesMap"];
-const RefCategoryMapTerm = ref as tskb.Terms["refCategoryMap"];
-const DepthFirstTraversalTerm = ref as tskb.Terms["depthFirstTraversal"];
 
 // ─── Documentation ────────────────────────────────────────────────────────────
 
 export default (
   <Doc explains="How does tskb turn .tskb.tsx files into HTML, references, and graph edges?">
-    <H1>Documentation Extraction</H1>
+    <H1>Reading the docs</H1>
     <P>
-      {DocModuleRef} is the second extraction pass in the build pipeline. {ExtractDocsExport}{" "}
-      receives the TypeScript <code>Program</code> and the {RegistryModule} output, and produces an{" "}
-      {ExtractedDocExport} for each <code>.tskb.tsx</code> file. Each result carries the HTML
-      content string, the reference arrays used to build graph edges, and any embedded{" "}
-      {FlowComponent} and <code>{"<Relation>"}</code> declarations.
+      {DocModuleRef} runs after {RegistryModule}, because a reference can only be resolved once
+      everything is declared. Doc files are never executed: {ExtractDocsExport} reads their source
+      tree and returns one {ExtractedDocExport} per file, with the HTML, the nodes it mentions, its
+      relations, and its flows.
     </P>
 
-    <H2>Two-pass strategy per file</H2>
+    <H2>How a name becomes a node</H2>
     <P>
-      Each file is processed by {ExtractFromTsxFileExport} in two steps. First, {BuildRefMapExport}{" "}
-      walks all variable declarations and builds the {ConstantReferencesMapTerm} — a lookup from
-      local const names like <code>AuthModule</code> to their registry key. This lets the traversal
-      resolve inline <code>{"{AuthModule}"}</code> expressions without re-parsing the{" "}
-      {TypeAssertionTerm}. Second, {JsxExtractorExport} is instantiated with the map and performs{" "}
-      {DepthFirstTraversalTerm} over the default export JSX tree, accumulating HTML and references.
+      A doc declares <code>const Auth = ref as ...</code> and writes <code>{"{Auth}"}</code> in its
+      text. So each file is read twice. First {BuildRefMapExport} builds the{" "}
+      {ConstantReferencesMapTerm} from every {TypeAssertionTerm}. Then {JsxExtractorExport} walks
+      the JSX and looks each name up there.
+    </P>
+    <P>
+      Every link carries the kind and the display name of its node, worked out here by{" "}
+      {ResolveNodeMetaExport}. The explorer needs that to show a link before it has loaded the node.
     </P>
 
-    <H2>Reference resolution</H2>
+    <H2>What stops the build</H2>
     <P>
-      References appear in three forms: explicit tag elements (<code>{"<ModuleRef>"}</code>,{" "}
-      <code>{"<TermRef>"}</code>, etc.), inline identifier expressions (
-      <code>{"{AuthModule}"}</code>), and inline type assertions (
-      <code>{"{ref as tskb.Modules['auth']}"}</code>). All three routes converge on{" "}
-      {BuildRefLinkExport} via the {RefCategoryMapTerm} dispatch table inside {JsxExtractorExport}.
-    </P>
-    <P>
-      {BuildRefLinkExport} embeds <code>data-node-type</code> and <code>data-node-display</code>{" "}
-      attributes pre-computed from {RegistryModule} so the explorer doc panel can render tooltips
-      for unloaded nodes before their chunk is fetched.
-    </P>
-
-    <H2>Flow and Relation extraction</H2>
-    <P>
-      {FlowComponent} elements are validated inside {JsxExtractorExport} — only {StepComponent}{" "}
-      children are allowed, text nodes throw. Each {StepComponent} node attribute is resolved
-      through {ConstantReferencesMapTerm}, then {ResolveNodeMetaExport} looks up the node type and
-      display string from the registry so every step link carries the same pre-computed attributes
-      as regular refs. Validated flows are pushed into the <code>flows[]</code> array of{" "}
-      {ExtractedDocExport} and also emitted as an HTML <code>{'<div class="tskb-flow">'}</code>{" "}
-      block.
+      A {FlowComponent} may hold only {StepComponent} children. Anything else, text included, is an
+      error, so a flow can never silently lose a step.
     </P>
 
     <Flow
       name="docs-extraction-pipeline"
-      desc="Single .tskb.tsx file through extraction: constant map → JSX traversal → HTML + references"
+      desc="One doc file goes in; its HTML, references, relations and flows come out"
     >
-      <Step
-        node={ExtractDocsExport}
-        label="Iterates Program source files; dispatches matched .tsx files to extractFromTsxFile"
-      />
-      <Step
-        node={ExtractFromTsxFileExport}
-        label="Builds constant ref map, finds default export, instantiates JsxExtractor"
-      />
-      <Step
-        node={BuildRefMapExport}
-        label="Walks all variable declarations; maps const names → {category, name} via type-assertion parsing"
-      />
-      <Step
-        node={RegistryModule}
-        label="Passed in as optional param; queried by buildRefLink to pre-compute data-node-display values"
-      />
+      <Step node={ExtractDocsExport} label="picks the doc files out of the program" />
+      <Step node={ExtractFromTsxFileExport} label="reads one file" />
+      <Step node={BuildRefMapExport} label="maps each constant in the file to a registry node" />
       <Step
         node={JsxExtractorExport}
-        label="Depth-first JSX traversal via visitElement dispatch: structural tags → HTML, XxxRef / inline refs → buildRefLink; Flow and Relation elements validated and collected"
+        label="walks the JSX and collects text, relations and flows"
       />
-      <Step
-        node={BuildRefLinkExport}
-        label="Emits <a class=tskb-ref data-node-id data-node-type data-node-display>; pushes id into refs sub-array"
-      />
-      <Step
-        node={ResolveNodeMetaExport}
-        label="Called per Flow step: probes all registry maps to return {nodeType, display} for the step anchor"
-      />
-      <Step
-        node={ExtractedDocExport}
-        label="Returned: filePath, HTML content, references arrays, flows[], relations[]"
-      />
+      <Step node={BuildRefLinkExport} label="turns each mention into a link and a reference" />
       <Step
         node={GraphBuilderModule}
-        label="Consumes ExtractedDoc: creates DocNode + FlowNode entries and references/flow-step edges"
+        label="receives the result and makes nodes and edges from it"
       />
     </Flow>
   </Doc>

@@ -8,10 +8,10 @@ import {
   H1,
   H2,
   P,
-  Relation,
+  Snippet,
   Flow,
   Step,
-  Snippet,
+  Relation,
   ref,
 } from "tskb";
 import { action, om } from "packages/omkit/src/index.js";
@@ -95,7 +95,7 @@ declare global {
       }>;
 
       "omkit.output.run-folder": Module<{
-        desc: "Resolves and owns a run's output directory under logs/<name>-<hash8>/<date>/<time>/.";
+        desc: "Resolves and owns a run's output directory.";
         type: typeof import("packages/omkit/src/output/folder/RunFolder.js");
       }>;
     }
@@ -143,7 +143,7 @@ declare global {
 
     interface Terms {
       capability: Term<"A typed value one action publishes with attach() and downstream actions receive by awaiting .ref — a runtime handoff (a port, a client, a live page), not a string scraped from a log.">;
-      "run-folder": Term<"A run's on-disk record at logs/<name>-<hash8>/<date>/<time>/: result.json (the tree, the verdict, and whatever the body returned as `value`), raw.jsonl (every entry), and per-action .log files. Its identity is keyed by the om's name and the file that defines it.">;
+      "run-folder": Term<"A run's record on disk: its outcome, every log entry, and a readable log per action. The om's name and the file that defines it decide which folder a run belongs to.">;
       "structured-supervision": Term<"omkit's failure model: an activity whose failure nobody observes tears the whole run down. Observing it — awaiting .result/.ref/.once (which reject on failure), a .result.catch, or an on('error') listener — makes the failure yours to handle instead.">;
     }
   }
@@ -160,7 +160,6 @@ const McpFolder = ref as tskb.Folders["omkit.mcp"];
 const OmkitIndex = ref as tskb.Modules["omkit.index"];
 const ExecutionTreeModule = ref as tskb.Modules["omkit.core.execution-tree"];
 const RunFolderModule = ref as tskb.Modules["omkit.output.run-folder"];
-const ActionsIndexModule = ref as tskb.Modules["omkit.actions.index"];
 
 const OmExport = ref as tskb.Exports["omkit.om"];
 const ActionExport = ref as tskb.Exports["omkit.action"];
@@ -174,13 +173,10 @@ const CapabilityTerm = ref as tskb.Terms["capability"];
 const RunFolderTerm = ref as tskb.Terms["run-folder"];
 const SupervisionTerm = ref as tskb.Terms["structured-supervision"];
 
-const PlaywrightExternal = ref as tskb.Externals["playwright-core"];
-const ZxExternal = ref as tskb.Externals["zx"];
-
 // ─── Documentation ────────────────────────────────────────────────────────────
 
 export default (
-  <Doc explains="What is omkit and what does it provide?" priority="essential">
+  <Doc explains="What does omkit provide?" priority="essential">
     <H1>omkit</H1>
     <P>
       {OmkitFolder} is the operational layer to tskb's knowledge layer: where tskb records what a
@@ -242,8 +238,6 @@ export default (
     <Relation from={OmExport} to={ExecutionTreeModule} label="runs as the root of" />
     <Relation from={ActionExport} to={ActivityExport} label="launches" />
     <Relation from={ExecutionTreeModule} to={RunFolderModule} label="writes the run to" />
-    <Relation from={ActionsIndexModule} to={PlaywrightExternal} label="drives a browser through" />
-    <Relation from={ActionsIndexModule} to={ZxExternal} label="runs shell commands through" />
 
     <H2>The run, on disk</H2>
     <P>
@@ -260,13 +254,13 @@ export default (
 
     <Flow
       name="omkit-run"
-      desc="An om(name).run(body) call hosts a run: actions launch as nodes, the engine supervises them and the shared log, and the run folder captures the record"
+      desc="A script starts an om: its actions run under supervision, and the run leaves a record on disk"
       priority="essential"
     >
-      <Step node={OmExport} label="hosts the orchestration as the run root" />
-      <Step node={ActionExport} label="each call launches a node under the run" />
-      <Step node={ExecutionTreeModule} label="supervises the nodes and the shared log" />
-      <Step node={RunFolderModule} label="writes result.json, raw.jsonl, and per-action logs" />
+      <Step node={OmExport} label="starts the run" />
+      <Step node={ActionExport} label="launches one unit of work per call" />
+      <Step node={ExecutionTreeModule} label="supervises them and collects their logs" />
+      <Step node={RunFolderModule} label="holds the record of the run" />
     </Flow>
 
     <H2>Areas</H2>

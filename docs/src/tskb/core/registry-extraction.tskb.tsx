@@ -79,15 +79,15 @@ export default (
 
     <Flow
       name="module-morphology-extraction"
-      desc="During `tskb build`, extractRegistry enriches every Module declaration with its public API: exports, imports, and type stubs"
+      desc="A declared module gets its public API read from its source, so the graph can show it"
     >
-      <Step node={ExtractRegistryExport} label="collects Module declarations from tskb namespace" />
+      <Step node={ExtractRegistryExport} label="finds the module declarations" />
       <Step
         node={ExtractMorphologyExport}
-        label="resolves source file, classifies exports, renders code stubs"
+        label="reads what each module exports and makes short code stubs"
       />
-      <Step node={ExtractImportsExport} label="walks import declarations for symbols and paths" />
-      <Step node={BuildModuleNodes} label="assembles enriched ModuleNode with edges" />
+      <Step node={ExtractImportsExport} label="reads what each module imports" />
+      <Step node={BuildModuleNodes} label="turns the result into module nodes and import edges" />
     </Flow>
   </Doc>
 );

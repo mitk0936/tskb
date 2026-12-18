@@ -7,12 +7,12 @@ import {
   type Term,
   Doc,
   H1,
-  ref,
-  val,
   P,
-  Relation,
   Flow,
   Step,
+  Relation,
+  ref,
+  val,
 } from "tskb";
 
 type Pkg = typeof import("../../../packages/tskb/package.json");
@@ -48,7 +48,7 @@ declare global {
       }>;
 
       "Main.index.js": Module<{
-        desc: "The main package export";
+        desc: "The package's main entry point: the library API.";
         type: typeof import("packages/tskb/src/index.js");
       }>;
 
@@ -58,14 +58,14 @@ declare global {
       }>;
 
       "sample.tsconfig.json": Module<{
-        desc: "An example of required tsconfig.json for building <TSKB> docs";
+        desc: "An example tsconfig for building tskb docs.";
         type: typeof import("../../tsconfig.json");
       }>;
     }
 
     interface Exports {
       "log.createLogger": Export<{
-        desc: "Creates a namespaced logger (under the `tskb:` root) with level methods: error, warn, info, debug, trace, plus time/infoTime helpers.";
+        desc: "Creates a logger for one area of the code.";
         type: typeof import("packages/tskb/src/log/index.js").createLogger;
       }>;
 
@@ -95,32 +95,37 @@ declare global {
       cli: Term<"The command-line tool shipped by the package. Run as `tskb` after install. Builds the graph, runs queries, opens the explorer.">;
       jsxRuntime: Term<'A custom JSX runtime that turns .tskb.tsx files into a knowledge graph instead of DOM. Picked up by the docs tsconfig via `jsxImportSource: "tskb"`.'>;
       registry: Term<"The global `namespace tskb` where Folders, Modules, Exports, and Terms are declared. All .tskb.tsx files share one registry — declarations merge across files.">;
-      graph: Term<"The output of the build: every node (folder, module, export, term, doc, flow) and the edges between them. Written to `.tskb/graph/` as separate JSON files, one per node type.">;
+      graph: Term<"The output of the build: every node (folder, module, export, file, external, term, doc, flow) and the edges between them.">;
     }
 
     interface Exports {
       Folder: Export<{
-        desc: "A generic helper to reference folders inside doc files";
+        desc: "Declares a folder in the registry.";
         type: import("packages/tskb/src/runtime/registry.js").Folder<any>;
       }>;
       Module: Export<{
-        desc: "A generic helper to reference modules inside doc files";
+        desc: "Declares a source file in the registry.";
         type: import("packages/tskb/src/runtime/registry.js").Module<any>;
       }>;
       Export: Export<{
-        desc: "A generic helper to reference exports inside doc files";
+        desc: "Declares a named export in the registry.";
         type: import("packages/tskb/src/runtime/registry.js").Export<any>;
       }>;
       Term: Export<{
-        desc: "A generic helper to reference terms inside doc files";
+        desc: "Declares a name from the vocabulary of an area.";
         type: import("packages/tskb/src/runtime/registry.js").Term<any>;
       }>;
       File: Export<{
-        desc: "A generic helper to reference non-JS/TS files (README.md, yml configs, etc.) inside doc files";
+        desc: "Declares a file that is not TypeScript or JavaScript, such as a README or a config.";
         type: import("packages/tskb/src/runtime/registry.js").File<any>;
       }>;
+
+      External: Export<{
+        desc: "Declares something outside the repo, such as a package, an API, or a service.";
+        type: import("packages/tskb/src/runtime/registry.js").External<any>;
+      }>;
       ref: Export<{
-        desc: "A placeholder for referencing anything from the global tskb registry into jsx documentation tags";
+        desc: "Points at any registered node from inside a doc.";
         type: typeof import("packages/tskb/src/index.js").ref;
       }>;
 
@@ -158,6 +163,8 @@ const ExtractRegistryExport = ref as tskb.Exports["extractRegistry"];
 const ExtractDocsExport = ref as tskb.Exports["extractDocs"];
 const BuildGraphExport = ref as tskb.Exports["buildGraph"];
 const WriteSplitGraphExport = ref as tskb.Exports["writeSplitGraph"];
+const CreateProgramExport = ref as tskb.Exports["ts.createProgram"];
+const SkillGenModule = ref as tskb.Modules["cli.utils.skill-generator"];
 
 const BinName = val as keyof Pkg["bin"];
 const BuildLibScript = val as Extract<keyof Pkg["scripts"], "build:lib">;
@@ -165,7 +172,7 @@ const BuildExplorerScript = val as Extract<keyof Pkg["scripts"], "build:explorer
 const TypeScriptDep = val as Extract<keyof Pkg["dependencies"], "typescript">;
 
 export default (
-  <Doc explains="What is tskb and what does this package contain?" priority="essential">
+  <Doc explains="What does the tskb package contain?" priority="essential">
     <H1>tskb</H1>
     <P>
       A TypeScript DSL for type-safe architectural documentation. {TSKBRootFolder} contains the
@@ -174,7 +181,7 @@ export default (
     </P>
     <Relation from={TSKBRootFolder} to={NpmExternal} label="published to" />
     <P>
-      Two main entry modules sit alongside the {CliTerm}: {MainIndexModule} (the library API) and
+      Two main entry modules sit alongside the {CliTerm}: {MainIndexModule} (the library API) and{" "}
       {JsxRuntimeModule} (the JSX runtime, {JsxRuntimeTerm}). The package depends on{" "}
       <code>{TypeScriptDep}</code> for static analysis. Library code is built via{" "}
       <code>npm run {BuildLibScript}</code>; the explorer SPA via{" "}
@@ -182,29 +189,16 @@ export default (
     </P>
     <Flow
       name="build-pipeline"
-      desc="The tskb build process: source files through extraction to knowledge graph outputs"
+      desc="Developer builds the docs: source files become the knowledge graph on disk"
       priority="essential"
     >
-      <Step
-        node={CliBuildExport}
-        label="Orchestrates the pipeline: file discovery, extraction, graph building, output generation"
-      />
-      <Step
-        node={ExtractRegistryExport}
-        label="Scans TypeScript AST for global tskb namespace declarations (Folders, Modules, Exports, Terms)"
-      />
-      <Step
-        node={ExtractDocsExport}
-        label="Receives completed registry; traverses JSX trees to extract content, references, relations, and flows — embeds data-node-display in reference links using registry-resolved paths"
-      />
-      <Step
-        node={BuildGraphExport}
-        label="Merges registry and docs into a unified graph with nodes, edges, and hierarchy"
-      />
-      <Step
-        node={WriteSplitGraphExport}
-        label="Writes the graph to .tskb/graph/ — one JSON file per node type plus a search index"
-      />
+      <Step node={CliBuildExport} label="finds the doc files and runs the steps below" />
+      <Step node={CreateProgramExport} label="opens the code for static analysis" />
+      <Step node={ExtractRegistryExport} label="reads what the docs declare" />
+      <Step node={ExtractDocsExport} label="reads what the docs say and what they point at" />
+      <Step node={BuildGraphExport} label="joins both into one graph" />
+      <Step node={WriteSplitGraphExport} label="writes the graph to disk" />
+      <Step node={SkillGenModule} label="writes the assistant's skill files from the graph" />
     </Flow>
   </Doc>
 );

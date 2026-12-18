@@ -6,6 +6,7 @@ import vm from "node:vm";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { z } from "zod";
 import { action, om, intent } from "../../../src/index.ts";
+import { Boundary, Code, Concept, Map } from "../../../src/maps/index.ts";
 import { ExecutionTree } from "../../../src/core/ExecutionTree.ts";
 
 // A 1×1 transparent PNG — enough bytes to prove an image travels into the page as base64.
@@ -13,6 +14,9 @@ const PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
   "base64"
 );
+
+/** Shows a map node's code in the report — declared here, so its declaration is this file. */
+function shipOrder(): void {}
 
 let root: string;
 let previousRoot: string | undefined;
@@ -43,6 +47,7 @@ interface Payload {
   run: {
     ok: boolean;
     root: { children: { name: string; definedAt?: string; calledAt?: string }[] };
+    map?: { nodes: { label: string; definedAt?: string; code?: { site: string } }[] };
   };
   entries: { level: string; message: string }[];
   snapshots: { name: string; value: unknown }[];
@@ -219,5 +224,447 @@ describe("report.html", () => {
     expect(payload.entries.some((e) => e.message === "</script><script>alert(1)</script>")).toBe(
       true
     );
+  });
+
+  test("a Code<T> landmark's code popover has its declaration and its Code(...) call", async () => {
+    const Shop = Map(Boundary("api"), Boundary("warehouse"));
+    const api = Shop.at("api", { ship: Code<typeof shipOrder>("Ship order") });
+    const warehouse = Shop.at("warehouse", { dock: Concept("Loading dock", { type: "storage" }) });
+    const Shipping = Shop.trajectory("Shipping").path("ships", (p) =>
+      p.from(api.ship).to(warehouse.dock, "PUT /docks")
+    );
+    await om("report-map-code").run(async (ctx) => {
+      Shipping.proof("ships", [ctx.assert(true, "shipped")]);
+    });
+
+    const { payload } = await readReport();
+    const ship = payload.run.map!.nodes.find((n) => n.label === "Ship order")!;
+    expect(ship.code!.site).toMatch(/report-output\.test\.ts:\d+$/);
+    expect(payload.code[ship.code!.site]).toBeDefined();
+    expect(payload.sources[ship.code!.site]).toMatch(/report-output\.test\.ts$/);
+    // the Code(...) call is shown too
+    expect(payload.code[ship.definedAt!]).toBeDefined();
+  });
+
+  test("the payload carries every trajectory and path, and proofs as nodes", async () => {
+    const Shop = Map(Boundary("api"));
+    const api = Shop.at("api", {
+      ship: Code<typeof shipOrder>("Ship order"),
+      dock: Concept("Loading dock", { type: "storage" }),
+    });
+    const Shipping = Shop.trajectory("Shipping", { desc: "An order leaves the warehouse" })
+      .path("ships", (p) => p.from(api.ship).to(api.dock))
+      .path("is held", (p) => p.from(api.ship).to(api.dock, "409"));
+    await om("report-map-paths")
+      .trajectories(Shipping)
+      .run(async (ctx) => {
+        Shipping.proof("ships", [ctx.assert(true, "shipped")]);
+      });
+
+    const { payload } = await readReport();
+    const run = payload.run as unknown as {
+      trajectories: { name: string; desc?: string; paths: { name: string }[] }[];
+      proofs: { path: string }[];
+      root: { children: { kind?: string; name: string }[] };
+    };
+    expect(run.trajectories).toEqual([
+      expect.objectContaining({
+        name: "Shipping",
+        desc: "An order leaves the warehouse",
+        paths: [
+          expect.objectContaining({ name: "ships" }),
+          expect.objectContaining({ name: "is held" }),
+        ],
+      }),
+    ]);
+    expect(run.proofs.map((p) => p.path)).toEqual(["ships"]);
+    expect(run.root.children.find((c) => c.kind === "proof")!.name).toBe("Shipping · ships");
+  });
+
+  test("the viewer draws trajectories by path and knows proof nodes", async () => {
+    const source = await readFile(
+      path.resolve(import.meta.dirname, "../../../src/output/writers/report/report.js"),
+      "utf8"
+    );
+    expect(source).toMatch(/model\.run\.trajectories/);
+    expect(source).not.toMatch(/verb/);
+    expect(source).toMatch(/"unproven"/);
+    expect(source).toMatch(/kind === "proof"/);
+    const css = await readFile(
+      path.resolve(import.meta.dirname, "../../../src/output/writers/report/report.css"),
+      "utf8"
+    );
+    expect(css).not.toMatch(/\.verb-/);
+  });
+
+  test("a proof node jumps to its path on the map, and map clicks never change which paths show", async () => {
+    const source = await readFile(
+      path.resolve(import.meta.dirname, "../../../src/output/writers/report/report.js"),
+      "utf8"
+    );
+    // the proof's details carry a jump to `<trajectory> · <path>` on the Map tab
+    expect(source).toMatch(/data-map-path=/);
+    expect(source).toMatch(/function showPathOnMap\(name\)/);
+    // only the list (a path's row, All paths) sets which paths are drawn:
+    // a click on the map's floor, a node or a step leaves `trajFocus` alone
+    const mapClicks = source.slice(
+      source.indexOf("function renderMap()"),
+      source.indexOf("function applyMapFocus(")
+    );
+    expect(mapClicks).not.toMatch(/trajFocus = null/);
+    expect(mapClicks).not.toMatch(/focusTrajectory\(/);
+  });
+
+  /** One function of the viewer, run on its own with `scope` standing in for what it reaches. */
+  async function viewerFn(name: string, scope: Record<string, unknown>) {
+    const source = await readFile(
+      path.resolve(import.meta.dirname, "../../../src/output/writers/report/report.js"),
+      "utf8"
+    );
+    const from = source.indexOf(`    function ${name}(`);
+    expect(from).toBeGreaterThan(0);
+    const fn = source.slice(from, source.indexOf("\n    }\n", from) + 6);
+    return vm.runInNewContext(`(${fn.trim()})`, scope);
+  }
+  const siteOf = (s: string) => ({ file: s.split(":")[0], line: Number(s.split(":")[1]) });
+
+  test("the flow marks where a step ended only when later ones started meanwhile", async () => {
+    const flowEnds = await viewerFn("flowEnds", {});
+    const step = (start: number, end: number) => ({ start, end });
+    expect(flowEnds([step(0, 10), step(10, 20), step(20, 30)]).size).toBe(0);
+    // 1 outlives everything, 2 outlives 3 but is over before 4 starts
+    const ends = flowEnds([step(0, 100), step(10, 50), step(20, 30), step(60, 90)]);
+    const shown = [...ends].map(([after, list]: any) => [after, list.map((e: any) => e.no)]);
+    expect(shown.sort()).toEqual([
+      [2, [2]],
+      [3, [1]],
+    ]);
+  });
+
+  const flowWide = new Set<string>();
+
+  test("the flow cuts a parent's code at its calls, once each, and repeats a looped call alone", async () => {
+    const lines = ["run(() => {", "  a();", "  x;", "  y;", "  b();", "  z;", "});"];
+    const steps = [2, 5, 5].map((line, i) => ({
+      k: { id: `s${i}` },
+      no: i + 1,
+      line,
+      from: line,
+      to: line,
+    }));
+    const cutCode = await viewerFn("cutCode", {
+      flowSource: () => ({
+        site: "om.ts:1",
+        code: { text: lines.join("\n"), start: 1 },
+        body: { from: 1, to: 7 },
+        steps,
+      }),
+      flowUses: () => new globalThis.Map(),
+      innerCalls: () => new globalThis.Map(),
+      siteOf,
+      highlight: (text: string) => text.split("\n"),
+      flowWide,
+    });
+    const { cuts, tail } = cutCode({ id: "main" });
+    const shown = (rows: any[]) => rows.map((r) => r.ln);
+    expect(shown(cuts.get("s0").rows)).toEqual([1, 2]);
+    expect(shown(cuts.get("s1").rows)).toEqual([3, 4, 5]);
+    expect(cuts.get("s2").again).toBe(true);
+    expect(shown(cuts.get("s2").rows)).toEqual([5]);
+    expect(shown(tail)).toEqual([6, 7]);
+    // `at` is the row that sits level with the stop
+    for (const c of cuts.values()) expect(c.rows[c.at].call).toBe(true);
+  });
+
+  test("a code column is as wide as its longest line, within bounds", async () => {
+    const scope = { FLOW: { CODE: [300, 760] }, codeChar: 7 };
+    const codeWidth = await viewerFn("codeWidth", scope);
+    const code = (...lens: number[]) => ({
+      cuts: new globalThis.Map([["s", { rows: [{ len: lens[0] }] }]]),
+      tail: [...lens.slice(1).map((len) => ({ len })), { gap: 3 }],
+    });
+    expect(codeWidth(code(10, 5))).toBe(300);
+    expect(codeWidth(code(20, 80))).toBe(80 * 7 + 50);
+    expect(codeWidth(code(400))).toBe(760);
+  });
+
+  test("a long run of code folds to its ends, keeps lines that feed a step, and opens on a click", async () => {
+    const lines = ["a();", ...Array.from({ length: 20 }, (_, i) => `l${i + 2};`)];
+    const cutCode = await viewerFn("cutCode", {
+      flowSource: () => ({
+        site: "om.ts:1",
+        code: { text: lines.join("\n"), start: 1 },
+        body: { from: 1, to: 21 },
+        steps: [{ k: { id: "a" }, no: 1, line: 1, from: 1, to: 1 }],
+      }),
+      flowUses: () => new globalThis.Map([[12, [{ to: {} }]]]),
+      innerCalls: () => new globalThis.Map(),
+      siteOf,
+      highlight: (text: string) => text.split("\n"),
+      flowWide,
+    });
+    const shown = (rows: any[]) => rows.map((r) => r.ln ?? `+${r.gap}`);
+    const { tail } = cutCode({ id: "main" });
+    expect(shown(tail)).toEqual([2, 3, 4, "+7", 12, "+8", 21]);
+    expect(tail.find((r: any) => r.ln === 12).uses).toBeDefined();
+    flowWide.add(tail[3].key);
+    expect(shown(cutCode({ id: "main" }).tail)).toEqual(
+      Array.from({ length: 20 }, (_, i) => i + 2)
+    );
+    flowWide.clear();
+  });
+
+  test("the flow finds where code comes back to a step: recorded links, and .result/.ref reads", async () => {
+    const lines = [
+      "run(async () => {",
+      "  const web = build();",
+      "  const out = await pack().result;",
+      "  // web.result in a comment",
+      "  out.result;",
+      "  shop.seed();",
+      "  await web.result;",
+      "  other.web.result;",
+      "});",
+    ];
+    const [web, pack] = ["web", "pack"].map((id) => ({ id }));
+    const main = { id: "main" };
+    const flowUses = await viewerFn("flowUses", {
+      flowSource: () => ({
+        site: "om.ts:1",
+        code: { text: lines.join("\n"), start: 1 },
+        body: { from: 1, to: 9 },
+        steps: [
+          { k: web, line: 2 },
+          { k: pack, line: 3 },
+        ],
+      }),
+      siteOf,
+      isLib: () => false,
+      callOf: (n: any) => ({ bind: n === web ? "web" : "out" }),
+      model: {
+        links: [
+          { from: main, to: web, site: "om.ts:6" },
+          { from: main, to: web, site: "elsewhere.ts:8" },
+          { from: pack, to: web, site: "om.ts:5" },
+        ],
+      },
+      linkTip: () => "",
+      displayName: (n: any) => n.id,
+      esc: (s: string) => s,
+    });
+    const uses = [...flowUses(main)].map(([line, list]: any) => [
+      line,
+      list.map((u: any) => u.to.id),
+    ]);
+    expect(uses.sort()).toEqual([
+      [6, ["web"]],
+      [7, ["web"]],
+    ]);
+  });
+
+  describe("the flow's steps", () => {
+    const node = (id: string, start: number, seq: number, children: any[] = [], v = {}): any => ({
+      id,
+      v: { path: id, ...v },
+      start,
+      depth: 1,
+      branch: 0,
+      children,
+      entries: [{ e: { sequence: seq } }],
+    });
+    /** `main`'s steps as ids, an act spelled by its op and rows. */
+    const stepsOf = async (kids: any[], v: { links?: any[]; events?: any[] }) => {
+      const source = await readFile(
+        path.resolve(import.meta.dirname, "../../../src/output/writers/report/report.js"),
+        "utf8"
+      );
+      const from = source.indexOf("  function collectActs(");
+      const fn = source.slice(from, source.indexOf("\n  }\n", from) + 4);
+      const collectActs = vm.runInNewContext(`(${fn.trim()})`, { actLabel: () => "" });
+      const main = node("main", 0, 1, kids, v);
+      const { stepsBy } = collectActs([main, ...kids], [], [], 0);
+      return stepsBy
+        .get("main")
+        .map((s: any) =>
+          s.act ? `${s.act.op}:${s.act.rows.map((r: any) => `${r.key}x${r.count}`)}` : s.id
+        );
+    };
+    const ref = (key: string, at: number, sequence: number, more = {}) => ({
+      op: "ref",
+      node: "page",
+      key,
+      startedAt: at,
+      endedAt: at,
+      duration: 0,
+      sequence,
+      ...more,
+    });
+
+    test("calls in a row on one ref are one step; a launch between them makes two", async () => {
+      const kids = [node("page", 1, 2), node("pay", 30, 10)];
+      expect(
+        await stepsOf(kids, {
+          links: [ref("goto", 10, 5), ref("fill", 20, 6, { count: 3 }), ref("title", 40, 12)],
+        })
+      ).toEqual(["page", "ref:gotox1,fillx3", "pay", "ref:titlex1"]);
+    });
+
+    test("in the same millisecond, the log's order decides", async () => {
+      const kids = [node("page", 1, 2), node("pay", 10, 8)];
+      expect(await stepsOf(kids, { links: [ref("goto", 10, 5), ref("title", 10, 12)] })).toEqual([
+        "page",
+        "ref:gotox1",
+        "pay",
+        "ref:titlex1",
+      ]);
+    });
+
+    test("nothing is done to an action before it starts, and waits stay apart", async () => {
+      const once = (key: string, sequence: number) => ref(key, 1, sequence, { op: "once" });
+      expect(
+        await stepsOf([node("page", 2, 2)], { links: [once("ready", 5), once("open", 6)] })
+      ).toEqual(["page", "once:readyx1", "once:openx1"]);
+    });
+
+    test("events emitted in a row are one step", async () => {
+      const ev = (key: string, at: number, sequence: number, count = 1) => ({
+        key,
+        startedAt: at,
+        endedAt: at,
+        sequence,
+        count,
+      });
+      expect(await stepsOf([], { events: [ev("up", 1, 2), ev("hit", 2, 3, 40)] })).toEqual([
+        "emit:upx1,hitx40",
+      ]);
+    });
+  });
+
+  test("the map spreads nodes out, and hovering a step dims every node but its two ends", async () => {
+    const dir = path.resolve(import.meta.dirname, "../../../src/output/writers/report");
+    const source = await readFile(path.join(dir, "report.js"), "utf8");
+    expect(source).toMatch(/const STEP = 6\.6;/);
+    // picking a path zooms the map in on it
+    expect(source).toMatch(/function fitPath\(name\)/);
+    // each step is its own hover target, and marks its ends while the rest of the map fades
+    expect(source).toMatch(/class", "map-hop"/);
+    expect(source).toMatch(/classed\("hop-hover", true\)/);
+    expect(source).toMatch(/classed\("hop-end"/);
+    const css = await readFile(path.join(dir, "report.css"), "utf8");
+    expect(css).toMatch(/\.hop-hover \.map-node:not\(\.hop-end\)/);
+    // …and every other step fades too, so only the hovered step and its two ends stand out
+    expect(css).toMatch(/\.hop-hover \.map-hop:not\(\.on\)/);
+    // the step's label is part of its hover target, like its number
+    const elabel = css.slice(
+      css.indexOf(".map-elabel {"),
+      css.indexOf("}", css.indexOf(".map-elabel {"))
+    );
+    expect(elabel).not.toMatch(/pointer-events: none/);
+  });
+
+  test("paths are picked one at a time at the right, and the picked one's steps light the map from below", async () => {
+    const dir = path.resolve(import.meta.dirname, "../../../src/output/writers/report");
+    const source = await readFile(path.join(dir, "report.js"), "utf8");
+    // the right panel lists the paths, the bottom one shows the one picked; no boundary legend
+    expect(source).toMatch(/if \(state\.view === "map"\) return renderPathList\(/);
+    expect(source).toMatch(/if \(state\.view === "map"\) return renderPath\(/);
+    expect(source).not.toMatch(/map-legend/);
+    // a step's arrow and its row go through the same highlight, which says what both ends are
+    expect(source.match(/lightStep\(t, /g)?.length).toBeGreaterThanOrEqual(3);
+    expect(source).toMatch(/card\(edge\.from, "From"\) \+ card\(edge\.to, "To"\)/);
+  });
+
+  test("paths this run didn't prove are listed last and drawn grey, beneath the proven ones", async () => {
+    const dir = path.resolve(import.meta.dirname, "../../../src/output/writers/report");
+    const source = await readFile(path.join(dir, "report.js"), "utf8");
+    expect(source).toMatch(/status === "unproven"\s*\? "--text-3"/);
+    expect(source).toMatch(/\$\{ran\.map\(row\)\.join\(""\)\}\$\{rest\}/);
+    expect(source).toMatch(/for \(const t of \[\.\.\.unproven, \.\.\.ran\]\) drawTrajectory/);
+    const css = await readFile(path.join(dir, "report.css"), "utf8");
+    expect(css).toMatch(/\.map-traj\.unproven/);
+  });
+
+  test("on the map only paths have hues, each with a step per theme, and parts borrow the picked one's", async () => {
+    const dir = path.resolve(import.meta.dirname, "../../../src/output/writers/report");
+    const source = await readFile(path.join(dir, "report.js"), "utf8");
+    const palette = /const PALETTE = \[(.*)\]/.exec(source)![1];
+    const slots = palette.match(/--p\d/g)!;
+    const css = await readFile(path.join(dir, "report.css"), "utf8");
+    // dark, light by toggle, light by system setting
+    for (const slot of slots) expect(css.match(new RegExp(`${slot}: #`, "g"))).toHaveLength(3);
+    // the timeline and flow share it: no second palette, and none hashed from a tag's text
+    expect(css).not.toMatch(/--c\d:/);
+    expect(source).not.toMatch(/tagColor|"--c\d"/);
+    // a part's code opens from the map at any zoom: both of its labels carry the button
+    expect(source).toMatch(/codeButton\(farLabel, far\);\s*codeButton\(near, bb\);/);
+    // a greyed-out part's name shrinks with the map; the ones in focus keep a readable size
+    expect(source).toMatch(/classList\.contains\("dim"\) \? 1 : Math\.max\(1, FAR \/ k\)/);
+    // a boundary has no colour of its own to be mistaken for a path's
+    expect(source).not.toMatch(/group\.color|\bg\.color/);
+    expect(source).toMatch(/style\("--tone"/);
+    // text on a path's colour is picked by contrast, not always white
+    expect(source).toMatch(/inkOn\(t\.color\)/);
+  });
+
+  test("an interface, type or enum is drawn as a declaration its members sit beside", async () => {
+    const source = await readFile(
+      path.resolve(import.meta.dirname, "../../../src/output/writers/report/report.js"),
+      "utf8"
+    );
+    expect(source).toMatch(/"code:interface": \[/);
+    expect(source).toMatch(/"code:type": \[/);
+    expect(source).toMatch(/"code:enum": \[/);
+    // members group under any owner kind, not only a class
+    expect(source).toMatch(
+      /const OWNER_KINDS = new Set\(\["class", "interface", "type", "enum"\]\)/
+    );
+    expect(source).not.toMatch(/symbolKind === "class"/);
+    // a quoted member reads as an index, not as a dotted path
+    expect(source).toMatch(/function memberRef\(/);
+  });
+
+  test("a step runs from its node's center and ends at the target's center, facing where it comes from", async () => {
+    const source = await readFile(
+      path.resolve(import.meta.dirname, "../../../src/output/writers/report/report.js"),
+      "utf8"
+    );
+    const draw = source.slice(
+      source.indexOf("function drawTrajectory("),
+      source.indexOf("// one step: its own hover target")
+    );
+    // no per-path sideways shift: paths meet at node centers instead of fanning past them
+    expect(draw).not.toMatch(/t\.index - \(count - 1\)/);
+    expect(draw).toMatch(/const NODE_MID = /);
+    // the arrow's tip is trimmed along the curve's own end direction (target minus control point)
+    expect(draw).toMatch(/cb\[0\] - q\[0\]/);
+    // steps between the same two nodes, either way, fan out: up to 4 arcs, spread around the middle
+    expect(draw).toMatch(/const ARCS = 4;/);
+    expect(draw).toMatch(/pairKey/);
+    expect(draw).toMatch(/% ARCS/);
+  });
+
+  test("step numbers and labels keep their size on screen at any zoom; a picked path shows every label", async () => {
+    const dir = path.resolve(import.meta.dirname, "../../../src/output/writers/report");
+    const source = await readFile(path.join(dir, "report.js"), "utf8");
+    // the zoom handler counter-scales every step badge around where it stands
+    const zoom = source.slice(
+      source.indexOf("const mapZoom = d3"),
+      source.indexOf("const instKey")
+    );
+    expect(zoom).toMatch(/\.map-step/);
+    // …and so does every boundary's name, along its platform's edge
+    expect(zoom).toMatch(/\.map-blabel/);
+    // only boundaries this run touched: an untouched one's name stays at map scale
+    expect(zoom).toMatch(/\.map-blabel\[data-at\]/);
+    expect(source).toMatch(/if \(!g\.untouched\)/);
+    expect(zoom).toMatch(/scale\(\$\{1 \/ e\.transform\.k\}\)/);
+    const css = await readFile(path.join(dir, "report.css"), "utf8");
+    const elabel = css.slice(
+      css.indexOf(".map-elabel {"),
+      css.indexOf("}", css.indexOf(".map-elabel {"))
+    );
+    expect(elabel).not.toMatch(/opacity: 0;/);
+    expect(source).toMatch(/classed\("path-picked", !!tf\)/);
+    expect(css).toMatch(/\.map-view:not\(\.path-picked\) \.map-traj:not\(\.over\) \.map-elabel/);
   });
 });

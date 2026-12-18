@@ -2,6 +2,7 @@ import type { z } from "zod";
 import type { JsonSchema } from "./schema-json.ts";
 import type { Emitter, EventHandler } from "../foundation/events.ts";
 import type { ReadableLog } from "../foundation/LogEntry.ts";
+import type { AssertRecord, SnapshotRecord } from "../foundation/evidence.ts";
 import type { Proc } from "../system/proc.ts";
 
 /** Any zod schema. Aliased so the rest of the file reads without zod's generics. */
@@ -56,10 +57,16 @@ export interface ActionContext<Events extends object = NoEvents, Handle = void> 
   readonly attach: (handle: Handle) => void;
   /** Tag this run (timeline-visible; accumulates onto the node). */
   readonly tag: (name: string) => void;
-  /** Assert an invariant: logs a `⊨` line and tallies into the verdict. Never throws. */
-  readonly assert: (condition: boolean, message: string) => void;
-  /** Capture a JSON snapshot; drops a timeline line and resolves the file's absolute path. */
-  readonly snapshot: (name: string, value: unknown) => Promise<string>;
+  /**
+   * Assert an invariant: logs a `⊨` line and tallies into the verdict. Never throws. Returns
+   * the assertion as recorded — evidence a trajectory can be proven with.
+   */
+  readonly assert: (condition: boolean, message: string) => AssertRecord;
+  /**
+   * Capture a JSON snapshot; drops a timeline line and resolves the snapshot as recorded — its
+   * file's absolute path is `.file`. Evidence a trajectory can be proven with.
+   */
+  readonly snapshot: (name: string, value: unknown) => Promise<SnapshotRecord>;
   /**
    * Label a file this action wrote — name, optional description, MIME inferred from the
    * extension. Drops a timeline line and returns the file's path. Purely descriptive:
@@ -169,6 +176,11 @@ export interface OmBuilder {
   /** Expose this om over MCP. Without it the MCP server does not list or run it. */
   mcp(exposure?: McpExposure): OmBuilder;
   /**
+   * The trajectories (`map.trajectory(...)` values) this om exercises. The run record and the
+   * report's Map tab carry each, with every path, proven or not.
+   */
+  trajectories(...trajectories: readonly object[]): OmBuilder;
+  /**
    * Declare the run's input shape. Unlike an action's `.args()`, this is resolved at
    * runtime: the values come from what was supplied, then the schema's defaults, then by
    * prompting — and the run fails if that is not enough.
@@ -189,6 +201,8 @@ export interface OmBuilderArgs<S extends ZodTypeLike> {
   describe(description: OmDescription): OmBuilderArgs<S>;
   /** Expose this om over MCP. Without it the MCP server does not list or run it. */
   mcp(exposure?: McpExposure): OmBuilderArgs<S>;
+  /** The trajectories this om exercises; see {@link OmBuilder.trajectories}. */
+  trajectories(...trajectories: readonly object[]): OmBuilderArgs<S>;
   /**
    * Launch the run, resolving the declared args first — supplied values, then defaults,
    * then prompting — and pass them to `body` as its second parameter. Resolution happens
@@ -214,10 +228,10 @@ export interface OmContext {
   readonly cancel: () => void;
   /** The combined run log, read-only. */
   readonly logs: ReadableLog;
-  /** Assert an invariant from the body (attributed to the root). Never throws. */
-  readonly assert: (condition: boolean, message: string) => void;
-  /** Capture a run-level JSON snapshot; resolves the file's absolute path. */
-  readonly snapshot: (name: string, value: unknown) => Promise<string>;
+  /** Assert an invariant from the body (attributed to the root). Never throws. Returns the record. */
+  readonly assert: (condition: boolean, message: string) => AssertRecord;
+  /** Capture a run-level JSON snapshot; resolves the record (its file's absolute path is `.file`). */
+  readonly snapshot: (name: string, value: unknown) => Promise<SnapshotRecord>;
   /**
    * Label a file this action wrote — name, optional description, MIME inferred from the
    * extension. Drops a timeline line and returns the file's path. Purely descriptive:
@@ -391,4 +405,26 @@ export interface ActionMeta {
   readonly describeArgs?: () => DescribedArgs;
   /** Launched by `intent(…)` (or its deprecated alias `step`) — an inline action with no reusable definition. */
   readonly inline?: boolean;
+  /** Launched by a trajectory's `.proof(...)`: the path it proved, and whether it held. */
+  readonly proof?: {
+    readonly ok: boolean;
+    readonly trajectory: string;
+    readonly path: string;
+    readonly evidence: readonly ProofEvidence[];
+  };
 }
+
+/** One record of a proof, as a proof node carries it: an assert by message, a snapshot by file. */
+export type ProofEvidence =
+  | {
+      readonly assert: string;
+      readonly passed: boolean;
+      readonly node: string;
+      readonly sequence: number;
+    }
+  | {
+      readonly snapshot: string;
+      readonly file: string;
+      readonly node: string;
+      readonly sequence: number;
+    };
