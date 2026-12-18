@@ -13,7 +13,7 @@ A typed, compiler-validated knowledge graph for TypeScript codebases - authored 
 
 ## Preview
 
-![The tskb explorer: the outline at the left, a doc's connections fanned out in the Graph, and the doc itself in the details](https://raw.githubusercontent.com/mitk0936/tskb/main/references/explorer.png)
+![The tskb explorer: the outline at the left, a doc's connections fanned out in the Graph, and the doc itself in the details](https://raw.githubusercontent.com/mitk0936/tskb/2233b24945a3210ae74bbd6055f1f8a99460cc1f/references/explorer.png)
 
 The graph for tskb itself is live at **https://tskb-static-b3hqdl4xbq-ew.a.run.app/**.
 
@@ -306,7 +306,7 @@ The explorer is **the primary surface for human developers** - where you actuall
 
 Press `/` to search, `n` and `p` to step through a flow, and `Esc` to close the details. There is a dark and a light theme.
 
-![The explorer's Map: the build-pipeline flow walked step by step, its nodes lit among the folders and modules they live in](https://raw.githubusercontent.com/mitk0936/tskb/main/references/explorer-map.png)
+![The explorer's Map: the build-pipeline flow walked step by step, its nodes lit among the folders and modules they live in](https://raw.githubusercontent.com/mitk0936/tskb/2233b24945a3210ae74bbd6055f1f8a99460cc1f/references/explorer-map.png)
 
 It is also exportable as a static site:
 

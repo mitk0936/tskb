@@ -5,7 +5,7 @@
 
 **The operational-model kit.** _Humans orchestrate. Runs narrate. AI assistants follow along._
 
-![An omkit run report: the timeline of a run, each action's call site, tags and duration, and the selected action's details as a timeline of what it did](https://raw.githubusercontent.com/mitk0936/tskb/main/references/omkit/report-timeline.png)
+![An omkit run report: the timeline of a run, each action's call site, tags and duration, and the selected action's details as a timeline of what it did](https://raw.githubusercontent.com/mitk0936/tskb/2233b24945a3210ae74bbd6055f1f8a99460cc1f/references/omkit/report-timeline.png)
 
 omkit is a small TypeScript runtime for the workflows **around** your code: start the API, wait until it actually answers, seed it, open the app in a real browser, check what a user would see, and tear it all down together. You write that orchestration as ordinary TypeScript (`await`, `if`, loops, variables). omkit runs each step as a supervised, typed **action** and writes down everything the run did: what launched, what came up, what each step handed the next, what failed, and what the world looked like at the time.
 
@@ -313,9 +313,9 @@ The report needs no server: the data, images and viewer are all inlined, so it o
 
 Colours tell actions apart and stay in cool hues, so red, amber and green only ever mean failed, cancelled and ok. The report stays small: the viewer is minified, and text files over 64 KB are included up to their first 64 KB, with a note pointing at the full file in the run folder.
 
-![The flow view of a run: the om's code beside its line, each call level with the step it started, and the steps as cards](https://raw.githubusercontent.com/mitk0936/tskb/main/references/omkit/report-flow.png)
+![The flow view of a run: the om's code beside its line, each call level with the step it started, and the steps as cards](https://raw.githubusercontent.com/mitk0936/tskb/2233b24945a3210ae74bbd6055f1f8a99460cc1f/references/omkit/report-flow.png)
 
-![The source window on an action: its definition, with a find box and a tab for the value it returned](https://raw.githubusercontent.com/mitk0936/tskb/main/references/omkit/report-code.png)
+![The source window on an action: its definition, with a find box and a tab for the value it returned](https://raw.githubusercontent.com/mitk0936/tskb/2233b24945a3210ae74bbd6055f1f8a99460cc1f/references/omkit/report-code.png)
 
 ## Batteries (`omkit/actions`)
 
@@ -558,7 +558,7 @@ Checkout.proof("card accepted", [
 
 Code is named by type only (`import type`), so it is never loaded, and omkit finds each declaration in your source when the run finishes. `omkit init` sets the tsconfig up so imports resolve from your repository root. Each proof is a node in the timeline and the flow diagram. The report's **Map** tab draws the map, lists every trajectory and path as proven, failed or not proven, and shows one path at a time or all of them. Pick a path to go through it step by step.
 
-![The Map tab: one path picked, its numbered steps traced across the processes on the map, with the steps and their proofs listed below](https://raw.githubusercontent.com/mitk0936/tskb/main/references/omkit/report-map.png)
+![The Map tab: one path picked, its numbered steps traced across the processes on the map, with the steps and their proofs listed below](https://raw.githubusercontent.com/mitk0936/tskb/2233b24945a3210ae74bbd6055f1f8a99460cc1f/references/omkit/report-map.png)
 
 The full guide covers the map, landmarks, trajectories, proofs, importing your code, the run record, the report, and how to write trajectories that explain: **[Maps, trajectories and proofs](https://github.com/mitk0936/tskb/blob/main/packages/omkit/MAPS.md)** (also shipped as `MAPS.md` in the package).
 
