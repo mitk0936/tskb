@@ -1,4 +1,4 @@
-import { type Module, type Export, Doc, H1, H2, P, Relation, Snippet, Flow, Step, ref } from "tskb";
+import { type Module, type Export, Doc, H1, H2, P, Snippet, Flow, Step, Relation, ref } from "tskb";
 import { action } from "packages/omkit/src/index.js";
 
 // ─── Registry ─────────────────────────────────────────────────────────────────
@@ -35,7 +35,6 @@ const ActionContextExport = ref as tskb.Exports["omkit.ActionContext"];
 const ActionExport = ref as tskb.Exports["omkit.action"];
 const ActivityExport = ref as tskb.Exports["omkit.Activity"];
 const CapabilityTerm = ref as tskb.Terms["capability"];
-const PlaywrightExternal = ref as tskb.Externals["playwright-core"];
 
 // ─── Documentation ────────────────────────────────────────────────────────────
 
@@ -60,7 +59,7 @@ export default (
       ones are ignored.
     </P>
 
-    <Relation from={ActionContextExport} to={CapabilityTerm} label="publishes one with attach()" />
+    <Relation from={ActionContextExport} to={CapabilityTerm} label="publishes" />
 
     <H2>Receiving</H2>
     <P>
@@ -74,7 +73,7 @@ export default (
       <code>ref</code> (with <code>undefined</code>) on success, so awaiting it never wedges.
     </P>
 
-    <Relation from={ActivityExport} to={CapabilityTerm} label="delivers one through .ref" />
+    <Relation from={ActivityExport} to={CapabilityTerm} label="delivers" />
 
     <H2>In code</H2>
     <P>A server publishes its port; the next step waits for it and uses it.</P>
@@ -97,12 +96,9 @@ export default (
       name="omkit-capability-handoff"
       desc="One action publishes a typed handle and another receives it, without waiting for the first to finish"
     >
-      <Step node={ActionExport} label="declares the handle type with .ref<H>()" />
-      <Step
-        node={ActionContextExport}
-        label="the producer's body publishes the handle with attach()"
-      />
-      <Step node={ActivityExport} label="resolves the producer's .ref with that handle" />
+      <Step node={ActionExport} label="declares which type of handle it will publish" />
+      <Step node={ActionContextExport} label="lets the producer publish the handle while it runs" />
+      <Step node={ActivityExport} label="hands it to everyone waiting on the producer" />
       <Step node={CapabilityTerm} label="the consumer receives it and starts" />
     </Flow>
 
@@ -118,6 +114,5 @@ export default (
     </P>
 
     <Relation from={ChromePageExport} to={CapabilityTerm} label="publishes a live Page as" />
-    <Relation from={ChromePageModule} to={PlaywrightExternal} label="gets the Page from" />
   </Doc>
 );

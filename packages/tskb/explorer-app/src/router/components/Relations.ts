@@ -1,7 +1,5 @@
 import type { GetNodeFn, OnRelationHighlightFn } from "../../types";
-
-const escapeHtml = (s: string): string =>
-  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+import { escapeHtml } from "../../ui/html";
 
 interface RelationsDeps {
   getNode: GetNodeFn;

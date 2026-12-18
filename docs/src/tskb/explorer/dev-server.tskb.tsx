@@ -8,7 +8,7 @@ declare global {
   namespace tskb {
     interface Modules {
       "explorer.app.vite-config": Module<{
-        desc: "Vite config for the explorer SPA. Defines the production build and imports the dev-chunks plugin.";
+        desc: "Vite config for the explorer SPA, for development and for the production build.";
         type: typeof import("packages/tskb/explorer-app/vite.config.js");
       }>;
 
@@ -50,14 +50,10 @@ export default (
       <code>/chunks/*.json</code>, so the dev server has to provide that chunk API itself.
     </P>
     <P>
-      A custom Vite plugin in {DevChunksPlugin} adds that API. It is imported by {ViteConfigModule}{" "}
-      and only runs during <code>vite dev</code> (it declares <code>apply: "serve"</code>, so
-      production builds skip it entirely). It mirrors the production server's chunk routes: it
-      serves the <code>meta</code> chunk, the {SearchIndexTerm} at{" "}
-      <code>/chunks/search-index.json</code>, and one <code>folder-*</code> {ChunkTerm} per folder.
-      The plugin loads {TransformGraphExport} through Vite's <code>ssrLoadModule</code>, so it runs
-      the transform straight from the TypeScript source — you do <strong>not</strong> need to run{" "}
-      <code>build:lib</code> first.
+      {DevChunksPlugin}, loaded by {ViteConfigModule}, adds it. It answers the same chunk routes as
+      the production server: the meta chunk, the {SearchIndexTerm}, and one {ChunkTerm} per folder.
+      It runs {TransformGraphExport} straight from the source, so there is no need to build the
+      library first. Production builds leave the plugin out.
     </P>
 
     <H2>Constraint: feed the transform the full graph</H2>

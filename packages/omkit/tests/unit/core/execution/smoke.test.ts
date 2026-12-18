@@ -81,7 +81,7 @@ describe("refactored core", () => {
   test("snapshot writes a file and logs a snapshot line", async () => {
     let file: string | undefined;
     await om("smoke").run(async ({ snapshot }) => {
-      file = await snapshot("config", { port: 3000 });
+      file = (await snapshot("config", { port: 3000 })).file;
     });
     expect(file).toMatch(/snapshots[\\/].*config\.json$/);
     const { readFileSync } = await import("node:fs");

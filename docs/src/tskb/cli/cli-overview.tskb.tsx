@@ -63,6 +63,21 @@ declare global {
         type: typeof import("packages/tskb/src/cli/commands/init.js");
       }>;
 
+      "cli.commands.context": Module<{
+        desc: "The `tskb context` command.";
+        type: typeof import("packages/tskb/src/cli/commands/context.js");
+      }>;
+
+      "cli.commands.docs": Module<{
+        desc: "The `tskb docs` command.";
+        type: typeof import("packages/tskb/src/cli/commands/docs.js");
+      }>;
+
+      "cli.commands.registry": Module<{
+        desc: "The `tskb registry` command.";
+        type: typeof import("packages/tskb/src/cli/commands/registry.js");
+      }>;
+
       "cli.commands.flows": Module<{
         desc: "The `tskb flows` command.";
         type: typeof import("packages/tskb/src/cli/commands/flows.js");
@@ -158,7 +173,7 @@ declare global {
 
     interface Terms {
       globPattern: Term<"A file-matching pattern like `**/*.tskb.tsx`. Used to pick which doc files to build.">;
-      tskbOutputDir: Term<"The `.tskb/` folder. Holds the build output: a `graph/` directory with per-type JSON files.">;
+      tskbOutputDir: Term<"The `.tskb/` folder, which holds the build output.">;
       searchResult: Term<"A match returned by `tskb search`. A node plus a score from 0 to 1; higher means a better match.">;
       resolvedVia: Term<"How `resolveNode` found a match: by exact ID, by path, or by walking up to the nearest parent folder.">;
     }
@@ -182,20 +197,20 @@ const SkillGenModule = ref as tskb.Modules["cli.utils.skill-generator"];
 const CopilotGenModule = ref as tskb.Modules["cli.utils.copilot-instructions"];
 const GraphFinderModule = ref as tskb.Modules["cli.utils.graph-finder"];
 const GraphLoaderModule = ref as tskb.Modules["cli.utils.graph-loader"];
-const LoadGraphExport = ref as tskb.Exports["cli.utils.graph-loader.loadGraph"];
 const LoggerModule = ref as tskb.Modules["cli.utils.logger"];
 const LogModule = ref as tskb.Modules["log"];
 const ResolveNodeModule = ref as tskb.Modules["cli.utils.resolve-node"];
-const ResolveNodeFn = ref as tskb.Exports["cli.utils.resolve-node.resolveNode"];
+const ContextModule = ref as tskb.Modules["cli.commands.context"];
+const DocsModule = ref as tskb.Modules["cli.commands.docs"];
+const ExploreCommandModule = ref as tskb.Modules["cli.commands.explore"];
+const RegistryCommandModule = ref as tskb.Modules["cli.commands.registry"];
 
 export default (
   <Doc explains="How is the tskb CLI organized into commands and utils?">
     <H1>CLI</H1>
     <P>
-      {CliFolder} holds the command-line tool. {IndexModule} is the entry point: it parses arguments
-      and routes to one command handler. Each command and util below carries its own{" "}
-      <code>desc</code>— <code>pick</code> any of them for detail. This doc only shows how they
-      group.
+      {IndexModule} is the entry point of {CliFolder}. It reads the arguments and hands over to one
+      command.
     </P>
 
     <H2>Commands</H2>
@@ -204,9 +219,10 @@ export default (
       <Li>{InitModule} scaffolds a new docs folder.</Li>
       <Li>{BuildModule} runs the full build pipeline.</Li>
       <Li>
-        {SearchModule}, {PickModule}, {LsModule}, and {FlowsModule} are the read-only queries over a
-        built graph.
+        {SearchModule}, {PickModule}, {ContextModule}, {LsModule}, {DocsModule}, {FlowsModule} and{" "}
+        {RegistryCommandModule} answer questions about a built graph and change nothing.
       </Li>
+      <Li>{ExploreCommandModule} opens the graph in the browser.</Li>
     </List>
     <Relation from={BuildModule} to={WatchModule} label="hands its --watch flag off to" />
 
@@ -214,13 +230,13 @@ export default (
     <P>Shared helpers in {UtilsFolder}, grouped by what they serve:</P>
     <List>
       <Li>
-        <strong>Graph access</strong> — {GraphFinderModule} locates the graph directory,{" "}
-        {GraphLoaderModule} ({LoadGraphExport}) loads only the node types a command asks for, and{" "}
-        {ResolveNodeModule} ({ResolveNodeFn}) turns an ID or path into a node and walks its edges.
+        <strong>Graph access</strong> — {GraphFinderModule} finds the graph on disk,{" "}
+        {GraphLoaderModule} loads only the node types a command asks for, and {ResolveNodeModule}{" "}
+        turns an ID or a path into a node.
       </Li>
       <Li>
-        <strong>Output</strong> — {LoggerModule} holds the stdout helpers (jsonOut / plainOut) that
-        print command results. It is separate from logging, which lives in {LogModule}.
+        <strong>Output</strong> — {LoggerModule} prints command results. It is not the logger; that
+        is {LogModule}.
       </Li>
       <Li>
         <strong>Doc generation</strong> — {ContentBuilderModule} is the shared source of skill and

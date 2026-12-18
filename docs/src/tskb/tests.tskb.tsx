@@ -4,7 +4,6 @@ import {
   type External,
   Doc,
   H1,
-  H2,
   P,
   List,
   Li,
@@ -78,6 +77,16 @@ declare global {
         desc: "Tests for resolving identifiers that match more than one node.";
         type: typeof import("tests/e2e/disambiguation.test.js");
       }>;
+      "tests.explorer-serve": Module<{
+        desc: "Tests for the served explorer.";
+        type: typeof import("tests/e2e/explorer-serve.test.js");
+      }>;
+
+      "tests.explorer-export": Module<{
+        desc: "Tests for the exported explorer.";
+        type: typeof import("tests/e2e/explorer-export.test.js");
+      }>;
+
       "tests.graph-integrity": Module<{
         desc: "Tests that the built graph is internally consistent.";
         type: typeof import("tests/e2e/graph-integrity.test.js");
@@ -98,66 +107,56 @@ const BuildTest = ref as tskb.Modules["tests.build"];
 const CommandsTest = ref as tskb.Modules["tests.commands"];
 const DisambiguationTest = ref as tskb.Modules["tests.disambiguation"];
 const GraphIntegrityTest = ref as tskb.Modules["tests.graph-integrity"];
-const CliBuild = ref as tskb.Exports["cli.build"];
+const ExplorerExportTest = ref as tskb.Modules["tests.explorer-export"];
+const ExplorerServeTest = ref as tskb.Modules["tests.explorer-serve"];
+const InitModule = ref as tskb.Modules["cli.commands.init"];
 
 export default (
-  <Doc explains="How is the tskb CLI validated end-to-end?" priority="supplementary">
-    <H1>E2E Test Infrastructure</H1>
+  <Doc explains="How is the tskb CLI validated end-to-end?">
+    <H1>End-to-end tests</H1>
     <P>
-      The test suite ({TestsFolder}) validates the entire tskb CLI by running it as a subprocess
-      against a realistic fixture project. Tests use Vitest and spawn the built CLI binary via
-      Node's execFileSync, asserting on stdout and generated artifacts.
+      The tests in {E2eFolder} run the built CLI as a separate process, the way a user would, and
+      check its output. So build the package before you run them.
     </P>
-    <Relation from={TestsFolder} to={VitestExternal} label="test runner" />
-    <Flow
-      name="e2e-test-execution"
-      desc="Developer runs `npm test`: Vitest loads config, global setup builds the fixture graph, test files exercise every CLI command, teardown cleans output"
-    >
-      <Step node={VitestConfig} label="discovers test files, registers global setup" />
-      <Step node={GlobalSetup} label="builds fixture graph once via tskb build" />
-      <Step node={Helpers} label="provides CLI runners and graph loader to all test files" />
-      <Step node={GlobalSetup} label="teardown cleans .tskb/ output directory" />
-    </Flow>
-    <Flow
-      name="init-scaffolding-test"
-      desc="`init.test.ts` runs: copies fixture to a temp dir, invokes `tskb init`, asserts the generated files"
-    >
-      <Step
-        node={InitTest}
-        label="orchestrates the test: arranges temp dir, runs init, asserts output"
-      />
-      <Step node={Helpers} label="copies fixture src/ into the temp directory" />
-      <Step node={CliBuild} label="runs tskb init --yes in the temp directory" />
-      <Step
-        node={InitTest}
-        label="asserts scaffolded files: tsconfig, starter doc, scripts, AI dirs"
-      />
-    </Flow>
-    <H2>Fixture Project</H2>
     <P>
-      The fixture at {FixtureFolder} is a small task-management TypeScript app with models,
-      services, API routes, and utilities. It includes its own tskb docs folder with 6 doc files
-      covering all three priority levels (essential, constraint, supplementary) and all registry
-      primitives (Folder, Module, Export, Term, External, Relation, Flow). This makes it a
-      comprehensive test subject for the full build and query pipeline.
-    </P>
-    <H2>Test Structure</H2>
-    <P>
-      AS Tests are split into focused files under {E2eFolder}, sharing utilities from {Helpers}. A
-      Vitest global setup ({GlobalSetup}) builds the fixture graph once before any test runs.
+      They run against {FixtureFolder}, a small task-management app with its own tskb docs. It uses
+      every registry primitive and every doc priority. When a new feature needs data it does not
+      have, add the data there first.
     </P>
     <List>
-      <Li>{InitTest} — scaffolding tests with idempotency checks</Li>
-      <Li>{BuildTest} — graph output validation: node counts, priorities, edges</Li>
-      <Li>{CommandsTest} — exercises every query command in plain and JSON modes</Li>
-      <Li>{DisambiguationTest} — ambiguous ID resolution across commands</Li>
-      <Li>{GraphIntegrityTest} — edge consistency, type signatures, external metadata</Li>
+      <Li>{InitTest} — setting up a new docs folder, also when one is already there.</Li>
+      <Li>{BuildTest} — what the build writes.</Li>
+      <Li>{CommandsTest} — every query command, as plain text and as JSON.</Li>
+      <Li>{DisambiguationTest} — names that match more than one node.</Li>
+      <Li>{GraphIntegrityTest} — that every edge points at nodes that exist.</Li>
+      <Li>
+        {ExplorerServeTest} and {ExplorerExportTest} — the explorer, served and exported.
+      </Li>
     </List>
-    <H2>Running Tests</H2>
-    <P>
-      Tests require the package to be built first (npm run build). Run with npm test (vitest run) or
-      npm run test:watch (vitest) for interactive mode. The 60-second timeout in {VitestConfig}
-      accounts for CLI subprocess startup cost.
-    </P>
+    <Relation from={TestsFolder} to={VitestExternal} label="run by" />
+
+    <Flow
+      name="e2e-test-execution"
+      desc="Developer runs the tests: the fixture graph is built once, every test file reads it, then it is removed"
+    >
+      <Step node={VitestConfig} label="finds the test files and starts the shared setup" />
+      <Step node={GlobalSetup} label="builds the fixture graph once" />
+      <Step
+        node={CommandsTest}
+        label="runs the CLI against that graph, like the other test files"
+      />
+      <Step node={Helpers} label="starts the CLI process and returns its output" />
+      <Step node={GlobalSetup} label="removes the graph again" />
+    </Flow>
+
+    <Flow
+      name="init-scaffolding-test"
+      desc="The init test sets up tskb in an empty copy of the fixture and checks the files it creates"
+    >
+      <Step node={InitTest} label="asks for a fresh copy of the fixture" />
+      <Step node={Helpers} label="copies the fixture source to a temporary folder" />
+      <Step node={InitModule} label="creates the docs folder and its config there" />
+      <Step node={InitTest} label="checks the created files, then runs it again" />
+    </Flow>
   </Doc>
 );

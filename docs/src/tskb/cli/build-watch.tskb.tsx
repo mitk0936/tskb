@@ -38,10 +38,9 @@ export default (
 
     <H2>The rebuild loop</H2>
     <P>
-      {WatchExport} owns the loop. A change that arrives while a build is already running is
-      remembered and collapsed into a single follow-up rebuild, which waits for a short quiet period
-      first so a flurry of saves settles into one run. A build that fails is logged and watching
-      continues — the process does not exit on a build error. Press Ctrl+C to stop.
+      {WatchExport} owns the loop. Builds never overlap: changes that arrive during a build lead to
+      one more build after it, once the saving has stopped. A failed build is logged and watching
+      goes on, so a half-written doc does not end the session.
     </P>
 
     <Flow

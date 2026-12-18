@@ -14,7 +14,23 @@ import { writeNodeLogs } from "../output/writers/NodeLogWriter.ts";
 import { writeRollup } from "../output/writers/RollupWriter.ts";
 import { writeResult } from "../output/writers/ResultWriter.ts";
 import { writeReport } from "../output/writers/ReportWriter.ts";
-import type { ArtifactView, NodeView, RunView } from "../output/writers/views.ts";
+import { nodeRecords, type NodeRecord } from "../output/writers/nodeRecord.ts";
+import { mapCodeFailure, withMapCode } from "../output/writers/mapCode.ts";
+import type {
+  ArtifactView,
+  NodeView,
+  ProofEvidenceView,
+  ProofView,
+  RunMap,
+  RunView,
+} from "../output/writers/views.ts";
+import type {
+  MapNodeSpec,
+  MapSpec,
+  ProofInput,
+  TrajectoryInput,
+  TrajectorySpec,
+} from "../foundation/evidence.ts";
 import { ActionRun, type NodeInit } from "./ActionRun.ts";
 import { procRegistry } from "../system/proc.ts";
 import { currentNode } from "./context.ts";
@@ -84,6 +100,21 @@ export class ExecutionTree {
   private forwarding: Promise<void> | undefined;
   private assertionsPassed = 0;
   private assertionsFailed = 0;
+  /** Paths proven during the run, in order — projected into `result.json`. */
+  private readonly proofs: ProofView[] = [];
+  /** The trajectories the run draws — listed on the om, then proven — once each, by name + site. */
+  private readonly trajectories = new Map<string, TrajectorySpec>();
+  /**
+   * The one map the trajectories are drawn on — `ref` is the map object (for the one-map check),
+   * and `nodes` every landmark, by id, merged across trajectories. Unset until the first one.
+   */
+  private map?: { ref: object; spec: MapSpec; nodes: Map<string, MergedNode> };
+  /**
+   * The run's one proof sink, carried on every record its nodes hand out. One function for the
+   * whole run — not one per node — because identity is how `.proof()` tells records of this run
+   * from another's: a snapshot from an action and an assert from the root must match.
+   */
+  private readonly proofSink: NodeInit["proofSink"] = (proof) => this.recordProof(proof);
   // The root's args are resolved *inside* its body (prompting is async), so unlike a
   // child node's they cannot be handed to `run()` up front — they are recorded here
   // instead and projected onto the root by `nodeView`.
@@ -199,6 +230,7 @@ export class ExecutionTree {
     artifacts: ArtifactStore;
     artifactsFolder: string;
     onAssert: NodeInit["onAssert"];
+    proofSink: NodeInit["proofSink"];
     onUnhandledFailure: NodeInit["onUnhandledFailure"];
   } {
     return {
@@ -207,6 +239,7 @@ export class ExecutionTree {
       artifacts: this.artifactStore,
       artifactsFolder: this.folder.path(),
       onAssert: (pass, actionPath, message) => this.recordAssert(pass, actionPath, message),
+      proofSink: this.proofSink,
       onUnhandledFailure: (actionPath, error) => {
         this.recordFault(actionPath, error);
         this.teardown(`${actionPath} failed`);
@@ -216,6 +249,104 @@ export class ExecutionTree {
 
   private recordFault(action: string, error: unknown): void {
     this.faults.push({ action, error: messageOf(error) });
+  }
+
+  /**
+   * A trajectory the run draws: its map recorded (one map per run), its landmarks merged, and
+   * the trajectory kept once — by name and definition site — however often it is listed or proven.
+   */
+  addTrajectory(input: TrajectoryInput): void {
+    this.recordMap(input);
+    const t = input.trajectory;
+    const key = `${t.name}@${t.definedAt ?? ""}`;
+    if (!this.trajectories.has(key)) this.trajectories.set(key, t);
+  }
+
+  /**
+   * A path proven with this run's records. Shown as a node of its own — `kind: "proof"`, under
+   * the node whose code called `.proof(...)` — so it sits in the timeline and the flow diagram.
+   * Declarative: it changes no verdict — a failed assert in the evidence already counted when it
+   * was asserted; here it only marks the proof not `ok`, and the proof node never fails.
+   */
+  private recordProof(proof: ProofInput): void {
+    this.addTrajectory(proof);
+    const parent = currentNode.getStore() ?? this.root;
+    const ok = proof.evidence.every((e) => e.kind !== "assert" || e.passed);
+    const evidence = proof.evidence.map(
+      (e): ProofEvidenceView =>
+        e.kind === "assert"
+          ? { assert: e.message, passed: e.passed, node: e.path, sequence: e.sequence }
+          : { snapshot: e.name, file: e.file, node: e.path, sequence: e.sequence }
+    );
+    const name = proof.trajectory.name;
+    const steps = proof.trajectory.paths.find((p) => p.name === proof.path)?.steps ?? [];
+    const records = `${evidence.length} record${evidence.length === 1 ? "" : "s"}`;
+    const line = `${ok ? "✓" : "✗"} ${name} · ${proof.path} · ${steps.length} step${steps.length === 1 ? "" : "s"} · ${records}`;
+    let node = parent;
+    if (this.phase === "open") {
+      const launched: ActionRun = this.launch({
+        name: `${name} · ${proof.path}`,
+        args: [],
+        tags: [],
+        body: async () => {
+          this.append(launched, "proof", "trajectory", line);
+        },
+        definedAt: proof.provenAt,
+        calledAt: proof.provenAt,
+        meta: { proof: { ok, trajectory: name, path: proof.path, evidence } },
+      });
+      node = launched;
+    } else {
+      this.append(parent, "proof", "trajectory", line);
+    }
+    this.proofs.push({
+      trajectory: name,
+      path: proof.path,
+      ...(proof.provenAt === undefined ? {} : { provenAt: proof.provenAt }),
+      node: node.path,
+      ok,
+      evidence,
+    });
+  }
+
+  /**
+   * Record the map a trajectory is drawn on — once, on the first — and merge its landmarks
+   * into it by id, unioning their sites and placements in first-seen order. A run draws through
+   * one map: a different map object is refused before anything is recorded.
+   */
+  private recordMap(input: TrajectoryInput): void {
+    if (this.map === undefined) {
+      this.map = { ref: input.mapRef, spec: input.map, nodes: new Map() };
+    } else if (this.map.ref !== input.mapRef) {
+      const site = (s: string | undefined): string => s ?? "an unknown site";
+      throw new Error(
+        `a run draws through one map: this map (defined at ${site(input.map.definedAt)}) ` +
+          `is not the one this run already used (defined at ${site(this.map.spec.definedAt)})`
+      );
+    }
+    const nodes = this.map.nodes;
+    for (const n of input.nodes) {
+      const { sites, placements, ...rest } = n;
+      const merged = nodes.get(n.id) ?? { spec: rest, sites: [], placements: [] };
+      nodes.set(n.id, merged);
+      for (const s of sites) if (!merged.sites.includes(s)) merged.sites.push(s);
+      for (const p of placements) if (!merged.placements.includes(p)) merged.placements.push(p);
+    }
+  }
+
+  /** The run's map as `result.json` carries it, or `undefined` when nothing was proven. */
+  private runMap(): RunMap | undefined {
+    if (this.map === undefined) return undefined;
+    return {
+      ...this.map.spec,
+      nodes: [...this.map.nodes.values()].map(
+        ({ spec, sites, placements }): MapNodeSpec => ({
+          ...spec,
+          sites: [...sites],
+          placements: [...placements],
+        })
+      ),
+    };
   }
 
   private recordAssert(pass: boolean, actionPath: string, message: string): void {
@@ -354,7 +485,15 @@ export class ExecutionTree {
     await writeRollup(at("asserts.log"), flat, entries, (e) => e.level === "assert", assertSummary);
     await writeRollup(at("snapshots.log"), flat, entries, (e) => e.level === "snapshot");
     await writeRollup(at("artifacts.log"), flat, entries, (e) => e.level === "artifact");
-    const run = this.runView();
+    if (this.proofs.length > 0) {
+      await writeRollup(at("proofs.log"), flat, entries, (e) => e.level === "proof");
+    }
+    // Finding the map's code is best effort — a parser failure must not cost the run its record.
+    const plain = this.runView();
+    const run = await withMapCode(plain, this.originalLog).catch((e: unknown) => {
+      this.originalLog(mapCodeFailure(e));
+      return plain;
+    });
     await writeResult(at("result.json"), run);
     // The page is a convenience over the record above — a failure to build it must not
     // cost the run its verdict, its exit code, or its other files.
@@ -400,6 +539,8 @@ export class ExecutionTree {
       `  asserts   → ${at("asserts.log")}   ${assertSummary}`,
       `  snapshots → ${at("snapshots.log")}`,
       `  artifacts → ${at("artifacts.log")}`,
+      // Only a run that proved a trajectory has a proofs.log — most runs never prove one.
+      ...(this.proofs.length > 0 ? [`  proofs    → ${at("proofs.log")}`] : []),
       `  report    → ${at("report.html")}`,
     ];
   }
@@ -415,7 +556,11 @@ export class ExecutionTree {
     return this.faults.length === 0;
   }
 
-  private nodeView(node: ActionRun): NodeView {
+  private nodeView(
+    node: ActionRun,
+    records: ReadonlyMap<string, NodeRecord> = new Map()
+  ): NodeView {
+    const { links = [], events = [] } = records.get(node.id) ?? {};
     return {
       id: node.id,
       uuid: node.uuid,
@@ -434,7 +579,9 @@ export class ExecutionTree {
       logFile: this.logFile(node.path),
       ...this.metaView(node),
       ...valueView(node.value),
-      children: node.children.map((child) => this.nodeView(child)),
+      ...(links.length ? { links } : {}),
+      ...(events.length ? { events } : {}),
+      children: node.children.map((child) => this.nodeView(child, records)),
     };
   }
 
@@ -445,7 +592,7 @@ export class ExecutionTree {
    */
   private metaView(
     node: ActionRun
-  ): Pick<NodeView, "description" | "mcp" | "inputSchema" | "kind"> {
+  ): Pick<NodeView, "description" | "mcp" | "inputSchema" | "kind" | "proof"> {
     const meta =
       node.parentId === null
         ? { description: this.description, mcp: this.mcp, describeArgs: node.meta?.describeArgs }
@@ -463,6 +610,7 @@ export class ExecutionTree {
       ...(meta.mcp === undefined ? {} : { mcp: { ...meta.mcp } }),
       ...(inputSchema === undefined ? {} : { inputSchema }),
       ...("inline" in meta && meta.inline ? { kind: "intent" as const } : {}),
+      ...("proof" in meta && meta.proof ? { kind: "proof" as const, proof: meta.proof } : {}),
     };
   }
 
@@ -483,6 +631,11 @@ export class ExecutionTree {
 
   private runView(): RunView {
     const value = serialisable(this.root.value);
+    const map = this.runMap();
+    const records = nodeRecords(
+      this.store.entries(),
+      this.registry.map((n) => ({ id: n.id, childStarts: n.children.map((c) => c.startedAt) }))
+    );
     return {
       ok: this.faults.length === 0,
       failures: [...this.faults],
@@ -491,8 +644,11 @@ export class ExecutionTree {
       endedAt: this.root.endedAt,
       duration: this.root.duration,
       rawStream: this.rawStreamPath(),
-      root: this.nodeView(this.root),
+      root: this.nodeView(this.root, records),
       artifacts: this.curatedArtifacts(),
+      trajectories: [...this.trajectories.values()],
+      proofs: [...this.proofs],
+      ...(map === undefined ? {} : { map }),
       ...(value === undefined ? {} : { value }),
     };
   }
@@ -642,4 +798,11 @@ function serialisable(value: unknown): unknown {
   } catch {
     return undefined;
   }
+}
+
+/** One landmark of the run's map, as merged across trajectories. */
+interface MergedNode {
+  readonly spec: Omit<MapNodeSpec, "sites" | "placements">;
+  readonly sites: string[];
+  readonly placements: string[];
 }

@@ -1,213 +1,172 @@
-import * as d3 from "d3";
-import type { ExplorerNode, PositionedNode, NodeType } from "../types";
-import { isGhost, hasChildren, childCount } from "../types";
+import type { ExplorerNode, PositionedNode } from "../types";
+import { isGhost, hasChildren } from "../types";
 import type { GraphStore } from "../store/graph-store";
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 
-export const NODE_SIZES: Record<NodeType, { w: number; h: number }> = {
-  folder: { w: 190, h: 52 },
-  module: { w: 165, h: 48 },
-  export: { w: 145, h: 40 },
-  doc: { w: 165, h: 48 },
-  flow: { w: 165, h: 48 },
-  term: { w: 145, h: 40 },
-  external: { w: 145, h: 40 },
-  file: { w: 130, h: 38 },
-};
+export const CARD_W = 210;
+const GHOST_W = 160;
+const CARD_H = 32;
+/** A card with Docs / Flows chips needs a second row. */
+const CARD_WITH_CHIPS_H = 50;
+const GHOST_H = 24;
 
-export function nodeSize(node: PositionedNode): { w: number; h: number } {
-  if (isGhost(node)) {
-    const base = NODE_SIZES[node.type] ?? NODE_SIZES.module;
-    return { w: Math.min(base.w, 130), h: 22 };
-  }
-  return NODE_SIZES[node.type] ?? NODE_SIZES.module;
-}
-
-const LANE_PADDING = 40;
-const LANE_GAP = 64;
+const LANE_PADDING = 28;
 const LANE_HEADER_H = 28;
-const H_GAP = 60; // horizontal gap between depth columns
-const V_GAP = 18; // vertical gap between siblings
+const LANE_GAP = 72;
+/** Horizontal gap between depth columns; the expand pill and edges live in it. */
+const H_GAP = 96;
+const V_GAP = 20;
+const EXTERNALS_PER_ROW = 3;
 
-// ─── Tree data helper ─────────────────────────────────────────────────────────
+/**
+ * Room kept around a boundary's subtree, so its outline and label never touch a
+ * neighbour. Also what the boundary renderer inflates the outline by.
+ */
+export const BOUNDARY_PAD = { top: 34, side: 20, bottom: 18 };
 
-interface TreeData extends ExplorerNode {
-  treeChildren?: TreeData[];
+// ─── Visible tree ────────────────────────────────────────────────────────────
+
+/** A visible node and its visible children, in display order. */
+export interface TreeItem {
+  node: ExplorerNode;
+  children: TreeItem[];
 }
 
-function buildStructureTree(
-  store: GraphStore,
-  isExpanded: (node: ExplorerNode) => boolean
-): TreeData | null {
-  if (!store.meta) return null;
-  const folderChildren = buildFolderChildren(store.meta.topFolders, store, isExpanded);
-  const moduleChildren = (store.meta.topModules ?? []).map((mod) => {
-    if (!isExpanded(mod) && hasChildren(mod)) {
-      return { ...mod, treeChildren: makeGhostNodes(mod.id, 1, "export") };
-    }
-    return { ...mod };
+export type IsExpandedFn = (node: ExplorerNode) => boolean;
+
+/**
+ * The nodes that are visible right now, as a forest: what is under the root, and
+ * under every expanded folder or module whose chunk is loaded. The map and the
+ * sidebar outline both draw this, so they always show the same thing.
+ */
+export function buildVisibleTree(store: GraphStore, isExpanded: IsExpandedFn): TreeItem[] {
+  if (!store.meta) return [];
+  const { topFolders, topModules = [], topFiles = [] } = store.meta;
+
+  const build = (node: ExplorerNode): TreeItem => ({
+    node,
+    children:
+      hasChildren(node) && isExpanded(node)
+        ? childrenOf(store, node)
+            .filter((c) => c.id !== node.id || c.type !== node.type)
+            .map(build)
+        : [],
   });
-  const fileChildren = (store.meta.topFiles ?? []).map((file) => ({ ...file }));
-  return {
-    ...store.meta.root,
-    treeChildren: [...folderChildren, ...moduleChildren, ...fileChildren],
-  };
+  return [...topFolders, ...topModules, ...topFiles].map(build);
 }
 
-/** Build flat list of export nodes belonging to parentId. */
-function buildExportTree(parentId: string, allExports: ExplorerNode[]): TreeData[] {
-  return allExports
-    .filter((e) => e.parentId === parentId && e.id !== parentId)
-    .map((e) => ({ ...e }));
+/** Direct children of a folder or module, as far as their chunk is loaded. */
+export function childrenOf(store: GraphStore, node: ExplorerNode): ExplorerNode[] {
+  if (node.type === "folder") {
+    const chunk = store.folderChunks.get(node.id);
+    if (!chunk) return [];
+    return [
+      ...chunk.subfolders,
+      ...chunk.modules,
+      ...chunk.exports.filter((e) => e.parentId === node.id),
+      ...(chunk.files ?? []),
+    ];
+  }
+  if (node.type === "module") {
+    const chunk = node.parentId ? store.folderChunks.get(node.parentId) : undefined;
+    return chunk?.exports.filter((e) => e.parentId === node.id) ?? [];
+  }
+  return [];
 }
 
-function makeGhostNodes(parentId: string, count: number, type: NodeType = "module"): TreeData[] {
-  return Array.from({ length: Math.min(count, 4) }, (_, i) => ({
-    id: `${parentId}:ghost:${i}`,
-    type,
-    label: "",
-    description: "",
-    edgeCount: 0,
-    parentId,
-    detail: { _ghost: "true" },
-  }));
+// ─── Layout ──────────────────────────────────────────────────────────────────
+
+/** The rectangle a boundary's whole visible subtree occupies. */
+export interface BoundaryBox {
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
 }
-
-function buildFolderChildren(
-  folders: ExplorerNode[],
-  store: GraphStore,
-  isExpanded: (node: ExplorerNode) => boolean
-): TreeData[] {
-  return folders.map((folder) => {
-    if (!isExpanded(folder)) {
-      const count = childCount(folder);
-      if (count > 0) return { ...folder, treeChildren: makeGhostNodes(folder.id, count) };
-      return { ...folder };
-    }
-    const chunk = store.folderChunks.get(folder.id);
-    if (!chunk) return { ...folder };
-
-    const children: TreeData[] = [];
-
-    // Sub-folders first (recursively)
-    if (chunk.subfolders?.length) {
-      children.push(...buildFolderChildren(chunk.subfolders, store, isExpanded));
-    }
-
-    // Modules
-    for (const mod of chunk.modules) {
-      if (!isExpanded(mod)) {
-        if (hasChildren(mod)) {
-          const exportCount = chunk.exports.filter((e) => e.parentId === mod.id).length;
-          children.push({ ...mod, treeChildren: makeGhostNodes(mod.id, exportCount, "export") });
-        } else {
-          children.push({ ...mod });
-        }
-      } else {
-        children.push({
-          ...mod,
-          treeChildren: buildExportTree(mod.id, chunk.exports),
-        });
-      }
-    }
-
-    // Exports owned by the folder itself (no declared module for their file)
-    children.push(...buildExportTree(folder.id, chunk.exports));
-
-    // Files (leaf nodes — no children)
-    for (const file of chunk.files ?? []) {
-      children.push({ ...file });
-    }
-
-    return { ...folder, treeChildren: children };
-  });
-}
-
-// ─── Lane output ─────────────────────────────────────────────────────────────
 
 export interface LaneLayout {
   structureNodes: PositionedNode[];
-  docsNodes: PositionedNode[];
-  otherNodes: PositionedNode[];
-  /** Y origin of docs lane */
-  docsLaneY: number;
-  /** Y origin of other lane */
-  otherLaneY: number;
-  /** Total canvas height */
-  totalHeight: number;
+  externalNodes: PositionedNode[];
+  /** Outermost first, so nested boundaries draw on top. */
+  boundaries: BoundaryBox[];
+  /** Y origin of the externals lane */
+  externalsLaneY: number;
 }
 
-// ─── Main layout function ─────────────────────────────────────────────────────
-
+/**
+ * Positions every visible node. Each depth is a column, and a parent sits level
+ * with its first child, so every subtree owns a rectangle no other node enters:
+ * expanding a folder only pushes down what is below it, and a boundary outline is
+ * exactly the box around its members.
+ */
 export function computeLayout(
   store: GraphStore,
-  isExpanded: (node: ExplorerNode) => boolean
+  isExpanded: IsExpandedFn,
+  hasRefs: (nodeId: string) => boolean = () => false
 ): LaneLayout {
-  // ── Structure lane: d3.tree (left-to-right) ─────────────────────────────
   const structureNodes: PositionedNode[] = [];
-  let structureHeight = LANE_HEADER_H + LANE_PADDING * 2 + NODE_SIZES.folder.h;
+  const boundaries: BoundaryBox[] = [];
 
-  const treeData = buildStructureTree(store, isExpanded);
-  if (treeData) {
-    const maxNodeH = Math.max(...Object.values(NODE_SIZES).map((s) => s.h));
-    const colWidth = Math.max(...Object.values(NODE_SIZES).map((s) => s.w)) + H_GAP;
-
-    const root = d3.hierarchy<TreeData>(treeData, (d) => d.treeChildren);
-
-    const layout = d3.tree<TreeData>().nodeSize([maxNodeH + V_GAP, colWidth]);
-
-    layout(root);
-
-    // Normalize: d3.tree can return negative .x values (sibling spread axis)
-    let minX = Infinity;
-    root.each((n) => {
-      if (n.x! < minX) minX = n.x!;
-    });
-
-    // Skip the TSKB root node (depth 0) and shift children left by one column
-    root.each((n) => {
-      if (n.depth === 0) return; // skip root
-      structureNodes.push({
-        ...n.data,
-        // left-to-right: n.y = depth-based horizontal, n.x = vertical spread
-        x: LANE_PADDING + n.y! - colWidth,
-        y: LANE_HEADER_H + LANE_PADDING + n.x! - minX,
-      });
-    });
-
-    const maxY = Math.max(...structureNodes.map((n) => n.y + NODE_SIZES[n.type].h));
-    structureHeight = maxY + LANE_PADDING;
-  }
-
-  // ── Externals lane: below structure ──────────────────────────────────────
-  const docsLaneY = structureHeight + LANE_GAP; // docs lane removed; reuse slot for externals
-  const docsNodes: PositionedNode[] = [];
-
-  const otherLaneY = docsLaneY;
-  const otherNodes: PositionedNode[] = [];
-
-  if (store.meta?.externals.length) {
-    store.meta.externals.forEach((node, i) => {
-      const { w } = NODE_SIZES.external;
-      otherNodes.push({
-        ...node,
-        x: LANE_PADDING + i * (w + H_GAP),
-        y: otherLaneY + LANE_HEADER_H + LANE_PADDING,
-      });
-    });
-  }
-
-  const otherLaneHeight = otherNodes.length
-    ? LANE_HEADER_H + LANE_PADDING * 2 + NODE_SIZES.external.h
-    : 0;
-
-  return {
-    structureNodes,
-    docsNodes,
-    otherNodes,
-    docsLaneY,
-    otherLaneY,
-    totalHeight: otherLaneY + otherLaneHeight + LANE_GAP,
+  const sized = (node: ExplorerNode, x: number, y: number): PositionedNode => {
+    const ghost = isGhost(node);
+    return {
+      ...node,
+      x,
+      y,
+      w: ghost ? GHOST_W : CARD_W,
+      h: ghost ? GHOST_H : hasRefs(node.id) ? CARD_WITH_CHIPS_H : CARD_H,
+    };
   };
+
+  /** Places a subtree with its top at `y`; returns the edges of what it used. */
+  const place = (item: TreeItem, depth: number, y: number): { right: number; bottom: number } => {
+    const boundary = item.node.detail.boundary as string | undefined;
+    const top = boundary ? y + BOUNDARY_PAD.top : y;
+    const positioned = sized(item.node, LANE_PADDING + depth * (CARD_W + H_GAP), top);
+    structureNodes.push(positioned);
+
+    // Reserve the outline's slot now so an outer boundary draws before inner ones.
+    const box: BoundaryBox | null = boundary
+      ? { id: item.node.id, name: boundary, x: 0, y: 0, w: 0, h: 0 }
+      : null;
+    if (box) boundaries.push(box);
+
+    let right = positioned.x + positioned.w;
+    let bottom = top + positioned.h;
+    let childY = top;
+    for (const child of item.children) {
+      const used = place(child, depth + 1, childY);
+      right = Math.max(right, used.right);
+      bottom = Math.max(bottom, used.bottom);
+      childY = used.bottom + V_GAP;
+    }
+
+    if (!box) return { right, bottom };
+    box.x = positioned.x - BOUNDARY_PAD.side;
+    box.y = y;
+    box.w = right + BOUNDARY_PAD.side - box.x;
+    box.h = bottom + BOUNDARY_PAD.bottom - box.y;
+    return { right: box.x + box.w, bottom: box.y + box.h };
+  };
+
+  let y = LANE_HEADER_H + LANE_PADDING;
+  for (const item of buildVisibleTree(store, isExpanded)) {
+    y = place(item, 0, y).bottom + V_GAP;
+  }
+
+  const externalsLaneY = y + LANE_GAP;
+  const externalNodes = (store.meta?.externals ?? []).map((node, i) =>
+    sized(
+      node,
+      LANE_PADDING + (i % EXTERNALS_PER_ROW) * (CARD_W + H_GAP / 2),
+      externalsLaneY +
+        LANE_HEADER_H +
+        Math.floor(i / EXTERNALS_PER_ROW) * (CARD_WITH_CHIPS_H + V_GAP)
+    )
+  );
+
+  return { structureNodes, externalNodes, boundaries, externalsLaneY };
 }

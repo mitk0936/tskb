@@ -1,4 +1,4 @@
-import { type Module, type Export, Doc, H1, H2, P, Flow, Step, ref } from "tskb";
+import { type Module, type Export, Doc, H1, P, Flow, Step, ref } from "tskb";
 
 // ─── Registry ─────────────────────────────────────────────────────────────────
 
@@ -13,7 +13,7 @@ declare global {
 
     interface Exports {
       "explorer.exportExplorer": Export<{
-        desc: "Exports the explorer to a folder that opens from the file system.";
+        desc: "Writes the explorer and its data as static files.";
         type: typeof import("packages/tskb/src/core/explorer/export.js").exportExplorer;
       }>;
     }
@@ -32,52 +32,28 @@ const ChunkTerm = ref as tskb.Terms["knowledgeChunk"];
 // ─── Documentation ────────────────────────────────────────────────────────────
 
 export default (
-  <Doc explains="How does the explorer export to a static directory that opens from file://?">
-    <H1>Explorer Static Export</H1>
+  <Doc explains="What does the static export of the explorer contain?">
+    <H1>Static export</H1>
     <P>
-      {ExportExplorerExport} in {ExportModule} produces a {StaticExportTerm}: a directory containing
-      the pre-built SPA (<code>index.html</code> + hashed JS/CSS assets) and all {ChunkTerm} JSON
-      files written to a <code>chunks/</code> sub-directory.
-    </P>
-
-    <H2>Output layout</H2>
-    <P>
-      The default output directory is <code>.tskb/explorer/</code>. The structure mirrors what the
-      server serves dynamically:
+      {ExportExplorerExport} in {ExportModule} writes an {StaticExportTerm}: the built SPA next to
+      every {ChunkTerm} as a file. Nothing is made on request, so it suits a docs site or a CI
+      artifact.
     </P>
     <P>
-      <code>index.html</code>, <code>assets/</code> — Vite-built SPA with content-hashed filenames.
-    </P>
-    <P>
-      <code>chunks/meta.json</code> — MetaChunk: root, top-level folders, docs, flows, terms,
-      externals.
-    </P>
-    <P>
-      <code>chunks/folder-&#123;sanitizedId&#125;.json</code> — one FolderChunk per folder with
-      modules or sub-folders.
-    </P>
-
-    <H2>File:// compatibility</H2>
-    <P>
-      The SPA fetches chunks using relative paths (<code>./chunks/meta.json</code>) rather than
-      absolute server routes. This means the exported output works when opened directly in a browser
-      via <code>file://</code> without running a server, making it suitable for archiving or sharing
-      as a zip.
+      It has two limits today. It must be at the root of the site, because the SPA asks for its
+      assets from there. And it does not open from <code>file://</code>, because browsers block
+      scripts and data loaded that way.
     </P>
 
     <Flow
       name="explorer-export-flow"
-      desc="Developer runs the explorer export command: the graph file is read, chunks are transformed in memory, then the pre-built SPA and chunk files are written to the output directory"
-      priority="essential"
+      desc="Developer exports the explorer: the graph is cut into pieces and written next to the built SPA"
     >
+      <Step node={ExploreExport} label="loads the graph from disk" />
+      <Step node={ExportExplorerExport} label="copies the built SPA to the output folder" />
       <Step
-        node={ExploreExport}
-        label="reads the graph file and resolves the output directory from the export flag"
-      />
-      <Step node={TransformGraphExport} label="turns the graph into chunks, held in memory" />
-      <Step
-        node={ExportExplorerExport}
-        label="copies the pre-built SPA into the output directory and writes all chunk JSON files alongside it"
+        node={TransformGraphExport}
+        label="cuts the graph into pieces, which are written beside it"
       />
     </Flow>
   </Doc>

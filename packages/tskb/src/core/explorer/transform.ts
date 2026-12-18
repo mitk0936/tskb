@@ -33,6 +33,12 @@ export interface ExplorerLink {
   label?: string;
 }
 
+/** What a link to a node needs to render: its kind and a path (or name) to show. */
+export interface NodeRefMeta {
+  type: NodeType;
+  display: string;
+}
+
 export interface MetaChunk {
   kind: "meta";
   metadata: KnowledgeGraph["metadata"];
@@ -52,6 +58,11 @@ export interface MetaChunk {
   parentOf: Record<string, string>;
   /** IDs of all folder nodes (declared + ghost intermediaries); used to decide which ancestors need chunk loading */
   folderIds: string[];
+  /**
+   * Kind and short display text for every code node a cross edge touches, so the
+   * SPA can label a link before the linked node's folder chunk is loaded.
+   */
+  refs: Record<string, NodeRefMeta>;
   /** Delivery mode of this meta chunk: "served" by the live server, "static" by export. */
   mode?: "served" | "static";
   /** meta.json mtime (ms). Only set in served mode; used by the browser reload watcher. */
@@ -169,6 +180,7 @@ class GraphToExplorerTransformer {
         crossEdges,
         parentOf,
         folderIds,
+        refs: this.buildRefs(crossEdges),
       },
       folders: this.folderChunks,
       searchIndex,
@@ -336,6 +348,24 @@ class GraphToExplorerTransformer {
       }));
   }
 
+  /** Resolves both ends of every cross edge to the kind and text a link shows. */
+  private buildRefs(crossEdges: ExplorerLink[]): Record<string, NodeRefMeta> {
+    const refs: Record<string, NodeRefMeta> = {};
+    for (const edge of crossEdges) {
+      for (const id of [edge.source, edge.target]) {
+        if (refs[id]) continue;
+        const { type, display } = this.stepNodeMeta(id);
+        if (!type || !display) continue; // docs and flows are in the meta chunk already
+        const exportNode = type === "export" ? this.graph.nodes.exports[id] : undefined;
+        const label = exportNode
+          ? (this.deriveExportLabel(exportNode) ?? id.split(".").pop()!)
+          : display;
+        refs[id] = { type, display: label };
+      }
+    }
+    return refs;
+  }
+
   // ── Folder chunk builders ──────────────────────────────────────────────────
 
   /**
@@ -423,6 +453,7 @@ class GraphToExplorerTransformer {
       edgeCount: module.edgeCount ?? 0,
       detail: {
         _hasChildren: exportCount > 0 ? "true" : "false",
+        _childCount: String(exportCount),
         ...(module.morphologySummary ? { morphology: module.morphologySummary } : {}),
         ...(module.importsSummary ? { imports: module.importsSummary } : {}),
         ...(module.morphology?.length ? { code: module.morphology } : {}),
@@ -874,7 +905,7 @@ class GraphToExplorerTransformer {
     node.detail["_hasChildren"] = "true";
     const ownExports = this.getModuleExports(node.id, chunk.exports).length;
     node.detail["_childCount"] = String(
-      chunk.modules.length + chunk.subfolders.length + ownExports
+      chunk.modules.length + chunk.subfolders.length + chunk.files.length + ownExports
     );
   }
 

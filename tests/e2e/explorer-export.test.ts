@@ -47,6 +47,19 @@ describe("explorer export", () => {
     expect(mailgunIdx).toBeLessThan(postgresIdx);
   });
 
+  it("labels every node a cross edge touches", () => {
+    const meta = JSON.parse(fs.readFileSync(path.join(exportDir, "chunks", "meta.json"), "utf-8"));
+    const known = new Set([
+      ...Object.keys(meta.refs),
+      ...[...meta.docs, ...meta.flows].map((n: { id: string }) => n.id),
+    ]);
+    expect(meta.crossEdges.length).toBeGreaterThan(0);
+    for (const edge of meta.crossEdges) {
+      expect(known.has(edge.source), edge.source).toBe(true);
+      expect(known.has(edge.target), edge.target).toBe(true);
+    }
+  });
+
   it("marks the exported meta chunk as static", () => {
     const meta = JSON.parse(fs.readFileSync(path.join(exportDir, "chunks", "meta.json"), "utf-8"));
     expect(meta.mode).toBe("static");

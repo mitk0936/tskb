@@ -43,6 +43,37 @@ export default [
     "actions build on core/system/foundation — not output directly"
   ),
 
+  // Maps describe structure only — no run, no engine. Keeping them on foundation alone means
+  // `omkit/maps` loads nothing of the runtime and can be imported anywhere.
+  boundary(
+    "maps",
+    [
+      "**/system/**",
+      "**/output/**",
+      "**/core/**",
+      "**/actions/**",
+      "**/client/**",
+      "**/cli/**",
+      "**/mcp/**",
+      "**/skill/**",
+    ],
+    "maps is standalone structure — it may import foundation only"
+  ),
+
+  // The `omkit/internals` and `omkit/frontends` barrels only re-export their layers. Keeping each
+  // to its own layers keeps the cheap one cheap: internals must not pull in the client, the CLI
+  // (Ink), or the MCP SDK.
+  boundary(
+    "internals",
+    ["**/client/**", "**/cli/**", "**/mcp/**", "**/actions/**", "**/skill/**", "**/maps/**"],
+    "omkit/internals re-exports core, output and system only"
+  ),
+  boundary(
+    "frontends",
+    ["**/actions/**", "**/skill/**", "**/maps/**"],
+    "omkit/frontends re-exports the CLI and MCP entry points only"
+  ),
+
   // The client is the headless, UI-free engine layer. It sits above core (the om runtime's
   // interaction protocol) but below every frontend: it may import core and foundation, and it
   // must not reach up into the CLI (commands, Ink app, bin) nor sideways into the output writers

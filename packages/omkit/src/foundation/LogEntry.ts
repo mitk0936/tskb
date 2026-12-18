@@ -20,6 +20,15 @@ export interface LogEntry {
   readonly message: string;
   /** Set on `level: "link"` entries — the other side of a cross-node interaction. */
   readonly link?: LogLink;
+  /** Set on an event the node emitted itself (`ctx.emit`) — not on lifecycle or process events. */
+  readonly event?: LogEvent;
+}
+
+/** An event a node emitted with `ctx.emit`; its payload is in the entry's `message`. */
+export interface LogEvent {
+  readonly key: string;
+  /** `file:line` of the `emit` call, when the stack had one. */
+  readonly site?: string;
 }
 
 /**

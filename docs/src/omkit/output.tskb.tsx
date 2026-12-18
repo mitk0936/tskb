@@ -1,4 +1,4 @@
-import { type Module, type Export, Doc, H1, H2, P, Relation, Flow, Step, ref } from "tskb";
+import { type Module, type Export, Doc, H1, H2, P, Flow, Step, Relation, ref } from "tskb";
 
 // ─── Registry ─────────────────────────────────────────────────────────────────
 
@@ -11,7 +11,7 @@ declare global {
       }>;
 
       "omkit.output.raw-stream": Module<{
-        desc: "Streams every entry to raw.jsonl live — the crash-insurance, machine-merge record.";
+        desc: "Streams every entry to disk live. The record that survives a crash.";
         type: typeof import("packages/omkit/src/output/log/RawStream.js");
       }>;
 
@@ -26,22 +26,27 @@ declare global {
       }>;
 
       "omkit.output.writers.node-log": Module<{
-        desc: "Finalize writer: projects the history into a per-action .log plus the root main.log.";
+        desc: "Writes the readable log of each action when the run ends.";
         type: typeof import("packages/omkit/src/output/writers/NodeLogWriter.js");
       }>;
 
       "omkit.output.writers.rollup": Module<{
-        desc: "Finalize writer: slices the history by facet (events / asserts / snapshots) in global sequence order.";
+        desc: "Writes one log per kind of entry when the run ends, in run order.";
         type: typeof import("packages/omkit/src/output/writers/RollupWriter.js");
       }>;
 
       "omkit.output.writers.result": Module<{
-        desc: "Finalize writer: serializes the run tree and verdict to result.json.";
+        desc: "Writes the run's tree and verdict when the run ends.";
         type: typeof import("packages/omkit/src/output/writers/ResultWriter.js");
       }>;
 
+      "omkit.output.writers.node-record": Module<{
+        desc: "Works out, from the run's timeline, what each node did to others and which events it emitted.";
+        type: typeof import("packages/omkit/src/output/writers/nodeRecord.js");
+      }>;
+
       "omkit.output.writers.report": Module<{
-        desc: "Finalize writer: renders the run as one self-contained HTML page — timeline, flow, logs, and images — with its data and viewer inlined.";
+        desc: "Writes the run as one self-contained web page when the run ends.";
         type: typeof import("packages/omkit/src/output/writers/ReportWriter.js");
       }>;
     }
@@ -53,7 +58,7 @@ declare global {
       }>;
 
       "omkit.RawStream": Export<{
-        desc: "Subscribes to the store and writes every entry to raw.jsonl, live, until the store closes.";
+        desc: "Writes every log entry to disk the moment it happens.";
         type: typeof import("packages/omkit/src/output/log/RawStream.js").RawStream;
       }>;
 
@@ -63,7 +68,7 @@ declare global {
       }>;
 
       "omkit.writeNodeLogs": Export<{
-        desc: "Groups the history by node into a human .log per action, plus main.log for the root.";
+        desc: "Writes a readable log per action, plus one for the root.";
         type: typeof import("packages/omkit/src/output/writers/NodeLogWriter.js").writeNodeLogs;
       }>;
 
@@ -73,12 +78,12 @@ declare global {
       }>;
 
       "omkit.writeResult": Export<{
-        desc: "Serializes the whole run tree and verdict to result.json.";
+        desc: "Writes the run's tree and verdict as data.";
         type: typeof import("packages/omkit/src/output/writers/ResultWriter.js").writeResult;
       }>;
 
       "omkit.writeReport": Export<{
-        desc: "Writes report.html: the run view, every entry, snapshot payloads, base64 images, d3, and the viewer, in one file that opens from disk.";
+        desc: "Writes the run as one web page that opens from disk.";
         type: typeof import("packages/omkit/src/output/writers/ReportWriter.js").writeReport;
       }>;
     }
@@ -90,9 +95,9 @@ declare global {
 const LogStoreExport = ref as tskb.Exports["omkit.LogStore"];
 const RawStreamExport = ref as tskb.Exports["omkit.RawStream"];
 const LiveRendererExport = ref as tskb.Exports["omkit.LiveRenderer"];
-const RunModelModule = ref as tskb.Modules["omkit.output.run-model"];
 const WriteNodeLogsExport = ref as tskb.Exports["omkit.writeNodeLogs"];
 const WriteRollupExport = ref as tskb.Exports["omkit.writeRollup"];
+const NodeRecordModule = ref as tskb.Modules["omkit.output.writers.node-record"];
 const WriteResultExport = ref as tskb.Exports["omkit.writeResult"];
 const WriteReportExport = ref as tskb.Exports["omkit.writeReport"];
 
@@ -122,13 +127,6 @@ export default (
     </P>
 
     <Relation from={ActionRunExport} to={LogStoreExport} label="appends every entry to" />
-    <Relation from={RawStreamExport} to={LogStoreExport} label="streams raw.jsonl live from" />
-    <Relation
-      from={LiveRendererExport}
-      to={LogStoreExport}
-      label="renders terminal milestones from"
-    />
-    <Relation from={LiveRendererExport} to={RunModelModule} label="tracks node status with" />
 
     <H2>The finalize projections</H2>
     <P>
@@ -144,6 +142,13 @@ export default (
       these files merge back into one order.
     </P>
     <P>
+      The tree also says what each node did besides launching children: the calls it made on another
+      action's handle, its waits and cancels, and the events it emitted. The timeline holds such a
+      link on the node it was aimed at, so {NodeRecordModule} turns it round, onto the node that
+      made it. They sit beside a node's children, not among them, because they are not supervised
+      work: they have no log, and cannot change the verdict. The report's flow draws them as steps.
+    </P>
+    <P>
       Last, {WriteReportExport} turns the same run view and history into <code>report.html</code>, a
       page a human opens instead of reading logs. It inlines everything: the data as one JSON block
       (including each action's source, cut from its file with the TypeScript parser so the popover
@@ -156,13 +161,13 @@ export default (
 
     <Flow
       name="omkit-finalize"
-      desc="On teardown the ExecutionTree closes the log store and projects its history into the run folder's files"
+      desc="A run ends: its one timeline is written out as the files of the run folder"
     >
-      <Step node={ExecutionTreeModule} label="closes the store and drains the live streams" />
-      <Step node={WriteNodeLogsExport} label="writes per-action .log files and main.log" />
-      <Step node={WriteRollupExport} label="writes events / asserts / snapshots rollups" />
-      <Step node={WriteResultExport} label="serializes the run tree and verdict to result.json" />
-      <Step node={WriteReportExport} label="renders the self-contained HTML report" />
+      <Step node={ExecutionTreeModule} label="closes the timeline and waits for the live streams" />
+      <Step node={WriteNodeLogsExport} label="writes a readable log per action" />
+      <Step node={WriteRollupExport} label="writes one log per kind of entry" />
+      <Step node={WriteResultExport} label="writes the outcome as data" />
+      <Step node={WriteReportExport} label="writes the report page" />
     </Flow>
 
     <H2>One timeline, many views</H2>

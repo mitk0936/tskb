@@ -5,13 +5,9 @@ import {
   type Term,
   Doc,
   H1,
-  ref,
   P,
-  List,
-  Li,
-  Flow,
-  Step,
   Relation,
+  ref,
 } from "tskb";
 
 declare global {
@@ -56,38 +52,20 @@ const CreateProgramExport = ref as tskb.Exports["ts.createProgram"];
 const TsProgramTerm = ref as tskb.Terms["tsProgram"];
 const ExtractionRegistryModule = ref as tskb.Modules["extraction.registry"];
 const ExtractionDocModule = ref as tskb.Modules["extraction.documentation"];
-const GraphBuilderModule = ref as tskb.Modules["graph.builder"];
 
 export default (
-  <Doc
-    explains="How does tskb create a TypeScript Program for static analysis without compiling?"
-    priority="essential"
-  >
+  <Doc explains="How does tskb create a TypeScript Program for static analysis without compiling?">
     <H1>TypeScript Program</H1>
     <P>
-      Lives under {CoreFolder} as the typescript area. {ProgramModule} exports {CreateProgramExport}{" "}
-      which creates a {TsProgramTerm} for analyzing code without compilation (noEmit=true).
+      tskb reads code; it never builds it. {CreateProgramExport} in {ProgramModule} gives the rest
+      of {CoreFolder} a {TsProgramTerm} with output turned off. From it, {ExtractionRegistryModule}{" "}
+      and {ExtractionDocModule} get the source tree, the types, and the symbols they need.
     </P>
-    <List>
-      <Li>Reads and parses tsconfig.json for compiler options</Li>
-      <Li>Validates TypeScript errors in specified files</Li>
-      <Li>Returns Program with AST, type checker, and symbol resolution</Li>
-    </List>
+    <P>
+      It uses the compiler options of the docs' own tsconfig, and stops on type errors. That is what
+      makes a wrong import path or a renamed export fail the docs build.
+    </P>
 
-    <Relation from={ProgramModule} to={TypescriptExternal} label="wraps compiler API" />
-
-    <Flow
-      name="static-analysis"
-      desc="`tskb build` invokes createProgram to set up TypeScript static analysis, then hands the Program to extraction and graph assembly"
-      priority="essential"
-    >
-      <Step node={CreateProgramExport} label="creates Program from tsconfig + source files" />
-      <Step
-        node={ExtractionRegistryModule}
-        label="walks AST for Folders, Modules, Terms, Exports"
-      />
-      <Step node={ExtractionDocModule} label="parses JSX trees for content and references" />
-      <Step node={GraphBuilderModule} label="assembles nodes and edges into knowledge graph" />
-    </Flow>
+    <Relation from={ProgramModule} to={TypescriptExternal} label="wraps the compiler API of" />
   </Doc>
 );

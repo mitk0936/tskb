@@ -18,17 +18,17 @@ declare global {
 
     interface Exports {
       "omkit.omHash": Export<{
-        desc: "A run's stable identity: the first 8 hex of sha256 over the defining file plus the om name.";
+        desc: "A run's stable identity, made from its name and the file that defines it.";
         type: typeof import("packages/omkit/src/foundation/ids.js").omHash;
       }>;
 
       "omkit.callerSite": Export<{
-        desc: "The file:line of the site that launched the run — captured from the call stack, not from process.argv.";
+        desc: "The place in the source that launched the run.";
         type: typeof import("packages/omkit/src/foundation/callsite.js").callerSite;
       }>;
 
       "omkit.siteFile": Export<{
-        desc: "Strips the :line off a call site, leaving just the file — so moving a call within its file keeps identity stable.";
+        desc: "The file part of a call site, so moving a call within its file keeps the identity stable.";
         type: typeof import("packages/omkit/src/foundation/callsite.js").siteFile;
       }>;
     }

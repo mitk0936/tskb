@@ -1,4 +1,4 @@
-import { type Module, type Export, Doc, H1, H2, P, List, Li, Relation, ref } from "tskb";
+import { type Module, type Export, Doc, H1, H2, P, List, Li, ref } from "tskb";
 
 // ─── Registry ─────────────────────────────────────────────────────────────────
 
@@ -69,8 +69,6 @@ export default (
       header report what the run was actually given.
     </P>
 
-    <Relation from={OmModule} to={ResolveArgsExport} label="fills declared args via" />
-
     <H2>Filling one field</H2>
     <P>Each field is filled from the first of these that can answer, in order:</P>
     <List>
@@ -94,12 +92,6 @@ export default (
         <strong>Fail.</strong> {MissingArgsErrorExport}, naming every field still blocking at once.
       </Li>
     </List>
-
-    <Relation
-      from={ResolveArgsExport}
-      to={MissingArgsErrorExport}
-      label="throws when nothing can answer"
-    />
 
     <H2>The non-interactive guard</H2>
     <P>

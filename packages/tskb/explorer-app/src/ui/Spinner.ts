@@ -29,7 +29,7 @@ export function showNodeSpinner(
   track.setAttribute("cy", "0");
   track.setAttribute("r", String(size / 2));
   track.setAttribute("fill", "none");
-  track.setAttribute("stroke", "#1e293b");
+  track.setAttribute("class", "spin-track");
   track.setAttribute("stroke-width", "2");
 
   const arc = document.createElementNS(ns, "circle");
@@ -37,7 +37,7 @@ export function showNodeSpinner(
   arc.setAttribute("cy", "0");
   arc.setAttribute("r", String(size / 2));
   arc.setAttribute("fill", "none");
-  arc.setAttribute("stroke", "#1a76c2");
+  arc.setAttribute("class", "spin-arc");
   arc.setAttribute("stroke-width", "2");
   arc.setAttribute("stroke-dasharray", `${size * 0.8} ${size * 2}`);
   arc.setAttribute("stroke-linecap", "round");

@@ -1,16 +1,4 @@
-import {
-  type Folder,
-  type Module,
-  type Export,
-  Doc,
-  H1,
-  H2,
-  P,
-  List,
-  Li,
-  ref,
-  Relation,
-} from "tskb";
+import { type Folder, type Module, type Export, Doc, H1, P, List, Li, ref } from "tskb";
 
 declare global {
   namespace tskb {
@@ -74,31 +62,31 @@ const KnowledgeGraphExport = ref as tskb.Exports["KnowledgeGraph"];
 const FlowNodeExport = ref as tskb.Exports["FlowNode"];
 
 export default (
-  <Doc explains="How is the knowledge graph modeled and assembled from extracted data?">
-    <H1>Graph Module</H1>
+  <Doc explains="How does extracted data become the knowledge graph?">
+    <H1>Building the graph</H1>
     <P>
-      Located in {GraphFolder}. Takes extracted registry and documentation, produces a{" "}
-      {KnowledgeGraphExport}.
+      {GraphFolder} is the last part of the build. {BuildGraphExport} in {BuilderModule} takes the
+      extracted registry and docs and returns a {KnowledgeGraphExport}; {WriteSplitGraphExport} in{" "}
+      {WriterModule} writes it, one file per node type, so a command can load only what it needs.{" "}
+      {TypesModule} defines the shape.
     </P>
-
-    <H2>Modules</H2>
+    <P>Edges come from three places:</P>
     <List>
       <Li>
-        {TypesModule}: Defines the graph data model. Node types: FolderNode, ModuleNode, TermNode,
-        ExportNode, {FlowNodeExport}, DocNode. Edge types: references, belongs-to, contains,
-        related-to, flow-step. Top-level structure: {KnowledgeGraphExport} with nodes, edges, and
-        metadata.
+        <strong>The docs.</strong> What a doc mentions, the steps of its {FlowNodeExport}s, and its
+        relations.
       </Li>
       <Li>
-        {BuilderModule}: {BuildGraphExport} creates nodes from registry items and docs, then builds
-        edges — explicit references from docs and inferred hierarchy from folder paths
-        (contains/belongs-to).
+        <strong>The paths.</strong> Which folder holds which folder, module, or file. Nobody has to
+        write these down.
       </Li>
       <Li>
-        {WriterModule}: {WriteSplitGraphExport} takes the assembled graph and writes one JSON file
-        per node type into <code>.tskb/graph/</code>, plus a lightweight search index.
+        <strong>The source.</strong> Which module imports which.
       </Li>
     </List>
-    <Relation from={BuildGraphExport} to={KnowledgeGraphExport} label="assembles" />
+    <P>
+      Because imports are already edges, a relation in a doc is only worth writing when it says
+      something an import does not.
+    </P>
   </Doc>
 );

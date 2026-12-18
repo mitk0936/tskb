@@ -1,4 +1,4 @@
-import { type Module, type Export, Doc, H1, H2, P, Relation, ref } from "tskb";
+import { type Module, type Export, Doc, H1, H2, P, ref } from "tskb";
 
 // ─── Registry ─────────────────────────────────────────────────────────────────
 
@@ -15,13 +15,18 @@ declare global {
         type: typeof import("packages/tskb/explorer-app/src/components/nodes/index.js");
       }>;
 
+      "explorer.spa.node-title": Module<{
+        desc: "What a node is called and which colour its kind has, the same in the map, the outline and the panel.";
+        type: typeof import("packages/tskb/explorer-app/src/components/nodes/title.js");
+      }>;
+
       "explorer.spa.edge-renderer": Module<{
         desc: "Draws the edges between nodes on the canvas.";
         type: typeof import("packages/tskb/explorer-app/src/components/edges/EdgeRenderer.js");
       }>;
 
       "explorer.spa.boundary-renderer": Module<{
-        desc: "Draws an outline around nodes that share a boundary.";
+        desc: "Draws the boundary boxes on the map.";
         type: typeof import("packages/tskb/explorer-app/src/components/BoundaryRenderer.js");
       }>;
     }
@@ -33,8 +38,8 @@ declare global {
       }>;
 
       "explorer.spa.exportDisplayLabel": Export<{
-        desc: "Label for an export card or reference: appends (...) to functions and {...} to classes, from the export's morphology summary.";
-        type: typeof import("packages/tskb/explorer-app/src/components/nodes/base.js").exportDisplayLabel;
+        desc: "Name of an export as the explorer shows it, marked as a function or a class.";
+        type: typeof import("packages/tskb/explorer-app/src/components/nodes/title.js").exportDisplayLabel;
       }>;
 
       "explorer.spa.createNodeRenderer": Export<{
@@ -53,7 +58,7 @@ declare global {
       }>;
 
       "explorer.spa.renderBoundaryGroups": Export<{
-        desc: "Draws an outline around the nodes that belong to each boundary.";
+        desc: "Draws one labelled box per boundary.";
         type: typeof import("packages/tskb/explorer-app/src/components/BoundaryRenderer.js").renderBoundaryGroups;
       }>;
     }
@@ -66,13 +71,11 @@ const NodeBaseModule = ref as tskb.Modules["explorer.spa.node-base"];
 const NodeIndexModule = ref as tskb.Modules["explorer.spa.node-index"];
 const EdgeRendererModule = ref as tskb.Modules["explorer.spa.edge-renderer"];
 const BoundaryRendererModule = ref as tskb.Modules["explorer.spa.boundary-renderer"];
+const NodeTitleModule = ref as tskb.Modules["explorer.spa.node-title"];
 const LaneEngineModule = ref as tskb.Modules["explorer.spa.lane-engine"];
-const MainModule = ref as tskb.Modules["explorer.spa.main"];
 
 const BaseNodeRendererExport = ref as tskb.Exports["explorer.spa.BaseNodeRenderer"];
 const CreateNodeRendererExport = ref as tskb.Exports["explorer.spa.createNodeRenderer"];
-const BuildStructureLinksExport = ref as tskb.Exports["explorer.spa.buildStructureLinks"];
-const RenderStructureEdgesExport = ref as tskb.Exports["explorer.spa.renderStructureEdges"];
 const RenderBoundaryGroupsExport = ref as tskb.Exports["explorer.spa.renderBoundaryGroups"];
 
 const NodeComponentTerm = ref as tskb.Terms["nodeComponent"];
@@ -86,41 +89,34 @@ export default (
 
     <H2>Node components</H2>
     <P>
-      {NodeIndexModule} is the extension point for node rendering: {CreateNodeRendererExport}{" "}
-      accepts all interaction callbacks and returns a {NodeComponentTerm}. Currently always
-      delegates to {BaseNodeRendererExport}; add a type-dispatch switch here when a node type needs
-      its own renderer. {NodeBaseModule} defines the {NodeComponentTerm} interface and{" "}
-      {BaseNodeRendererExport} — the default renderer for all node types. Each node is an SVG{" "}
-      <code>&lt;g&gt;</code> containing a rounded-rect card, type icon, label, description,
-      edge-count badge, a <code>&lt;&gt;</code> code preview bubble (top-center), and a{" "}
-      <code>+</code> expand bubble (right edge). {GhostNodeTerm}s render as dashed transparent
-      placeholders showing only their filename.
+      {CreateNodeRendererExport} in {NodeIndexModule} returns the {NodeComponentTerm} that draws a
+      node. Today that is always {BaseNodeRendererExport} from {NodeBaseModule}; a node type that
+      needs its own look gets its own renderer there.
+    </P>
+    <P>
+      A card shows the node's name, a bar in the colour of its kind, and how many docs and flows
+      mention it. A button opens the code preview, and the pill on the right edge opens the
+      children. A {GhostNodeTerm} is dashed and shows only its name.
+    </P>
+    <P>
+      {NodeTitleModule} is the one place for names and kind colours. The colours themselves are
+      defined in the stylesheet, so switching between the dark and the light theme needs no new
+      render.
     </P>
 
     <H2>Edges</H2>
     <P>
-      {EdgeRendererModule} derives parent→child links via {BuildStructureLinksExport} and draws them
-      as horizontal cubic-bezier SVG paths via {RenderStructureEdgesExport}. Ghost links (where
-      either endpoint has <code>detail._ghost = 'true'</code>) render with a dashed stroke and
-      reduced opacity. It also renders the labeled background bands for each lane.
+      {EdgeRendererModule} draws three things: lines from parent to child, arcs for the relations
+      and imports between nodes, and the lane titles. Arcs stay faint until one of their ends is
+      selected, because drawn at full strength they hide the cards.
     </P>
 
     <H2>Boundaries</H2>
     <P>
-      {BoundaryRendererModule} draws architectural boundary outlines. When a folder node carries{" "}
-      <code>detail.boundary</code>, all visible descendants (resolved by walking{" "}
-      <code>parentOf</code>) are grouped under that boundary name. {RenderBoundaryGroupsExport}{" "}
-      computes a convex hull over the bounding boxes of all member nodes, perturbs the hull points
-      with a seeded pseudo-random wobble (stable across re-renders), and smooths the result with{" "}
-      <code>d3.curveBasisClosed</code> for a hand-drawn look. The outline renders as a violet dashed
-      stroke with a near-transparent fill and a pill label at the top. All elements have{" "}
-      <code>pointer-events: none</code>.
+      A folder with <code>detail.boundary</code> starts a boundary that holds everything inside it.{" "}
+      {LaneEngineModule} reserves the room and computes the box; {BoundaryRendererModule} only draws
+      it, through {RenderBoundaryGroupsExport}. The label keeps a readable size when the map is
+      zoomed out. Boundaries ignore the mouse, so they never block a click on a card.
     </P>
-
-    <Relation from={NodeBaseModule} to={LaneEngineModule} label="sizes its cards from" />
-    <Relation from={EdgeRendererModule} to={LaneEngineModule} label="positions edges from" />
-    <Relation from={MainModule} to={NodeBaseModule} label="renders node cards with" />
-    <Relation from={MainModule} to={EdgeRendererModule} label="renders structure edges with" />
-    <Relation from={MainModule} to={BoundaryRendererModule} label="renders boundaries with" />
   </Doc>
 );

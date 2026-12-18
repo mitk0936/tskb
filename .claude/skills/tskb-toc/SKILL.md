@@ -13,11 +13,11 @@ The big-picture index of this repo. Load this whenever you start a task — it t
 ## Folder Structure
 
 - **__TSKB.ROOT__** (`.`) — The root directory (automatically added by tskb)
-  - **docs** (`docs`) — A folder that contains all the repo docs (.tskb.tsx) files. Uses its own ts configuration. [2 folders, 2 files]
-  - **packages** (`packages`) — A folder that contains independent packages in the repo (npm worskspace) [2 folders]
-    - **omkit** (`packages/omkit`) — The operational-model kit: a Node runtime for the workflows around your code (start servers, wait, watch, drive a browser, tear down) that narrates each run to disk. [3 folders, 6 files]
+  - **docs** (`docs`) — All the repo's docs (.tskb.tsx files), with their own tsconfig. [2 folders, 2 files]
+  - **packages** (`packages`) — The independent npm packages of this repo. [2 folders]
+    - **omkit** (`packages/omkit`) — The operational-model kit: a Node runtime for the workflows around your code (start servers, wait, watch, drive a browser, tear down) that narrates each run to disk. [3 folders, 7 files]
     - **TSKB.Package.Root** (`packages/tskb`) — The root folder of the package, with its package.json and main npm README.md [3 folders, 5 files]
-  - **references** (`references`) — A folder that contains git tracked references used for documentation illustration purposes, referenced on npm [1 folder, 4 files]
+  - **references** (`references`) — Images the READMEs show. [1 folder, 5 files]
   - **tests** (`tests`) — End-to-end tests for the tskb CLI. [1 folder]
     - **tests.e2e** (`tests/e2e`) — E2E test files that run the CLI and check its output. [1 folder, 9 files]
 
@@ -49,22 +49,19 @@ Constraint docs define architectural rules that **MUST** be followed when workin
 ## Essential Docs
 
 - `docs/src/omkit/client.tskb.tsx` — Why does every omkit frontend go through the client?
-- `docs/src/omkit/main.tskb.tsx` — What is omkit and what does it provide?
-- `docs/src/omkit/mcp.tskb.tsx` — What does omkit expose over MCP, and how does a client drive it?
-- `docs/src/omkit/skill.tskb.tsx` — How does omkit generate a skill file, and what does that file promise?
-- `docs/src/tskb/cli/logging.tskb.tsx` — How does tskb route log output across verbosity levels and streams?
-- `docs/src/tskb/core/typescript.tskb.tsx` — How does tskb create a TypeScript Program for static analysis without compiling?
-- `docs/src/tskb/explorer/explorer.tskb.tsx` — What is the tskb explorer and how does its data flow from CLI to browser?
-- `docs/src/tskb/main.tskb.tsx` — What is tskb and what does this package contain?
+- `docs/src/omkit/main.tskb.tsx` — What does omkit provide?
+- `docs/src/omkit/mcp.tskb.tsx` — What can an assistant do with a project through omkit's MCP server?
+- `docs/src/omkit/skill.tskb.tsx` — How does omkit generate the skill file an assistant reads first?
+- `docs/src/tskb/explorer/explorer.tskb.tsx` — How does the graph get from the CLI to the explorer in the browser?
+- `docs/src/tskb/main.tskb.tsx` — What does the tskb package contain?
 - `docs/src/tskb/primitives.tskb.tsx` — What primitives does tskb provide for writing documentation?
-- `docs/src/tskb/runtime/runtime.tskb.tsx` — What does the runtime module provide and what does it not do?
 - `docs/src/tskb/usage.tskb.tsx` — What's the typical workflow for setting up tskb in a repo?
 
-_Plus 39 supplementary docs available via `npx --no -- tskb docs --plain`._
+_Plus 47 supplementary docs available via `npx --no -- tskb docs --plain`._
 
 ## Externals
 
-- **d3** — Data-visualisation library used for layout, zoom, and SVG drawing. (url: https://d3js.org, kind: npm-package)
+- **d3** — Data-visualisation library used for zoom and SVG drawing. (url: https://d3js.org, kind: npm-package)
 - **debug** — Tiny namespaced logging library. Off by default, enabled per-namespace via the DEBUG env var (Node) or localStorage.debug (browser). (url: https://www.npmjs.com/package/debug, kind: package)
 - **modelcontextprotocol-sdk** — The official Model Context Protocol SDK. Provides the server, the stdio transport, and the request plumbing. Imported only under the mcp folder. (url: https://github.com/modelcontextprotocol/typescript-sdk, kind: npm-package)
 - **npm** — npm package registry where tskb is published. The package includes the CLI binary, library entry point, JSX runtime, and pre-built explorer SPA assets. (url: https://www.npmjs.com/package/tskb, kind: package-registry)
@@ -76,23 +73,11 @@ _Plus 39 supplementary docs available via `npx --no -- tskb docs --plain`._
 
 ## Flows
 
-- **build-pipeline** [essential] — The tskb build process: source files through extraction to knowledge graph outputs
-  cli.build → extractRegistry → extractDocs → buildGraph → writeSplitGraph
-- **router-setup** [essential] — Boot wiring: panel shell subscribes, view factory is registered for hash restore, hash sync starts
-  explorer.spa.ExplorerApp.mount → explorer.spa.DocPanel → explorer.spa.Router.registerView → explorer.spa.Router.init → explorer.spa.router → explorer.spa.DocPanel
-- **router-push** [essential] — Forward navigation: a chip click constructs a view, pushes it, the shell renders it, and the URL hash is updated
-  explorer.spa.ExplorerApp → explorer.spa.Router.push → explorer.spa.router → explorer.spa.DocPanel → explorer.spa.RefsView → explorer.spa.router
-- **router-hash-restore** [essential] — Browser back/forward or external hash change rebuilds the view from the URL
-  explorer.spa.router → explorer.spa.router → explorer.spa.router → explorer.spa.RefsView → explorer.spa.router → explorer.spa.DocPanel
-- **explorer-serve-flow** [essential] — Developer runs `tskb explore`: the CLI loads the graph, transforms it into chunks, starts an HTTP server, and the browser loads the SPA and fetches chunks on demand
-  explorer.explore → explorer.transformGraph → explorer.serveExplorer → explorer.spa.main → explorer.spa.lane-engine → explorer.spa.node-base
-- **explorer-export-flow** [essential] — Developer runs the explorer export command: the graph file is read, chunks are transformed in memory, then the pre-built SPA and chunk files are written to the output directory
-  explorer.explore → explorer.transformGraph → explorer.exportExplorer
-- **static-analysis** [essential] — `tskb build` invokes createProgram to set up TypeScript static analysis, then hands the Program to extraction and graph assembly
-  ts.createProgram → extraction.registry → extraction.documentation → graph.builder
-- **mcp-run-om** [essential] — An assistant asks the server to run an om: metadata comes from a discovery fork, the run is supervised through the client, and its record is served back as resources
-  omkit.mcp.server → omkit.mcp.tools → omkit.discoverRegistrations → omkit.createOmkitClient → omkit.mcp.progress → omkit.output.run-folder → omkit.mcp.resources
-- **omkit-run** [essential] — An om(name).run(body) call hosts a run: actions launch as nodes, the engine supervises them and the shared log, and the run folder captures the record
+- **build-pipeline** [essential] — Developer builds the docs: source files become the knowledge graph on disk
+  cli.build → ts.createProgram → extractRegistry → extractDocs → buildGraph → writeSplitGraph → cli.utils.skill-generator
+- **explorer-serve-flow** [essential] — Developer opens the explorer: the CLI serves the graph in pieces, and the browser loads and draws them
+  explorer.explore → explorer.serveExplorer → explorer.transformGraph → explorer.spa.main → explorer.spa.lane-engine → explorer.spa.node-base
+- **omkit-run** [essential] — A script starts an om: its actions run under supervision, and the run leaves a record on disk
   omkit.om → omkit.action → omkit.core.execution-tree → omkit.output.run-folder
 
-_Plus 19 supplementary flows available via `npx --no -- tskb flows --plain`._
+_Plus 29 supplementary flows available via `npx --no -- tskb flows --plain`._

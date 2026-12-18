@@ -1,5 +1,5 @@
-import { type Module, type Export, Doc, H1, H2, P, Flow, Step, Relation, Snippet, ref } from "tskb";
-import { panelRouter, RefsView } from "packages/tskb/explorer-app/src/router/index.js";
+import { type Module, type Export, Doc, H1, H2, P, Snippet, Flow, Step, Relation, ref } from "tskb";
+import { panelRouter, NodeView, RefsView } from "packages/tskb/explorer-app/src/router/index.js";
 import { DocPanel } from "packages/tskb/explorer-app/src/ui/DocPanel.js";
 
 // ─── Registry ─────────────────────────────────────────────────────────────────
@@ -10,12 +10,12 @@ declare global {
   namespace tskb {
     interface Modules {
       "explorer.spa.doc-panel": Module<{
-        desc: "Slide-in side panel host. Owns the chrome and renders whichever view the router has on top.";
+        desc: "Side panel host. Owns the chrome and renders whichever view the router has open.";
         type: typeof import("packages/tskb/explorer-app/src/ui/DocPanel.js");
       }>;
 
       "explorer.spa.router": Module<{
-        desc: "Panel router. Owns a stack of views and syncs the top of the stack to location.hash.";
+        desc: "Opens panel views as steps in the browser's history.";
         type: typeof import("packages/tskb/explorer-app/src/router/Router.js");
       }>;
 
@@ -34,23 +34,38 @@ declare global {
         type: typeof import("packages/tskb/explorer-app/src/router/views/RefsView.js");
       }>;
 
+      "explorer.spa.node-view": Module<{
+        desc: "Panel view with everything the graph knows about one node, of any kind.";
+        type: typeof import("packages/tskb/explorer-app/src/router/views/NodeView.js");
+      }>;
+
+      "explorer.spa.overview-view": Module<{
+        desc: "What the panel shows while nothing is selected: the docs to read first and the rules to follow.";
+        type: typeof import("packages/tskb/explorer-app/src/router/views/OverviewView.js");
+      }>;
+
+      "explorer.spa.details": Module<{
+        desc: "HTML builders for a collapsible section and for a list row that links to a node.";
+        type: typeof import("packages/tskb/explorer-app/src/router/components/Details.js");
+      }>;
+
       "explorer.spa.accordion": Module<{
-        desc: "HTML builder for the docs/flows accordion shared across panel views.";
+        desc: "Renders a list of docs or flows that open in place.";
         type: typeof import("packages/tskb/explorer-app/src/router/components/Accordion.js");
       }>;
 
       "explorer.spa.ref-links": Module<{
-        desc: "Wires hover, click and prefetch behavior on a.tskb-ref anchors inside panel views, and rewrites their text to short node labels.";
+        desc: "Makes the node links inside a view work.";
         type: typeof import("packages/tskb/explorer-app/src/router/components/RefLinks.js");
       }>;
 
       "explorer.spa.relations": Module<{
-        desc: "Turns the hidden Relation carrier spans in doc HTML into visible from/to chip blocks with a caption; hovering one highlights its arc on the canvas.";
+        desc: "Turns the relations in a doc into visible blocks.";
         type: typeof import("packages/tskb/explorer-app/src/router/components/Relations.js");
       }>;
 
       "explorer.spa.node-label": Module<{
-        desc: "Short display label for a node reference in the panel: file name for modules and files, name/ for folders.";
+        desc: "Short names for nodes, as the panel shows them.";
         type: typeof import("packages/tskb/explorer-app/src/router/components/NodeLabel.js");
       }>;
 
@@ -62,42 +77,47 @@ declare global {
 
     interface Exports {
       "explorer.spa.DocPanel": Export<{
-        desc: "Side panel shell. Subscribes to the router and delegates rendering entirely to the active view.";
+        desc: "The side panel. Shows whichever view the router has open.";
         type: typeof import("packages/tskb/explorer-app/src/ui/DocPanel.js").DocPanel;
       }>;
 
       "explorer.spa.Router": Export<{
-        desc: "Panel router class. Manages a view stack and optional location.hash sync.";
+        desc: "Opens panel views and finds the way back to them.";
         type: Router;
       }>;
 
       "explorer.spa.Router.registerView": Export<{
-        desc: "Registers a view class and its deps as a factory for hash restoration. The factory is only used when restoring a view from a URL fragment — normal navigation calls push() directly.";
+        desc: "Registers a view so it can be rebuilt from a URL.";
         type: InstanceType<Router>["registerView"];
       }>;
 
       "explorer.spa.Router.init": Export<{
-        desc: "Optionally starts location.hash sync and restores any view encoded in the current hash.";
+        desc: "Starts keeping the URL and the panel in step, and restores the view the URL names.";
         type: InstanceType<Router>["init"];
       }>;
 
       "explorer.spa.Router.push": Export<{
-        desc: "Pushes a view instance onto the stack, notifies subscribers, and writes the route to the URL hash. Skips identical-route pushes.";
+        desc: "Opens a view as a new step in the history.";
         type: InstanceType<Router>["push"];
       }>;
 
       "explorer.spa.Router.back": Export<{
-        desc: "Pops the top view off the stack, notifies subscribers, and rewrites the URL hash.";
+        desc: "Returns to the view before.";
         type: InstanceType<Router>["back"];
       }>;
 
       "explorer.spa.Router.close": Export<{
-        desc: "Empties the stack, notifies subscribers, and clears the URL hash.";
+        desc: "Closes the open view. Going back opens it again.";
         type: InstanceType<Router>["close"];
       }>;
 
+      "explorer.spa.Router.rewrite": Export<{
+        desc: "Puts the open view's changed address in the URL.";
+        type: InstanceType<Router>["rewrite"];
+      }>;
+
       "explorer.spa.Router.refresh": Export<{
-        desc: "Re-notifies subscribers without changing the stack. Used after the store loads new chunks so a hash-restored view repaints with real data.";
+        desc: "Renders the current view again, for example when its data has arrived.";
         type: InstanceType<Router>["refresh"];
       }>;
 
@@ -107,8 +127,18 @@ declare global {
       }>;
 
       "explorer.spa.RefsView": Export<{
-        desc: "View that lists docs or flows referencing a given node. Instantiated per navigation with nodeId, kind, and deps.";
+        desc: "View that lists the docs or flows that mention a node.";
         type: typeof import("packages/tskb/explorer-app/src/router/views/RefsView.js").RefsView;
+      }>;
+
+      "explorer.spa.NodeView": Export<{
+        desc: "View that shows one node: what it is, its content, and what it is connected to.";
+        type: typeof import("packages/tskb/explorer-app/src/router/views/NodeView.js").NodeView;
+      }>;
+
+      "explorer.spa.OverviewView": Export<{
+        desc: "The resting view of the panel.";
+        type: typeof import("packages/tskb/explorer-app/src/router/views/OverviewView.js").OverviewView;
       }>;
 
       "explorer.spa.renderAccordion": Export<{
@@ -117,17 +147,17 @@ declare global {
       }>;
 
       "explorer.spa.wireRefs": Export<{
-        desc: "Attaches hover, click and prefetch handlers to every a.tskb-ref under a root element, and relabels each anchor with its node's short display label.";
+        desc: "Makes the node links under an element work: names, hover cards, and clicks.";
         type: typeof import("packages/tskb/explorer-app/src/router/components/RefLinks.js").wireRefs;
       }>;
 
       "explorer.spa.enhanceRelations": Export<{
-        desc: "Rebuilds every span.tskb-relation under a root element into two node chips joined by a bracket and caption. Call before wireRefs so the chips get wired and labelled.";
+        desc: "Turns the relations under an element into visible blocks that name both nodes.";
         type: typeof import("packages/tskb/explorer-app/src/router/components/Relations.js").enhanceRelations;
       }>;
 
       "explorer.spa.shortNodeLabel": Export<{
-        desc: "Maps a node kind and its display path to the short label the panel shows: `Router.ts`, `router/index.ts`, `views/`; other kinds pass through.";
+        desc: "Short name of a node, as the panel shows it.";
         type: typeof import("packages/tskb/explorer-app/src/router/components/NodeLabel.js").shortNodeLabel;
       }>;
 
@@ -144,22 +174,26 @@ declare global {
 const DocPanelModule = ref as tskb.Modules["explorer.spa.doc-panel"];
 const RouterModule = ref as tskb.Modules["explorer.spa.router"];
 const RouterTypesModule = ref as tskb.Modules["explorer.spa.router-types"];
-const RefsViewModule = ref as tskb.Modules["explorer.spa.refs-view"];
+const NodeViewModule = ref as tskb.Modules["explorer.spa.node-view"];
+const DetailsModule = ref as tskb.Modules["explorer.spa.details"];
 const AccordionModule = ref as tskb.Modules["explorer.spa.accordion"];
 const RefLinksModule = ref as tskb.Modules["explorer.spa.ref-links"];
 const NodeLabelModule = ref as tskb.Modules["explorer.spa.node-label"];
 const RelationsModule = ref as tskb.Modules["explorer.spa.relations"];
+const TermCardModule = ref as tskb.Modules["explorer.spa.term-card"];
 const DomTooltipModule = ref as tskb.Modules["explorer.spa.dom-tooltip"];
-const MainModule = ref as tskb.Modules["explorer.spa.main"];
 
 const DocPanelExport = ref as tskb.Exports["explorer.spa.DocPanel"];
 const RouterExport = ref as tskb.Exports["explorer.spa.Router"];
 const RegisterViewExport = ref as tskb.Exports["explorer.spa.Router.registerView"];
 const InitExport = ref as tskb.Exports["explorer.spa.Router.init"];
 const PushExport = ref as tskb.Exports["explorer.spa.Router.push"];
+const RewriteExport = ref as tskb.Exports["explorer.spa.Router.rewrite"];
 const RefreshExport = ref as tskb.Exports["explorer.spa.Router.refresh"];
 const PanelRouterExport = ref as tskb.Exports["explorer.spa.panelRouter"];
 const RefsViewExport = ref as tskb.Exports["explorer.spa.RefsView"];
+const NodeViewExport = ref as tskb.Exports["explorer.spa.NodeView"];
+const OverviewViewExport = ref as tskb.Exports["explorer.spa.OverviewView"];
 const RenderAccordionExport = ref as tskb.Exports["explorer.spa.renderAccordion"];
 const WireRefsExport = ref as tskb.Exports["explorer.spa.wireRefs"];
 const ShortNodeLabelExport = ref as tskb.Exports["explorer.spa.shortNodeLabel"];
@@ -168,8 +202,8 @@ const ExportDisplayLabelExport = ref as tskb.Exports["explorer.spa.exportDisplay
 const NodeRefHooksExport = ref as tskb.Exports["explorer.spa.NodeRefHooks"];
 
 const MountExport = ref as tskb.Exports["explorer.spa.ExplorerApp.mount"];
-const ExplorerAppExport = ref as tskb.Exports["explorer.spa.ExplorerApp"];
 const LoadInitialDataExport = ref as tskb.Exports["explorer.spa.ExplorerApp.loadInitialData"];
+const SelectNodeExport = ref as tskb.Exports["explorer.spa.ExplorerApp.selectNode"];
 
 // ─── Documentation ────────────────────────────────────────────────────────────
 
@@ -179,20 +213,28 @@ export default (
 
     <H2>Panel host</H2>
     <P>
-      {DocPanelExport} in {DocPanelModule} is the detail side panel. It is a thin shell — it
-      subscribes to {PanelRouterExport} and, on each stack change, clears its header and body slots
-      then delegates rendering entirely to the active <code>View</code>. It owns no view-specific
-      markup, no deps, and no wiring logic.
+      {DocPanelExport} in {DocPanelModule} is only a frame. It shows whichever view{" "}
+      {PanelRouterExport} has open and leaves the content to that view.
+    </P>
+
+    <P>
+      Two views can be opened. {NodeViewExport} shows one node and is what selecting anything opens.{" "}
+      {RefsViewExport} lists the docs or flows that mention a node. With nothing open the panel
+      shows {OverviewViewExport}, its resting view. That one has no address and is not registered
+      with the router.
     </P>
 
     <H2>Router and views</H2>
     <P>
-      {RouterExport} maintains a stack of <code>View</code> instances. Callers construct a view with
-      its own deps and call <code>push(view)</code>; the router appends it to the stack, notifies
-      subscribers, and (when hash sync is on) writes the route to <code>location.hash</code>.{" "}
-      {RegisterViewExport} serves a separate purpose: it binds a factory closure used only for hash
-      restoration — when <code>hashchange</code> fires the router calls the factory to reconstruct a
-      view from the URL fragment without needing a caller.
+      To open something, make a view and push it. {RouterExport} adds it to the browser's own
+      history, so the Back button of the panel and the one of the browser do the same thing.
+    </P>
+    <P>
+      Going back, opening a link and reloading all build the view again from its address; no old
+      view is kept. {RegisterViewExport} tells the router how. So everything the reader can change
+      inside a view has to be part of its address. {RefsViewExport} puts the doc being read in it
+      and calls {RewriteExport} when that changes. Without that, going back would show the first doc
+      of the list and not the one the reader left.
     </P>
     <P>Boot wiring (run once in mount):</P>
     <Snippet
@@ -201,149 +243,109 @@ export default (
           getNode: () => undefined,
           getRefsFor: () => [],
           onNodeRef: () => {},
+          onPointAt: () => false,
           onNodeHighlight: () => {},
           onNodePrefetch: async () => {},
+          onRelationHighlight: () => {},
+          getRefMeta: () => undefined,
+          getLinks: () => [],
+          getChildren: () => [],
+          onShowOnMap: () => {},
+          onPassage: () => {},
+          onStep: () => {},
+          onAddressChange: () => panelRouter.rewrite(),
+          onViewReady: () => {},
         };
 
-        // Shell subscribes — every stack change re-renders the panel
+        // Shell subscribes — every view change re-renders the panel
         new DocPanel(panelRouter);
 
-        // Bind deps into a factory closure for hash restoration only
+        // Bind deps into a factory closure, for building views from their address
         panelRouter.registerView(RefsView, deps);
+        panelRouter.registerView(NodeView, deps);
 
-        // Start hash sync; restores any view encoded in location.hash
-        panelRouter.init({ syncHash: true });
+        // Follow the history; opens the view the address names
+        panelRouter.init();
       }}
     />
-    <P>
-      Each view is instantiated fresh per navigation with its own <code>nodeId</code>, kind, and{" "}
-      {NodeRefHooksExport} — immutable after construction. Shared types (<code>View</code>,{" "}
-      <code>ViewContext</code>) live in {RouterTypesModule}.
-    </P>
+    <P>The contract a view has to meet is in {RouterTypesModule}.</P>
 
     <H2>Reusable components</H2>
     <P>
-      {RenderAccordionExport} in {AccordionModule} produces the <code>{"<details>"}</code> accordion
-      markup shared across views. {WireRefsExport} in {RefLinksModule} attaches the
-      hover/click/prefetch behavior to every <code>a.tskb-ref</code> under a root element. Views
-      call {WireRefsExport} themselves at the end of each render — {DocPanelModule} has no knowledge
-      of it. Hover shows a {DomTooltipModule} with the node's path, type color, and description; if
-      the node's chunk isn't loaded yet, a background prefetch fires and the tooltip updates in
-      place when data arrives.
+      {RenderAccordionExport} in {AccordionModule} shows docs or flows that open in place, and{" "}
+      {DetailsModule} builds the sections of {NodeViewModule}. {WireRefsExport} in {RefLinksModule}{" "}
+      makes node links work: names, hover cards from {DomTooltipModule}, and clicks. Views call it
+      themselves at the end of each render.
     </P>
+    <P>
+      Views made for reading (a doc, a flow, a list of them) pass <code>keepOpen</code> to{" "}
+      {WireRefsExport}. The first click on a piece of code then only points at it in the graph and
+      on the map; a second click opens its details. Docs and flows open right away. A term never
+      opens: {TermCardModule} explains it next to the word.
+    </P>
+    <P>
+      A view whose node is not loaded yet starts the load while it renders, then calls{" "}
+      <code>onViewReady</code> from {NodeRefHooksExport} to be rendered again.
+    </P>
+
     <H2>Relations</H2>
     <P>
-      A doc's <code>{"<Relation>"}</code> elements reach the browser as empty{" "}
-      <code>span.tskb-relation</code> carriers (<code>data-from</code>, <code>data-to</code>,{" "}
-      <code>data-label</code>, plus a pre-computed type and display path per end).{" "}
-      {EnhanceRelationsExport} in {RelationsModule} rebuilds each carrier into a visible block: the
-      from and to nodes stacked as <code>a.tskb-ref</code> chips, joined by a bracket to the
-      relation's caption. Views call it before {WireRefsExport}, so the chips get the same click,
-      hover and labelling as any other ref. Hovering a block highlights the matching relation arc on
-      the canvas through the <code>onRelationHighlight</code> hook of {NodeRefHooksExport}.
+      A relation in a doc reaches the browser as an empty marker with the two nodes and the label.{" "}
+      {EnhanceRelationsExport} in {RelationsModule} turns it into a visible block, and hovering that
+      block highlights the arc on the map. Call it before {WireRefsExport}, which then treats the
+      two nodes like any other link.
     </P>
 
     <H2>Reference labels</H2>
     <P>
-      {WireRefsExport} also rewrites each anchor's text to a short, meaningful label — never the
-      registry key. Exports go through {ExportDisplayLabelExport} (<code>Router {"{...}"}</code>,{" "}
-      <code>mount(...)</code>); modules, files and folders go through {ShortNodeLabelExport} in{" "}
-      {NodeLabelModule}, which keeps the last path segment (<code>Router.ts</code>,{" "}
-      <code>views/</code>) and the parent for <code>index.*</code> files. The full path stays on the
-      anchor's <code>title</code> and in the hover tooltip. Anchors whose node isn't loaded fall
-      back to the <code>data-node-type</code> / <code>data-node-display</code> attributes the build
-      pre-computed (a path for module, file and folder refs, and — for flow steps — the same fields
-      inside the flow's <code>stepsJson</code>). Export labels exist only on the node, so export
-      anchors without a loaded node are prefetched and relabelled in place once their chunk lands;
-      the panel body is not re-rendered, so open accordions survive.
+      A link shows a short name, never a registry key. {ExportDisplayLabelExport} names exports, and{" "}
+      {ShortNodeLabelExport} in {NodeLabelModule} names the rest after the last part of their path.
+      The full path is in the hover card. When a name is only known after the node has loaded, the
+      link alone is updated, so what the reader has opened stays open.
     </P>
 
     <Relation from={DocPanelModule} to={RouterModule} label="subscribes to" />
-    <Relation from={RouterModule} to={RouterTypesModule} label="implements types from" />
-    <Relation from={RefsViewModule} to={AccordionModule} label="renders body via" />
-    <Relation from={RefsViewModule} to={RefLinksModule} label="wires anchors via" />
-    <Relation from={RefsViewModule} to={RelationsModule} label="renders Relation blocks via" />
-    <Relation
-      from={RefLinksModule}
-      to={NodeLabelModule}
-      label="shortens module/file/folder labels with"
-    />
-    <Relation from={MainModule} to={DocPanelModule} label="opens on node select or chip click" />
-    <Relation
-      from={MainModule}
-      to={RouterModule}
-      label="registers view factories and starts hash sync"
-    />
 
     <Flow
       name="router-setup"
-      desc="Boot wiring: panel shell subscribes, view factory is registered for hash restore, hash sync starts"
-      priority="essential"
+      desc="The page loads: the panel connects to the router, and the view named by the URL is restored"
     >
-      <Step
-        node={MountExport}
-        label="sets up the panel router after canvas and renderer are ready"
-      />
-      <Step
-        node={DocPanelExport}
-        label="the panel shell subscribes so every stack change re-renders it"
-      />
-      <Step node={RegisterViewExport} label="registers the view factory for hash restore" />
-      <Step node={InitExport} label="starts hash sync and restores any view in the current hash" />
-      <Step node={RouterModule} label="rebuilds the view from the current hash, if any" />
-      <Step node={DocPanelExport} label="renders the restored view's header and body" />
+      <Step node={MountExport} label="sets up the panel" />
+      <Step node={DocPanelExport} label="starts following the router" />
+      <Step node={RegisterViewExport} label="tells the router how to rebuild each view" />
+      <Step node={InitExport} label="opens the view the URL names, if any" />
     </Flow>
 
     <Flow
       name="router-push"
-      desc="Forward navigation: a chip click constructs a view, pushes it, the shell renders it, and the URL hash is updated"
-      priority="essential"
+      desc="The reader opens something: its view becomes a new step in the history, and the panel shows it"
     >
-      <Step node={ExplorerAppExport} label="a chip click constructs a refs view" />
-      <Step node={PushExport} label="pushes the view onto the stack, skipping duplicate routes" />
-      <Step node={RouterModule} label="notifies subscribers of the new top-of-stack" />
-      <Step node={DocPanelExport} label="renders the pushed view's header and body" />
-      <Step node={RefsViewExport} label="writes its HTML and wires its ref links" />
-      <Step
-        node={RouterModule}
-        label="writes the route to the URL hash, suppressing its own echo"
-      />
+      <Step node={SelectNodeExport} label="makes a view for the picked node" />
+      <Step node={PushExport} label="adds it to the history, with its address" />
+      <Step node={DocPanelExport} label="clears the panel and asks the view to render" />
+      <Step node={NodeViewExport} label="writes its content" />
+      <Step node={WireRefsExport} label="makes the links in it work" />
     </Flow>
 
     <Flow
       name="router-hash-restore"
-      desc="Browser back/forward or external hash change rebuilds the view from the URL"
-      priority="essential"
+      desc="The reader goes back, forward, or opens a link: the view is rebuilt from the URL"
     >
-      <Step node={RouterModule} label="a hash change fires, ignoring the router's own echo" />
-      <Step node={RouterModule} label="restores from the hash; an empty hash clears the stack" />
-      <Step node={RouterModule} label="parses the route and looks up the registered factory" />
+      <Step node={RouterModule} label="sees the new address and finds the matching kind of view" />
       <Step
-        node={RefsViewExport}
-        label="decodes the route into a fresh view, or null if malformed"
+        node={NodeViewExport}
+        label="is made again from the URL, or refused if the URL makes no sense"
       />
-      <Step
-        node={RouterModule}
-        label="drains the existing stack and replaces it with the restored view"
-      />
-      <Step
-        node={DocPanelExport}
-        label="paints the restored view, even if its chunk hasn't loaded yet"
-      />
+      <Step node={DocPanelExport} label="shows it, even while its data is still loading" />
     </Flow>
 
     <Flow
       name="router-refresh-after-load"
-      desc="A hash-restored view that painted with placeholder labels repaints once the meta chunk arrives"
-      priority="supplementary"
+      desc="A view opened from a link was shown before its data; it is shown again once the data arrives"
     >
-      <Step
-        node={LoadInitialDataExport}
-        label="the meta chunk arrives and is written to the store"
-      />
-      <Step node={RefreshExport} label="re-notifies subscribers without changing the stack" />
-      <Step node={RouterModule} label="fans the same top-of-stack view out to subscribers" />
-      <Step node={DocPanelExport} label="repaints the view, now resolving real labels" />
+      <Step node={LoadInitialDataExport} label="receives the data" />
+      <Step node={RefreshExport} label="asks for the same view again" />
+      <Step node={DocPanelExport} label="shows it, now complete" />
     </Flow>
   </Doc>
 );

@@ -9,9 +9,9 @@ import {
   P,
   List,
   Li,
-  Relation,
   Flow,
   Step,
+  Relation,
   ref,
 } from "tskb";
 
@@ -28,7 +28,7 @@ declare global {
 
     interface Modules {
       "omkit.skill.model": Module<{
-        desc: "Folds the discovery fork's registrations and the AST scan into one sorted model, and hashes it — the hash that detects drift.";
+        desc: "What the skill file says, as sorted data, with the hash that shows drift.";
         type: typeof import("packages/omkit/src/skill/model.js");
       }>;
 
@@ -38,7 +38,7 @@ declare global {
       }>;
 
       "omkit.skill.file": Module<{
-        desc: "The only I/O in the layer: reads back the authored description and the previous hash, and writes the file with its directories.";
+        desc: "Reads and writes the skill file. The only module in the layer that touches the disk.";
         type: typeof import("packages/omkit/src/skill/file.js");
       }>;
 
@@ -53,12 +53,12 @@ declare global {
       }>;
 
       "omkit.cli.commands.skill": Module<{
-        desc: "The `omkit skill` adapter: discovers, builds the model, preserves the description, then writes or reports drift under --check.";
+        desc: "The `omkit skill` command: writes the skill file, or reports that it is out of date.";
         type: typeof import("packages/omkit/src/cli/commands/skill.js");
       }>;
 
       "omkit.cli.commands.ls": Module<{
-        desc: "The `omkit ls` renderer: the AST scan by default, plus declared summaries and exposure markers under --describe.";
+        desc: "The `omkit ls` command: lists the oms and actions of a project.";
         type: typeof import("packages/omkit/src/cli/commands/ls.js");
       }>;
     }
@@ -91,7 +91,7 @@ declare global {
     }
 
     interface Terms {
-      "registry-hash": Term<"Eight hex characters over a project's registration data — names, paths, summaries, modes, argument schemas, and outlines — carried in the generated file's header. Deliberately not a hash of the rendered markdown, so reformatting the file is not drift while an edited om is.">;
+      "registry-hash": Term<"A short hash over what a project's oms and actions declare, carried in the generated skill file. It covers the data, not the markdown, so reformatting the file is not drift while an edited om is.">;
       "calls-outline": Term<"The list of steps shown under a workflow, read statically from its body rather than from a run. A conditional call appears unconditionally, a loop appears once, a dynamically chosen action does not appear, and a call inside a helper is invisible.">;
     }
   }
@@ -131,7 +131,7 @@ const DiscoveryFork = ref as tskb.Terms["discovery-fork"];
 
 export default (
   <Doc
-    explains="How does omkit generate a skill file, and what does that file promise?"
+    explains="How does omkit generate the skill file an assistant reads first?"
     priority="essential"
   >
     <H1>The generated skill — what this repo can run, before the first call</H1>
@@ -233,26 +233,19 @@ export default (
 
     <Flow
       name="omkit-skill-generation"
-      desc="`omkit skill` generates the runnable-workflow map: the fork reports what each om declares, the AST scan supplies the outline, and the model is hashed, rendered, and written"
-      priority="supplementary"
+      desc="Developer generates the skill file: what the oms declare and what their source shows are joined and written as one map"
     >
-      <Step node={SkillCommand} label="resolves the project root and asks the client" />
+      <Step node={SkillCommand} label="starts the generation for one project" />
       <Step node={DiscoverRegistrations} label="forks to read summaries, exposure, and schemas" />
       <Step node={OutlineBody} label="reads each body statically for its tagged steps" />
       <Step node={BuildSkillModel} label="keeps the exposed entries, sorts them, and hashes" />
       <Step node={ReadExisting} label="recovers the authored description and the previous hash" />
       <Step node={RenderSkill} label="renders the markdown deterministically" />
-      <Step node={SkillFile} label="writes it, or --check reports the drift instead" />
+      <Step node={SkillFile} label="writes the file, or reports that it is out of date" />
     </Flow>
 
     <Relation from={SkillFolder} to={RegistrationSetType} label="reads its content from" />
-    <Relation from={SkillCommand} to={SkillIndex} label="drives" />
-    <Relation
-      from={LsCommand}
-      to={RegistrationSetType}
-      label="renders summaries from, under --describe"
-    />
+    <Relation from={LsCommand} to={RegistrationSetType} label="shows summaries from" />
     <Relation from={SkillModelModule} to={CallsOutline} label="carries, without promising" />
-    <Relation from={SkillModelModule} to={ByNesting} label="orders oms with" />
   </Doc>
 );

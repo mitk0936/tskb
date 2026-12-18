@@ -1,15 +1,4 @@
-import {
-  type Folder,
-  type Module,
-  type External,
-  type Term,
-  Doc,
-  H1,
-  H2,
-  P,
-  Relation,
-  ref,
-} from "tskb";
+import { type Folder, type External, type Term, Doc, H1, P, Relation, ref } from "tskb";
 
 // ─── Registry ─────────────────────────────────────────────────────────────────
 
@@ -45,6 +34,11 @@ declare global {
         path: "packages/tskb/explorer-app/src/layout";
       }>;
 
+      "tskb.explorer.app.graph-view": Folder<{
+        desc: "The graph view: what is connected to what.";
+        path: "packages/tskb/explorer-app/src/graph-view";
+      }>;
+
       "tskb.explorer.app.store": Folder<{
         desc: "Holds the loaded graph data for the SPA.";
         path: "packages/tskb/explorer-app/src/store";
@@ -65,6 +59,11 @@ declare global {
         path: "packages/tskb/explorer-app/src/router/components";
       }>;
 
+      "tskb.explorer.app.search": Folder<{
+        desc: "Search ranking for the explorer.";
+        path: "packages/tskb/explorer-app/src/search";
+      }>;
+
       "tskb.explorer.app.workers": Folder<{
         desc: "Web Workers for the explorer SPA.";
         path: "packages/tskb/explorer-app/src/workers";
@@ -75,7 +74,7 @@ declare global {
 
     interface Externals {
       d3: External<{
-        desc: "Data-visualisation library used for layout, zoom, and SVG drawing.";
+        desc: "Data-visualisation library used for zoom and SVG drawing.";
         url: "https://d3js.org";
         kind: "npm-package";
       }>;
@@ -90,24 +89,12 @@ declare global {
 
     interface Terms {
       knowledgeChunk: Term<"A JSON piece of the graph the SPA loads on demand. The meta chunk holds top-level info; one folder chunk per folder holds its contents.">;
-      explorerLane: Term<"A horizontal band on the explorer canvas. Lanes group different kinds of nodes side by side.">;
+      explorerLane: Term<"A horizontal band on the explorer canvas. One lane holds the code structure, one the external dependencies.">;
       nodeComponent: Term<"The interface a node type implements to render itself on the canvas.">;
       lruChunkCache: Term<"A bounded cache inside the SPA. Keeps recently loaded chunks; drops the oldest when full.">;
-      explorerStaticExport: Term<"A self-contained explorer folder that opens directly from the file system, no server needed.">;
+      explorerStaticExport: Term<"A folder with the explorer and its data that any web server can serve. It needs no tskb server.">;
       ghostNode: Term<"A placeholder node for a folder or file that exists on disk but isn't declared in the graph. Drawn as a faded card.">;
-      searchIndexChunk: Term<"A flat array of all graph nodes with just the fields needed for search (id, type, label, description, path). Served at /chunks/search-index.json and fetched once by the search worker.">;
-    }
-
-    interface Modules {
-      "explorer.spa.search-worker": Module<{
-        desc: "Web Worker that loads the search index and runs Fuse.js queries off the main thread. Queries posted before the index is loaded are answered once it is.";
-        type: typeof import("packages/tskb/explorer-app/src/workers/search.worker.js");
-      }>;
-
-      "explorer.spa.search-url": Module<{
-        desc: "Reads and writes the search query in the URL's `q` param, leaving the panel router's hash alone.";
-        type: typeof import("packages/tskb/explorer-app/src/ui/search-url.js");
-      }>;
+      searchIndexChunk: Term<"All graph nodes with just the fields search needs. The search worker loads it once.">;
     }
   }
 }
@@ -116,86 +103,42 @@ declare global {
 
 const D3External = ref as tskb.Externals["d3"];
 const ViteExternal = ref as tskb.Externals["vite"];
-const LayoutFolder = ref as tskb.Folders["tskb.explorer.app.layout"];
 const ComponentsFolder = ref as tskb.Folders["tskb.explorer.app.components"];
 const ExplorerCoreFolder = ref as tskb.Folders["tskb.explorer.core"];
 const ExplorerAppFolder = ref as tskb.Folders["tskb.explorer.app"];
 const TransformModule = ref as tskb.Modules["explorer.transform"];
 const ServerModule = ref as tskb.Modules["explorer.server"];
 const ExportModule = ref as tskb.Modules["explorer.export"];
-const SearchWorkerModule = ref as tskb.Modules["explorer.spa.search-worker"];
-const SearchUrlModule = ref as tskb.Modules["explorer.spa.search-url"];
-const MainModule = ref as tskb.Modules["explorer.spa.main"];
-const TransformGraphExport = ref as tskb.Exports["explorer.transformGraph"];
-const ServeExplorerExport = ref as tskb.Exports["explorer.serveExplorer"];
-const ExportExplorerExport = ref as tskb.Exports["explorer.exportExplorer"];
-const ViteConfigModule = ref as tskb.Modules["explorer.app.vite-config"];
 const KnowledgeChunk = ref as tskb.Terms["knowledgeChunk"];
-const SearchIndexChunk = ref as tskb.Terms["searchIndexChunk"];
 const ExplorerStaticExport = ref as tskb.Terms["explorerStaticExport"];
 
 // ─── Documentation ────────────────────────────────────────────────────────────
 
 export default (
   <Doc
-    explains="What is the tskb explorer and how does its data flow from CLI to browser?"
+    explains="How does the graph get from the CLI to the explorer in the browser?"
     priority="essential"
   >
     <H1>Explorer</H1>
     <P>
-      The explorer is a D3-powered SPA that renders the knowledge graph as a visual, interactive
-      diagram. It opens via <code>tskb explore</code> (local HTTP server) or exports to a
-      self-contained static folder via <code>tskb explore --export</code>.
+      The explorer shows the knowledge graph as a map you can open, search, and read. It has two
+      halves. {ExplorerCoreFolder} runs in the CLI and prepares the data. {ExplorerAppFolder} runs
+      in the browser and draws it. They meet only at the {KnowledgeChunk}: change its shape, and you
+      change both.
     </P>
     <P>
-      The implementation splits into two layers: the CLI-side layer in {ExplorerCoreFolder} (graph
-      transform, HTTP server, static export) and the Vite SPA in {ExplorerAppFolder} (D3 canvas,
-      chunk loading, layout, node components).
-    </P>
-
-    <H2>CLI layer</H2>
-    <P>
-      The CLI layer has three focused modules, each with its own doc. In short: {TransformModule} (
-      {TransformGraphExport}) turns the graph into {KnowledgeChunk}s plus a {SearchIndexChunk};{" "}
-      {ServerModule} ({ServeExplorerExport}) serves those chunks over HTTP; {ExportModule} (
-      {ExportExplorerExport}) writes them next to the SPA assets as an {ExplorerStaticExport}.
+      {TransformModule} cuts the graph into chunks. Then {ServerModule} serves them live, or{" "}
+      {ExportModule} writes them out as an {ExplorerStaticExport}. The browser cannot tell the
+      difference, apart from the live reload.
     </P>
     <Relation from={TransformModule} to={KnowledgeChunk} label="produces" />
-    <Relation from={ServerModule} to={KnowledgeChunk} label="serves over HTTP" />
+    <Relation from={ServerModule} to={KnowledgeChunk} label="serves" />
     <Relation from={ExportModule} to={ExplorerStaticExport} label="writes" />
-
-    <H2>Browser search</H2>
-    <P>
-      {SearchWorkerModule} runs in a Web Worker so search never blocks the UI: it loads the{" "}
-      {SearchIndexChunk}, then answers queries the main thread posts with a ranked list of matching
-      node IDs that the render loop uses to dim the rest. A query posted before the index has loaded
-      waits for it rather than returning nothing.
-    </P>
-    <P>
-      The active query is mirrored into the URL as <code>?q=…</code> by {SearchUrlModule}, so a
-      reload or a shared link lands on the same result set: {MainModule} re-runs the query once the
-      meta chunk is in, since the results expand the canvas down to the matches. The param is
-      written with <code>replaceState</code> and lives beside the panel router's hash — back and
-      forward stay about panel views, not past searches; clearing the search removes it.
-    </P>
-    <Relation from={SearchWorkerModule} to={SearchIndexChunk} label="searches" />
-    <Relation from={MainModule} to={SearchUrlModule} label="mirrors the query into ?q= via" />
-
-    <Relation from={LayoutFolder} to={D3External} label="positions nodes with" />
-    <Relation from={ComponentsFolder} to={D3External} label="renders nodes and edges with" />
+    <Relation from={ComponentsFolder} to={D3External} label="draws with" />
     <Relation from={ExplorerAppFolder} to={ViteExternal} label="bundled by" />
-
-    <H2>Build integration</H2>
     <P>
-      <code>npm run build:explorer</code> runs Vite, outputting to <code>dist/explorer/</code>.{" "}
-      <code>npm run build:lib</code> runs <code>tsc</code>, outputting to <code>dist/</code>. The
-      full <code>npm run build</code> runs explorer first, then lib — so the SPA assets are inside{" "}
-      <code>dist/</code> when the package is published.
-    </P>
-    <P>
-      During development, <code>npm run dev:explorer</code> starts Vite's HMR dev server, which
-      serves the chunk API from the live graph via a custom plugin in {ViteConfigModule}. No prior{" "}
-      <code>build:lib</code> is needed.
+      The browser half is built with the package and shipped inside it, so a user never builds it.
+      It has to be built before the library, or the package goes out without it.
     </P>
   </Doc>
 );

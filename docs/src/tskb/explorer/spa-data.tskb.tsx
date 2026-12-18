@@ -1,4 +1,4 @@
-import { type Module, type Export, Doc, H1, P, Relation, ref } from "tskb";
+import { type Module, type Export, Doc, H1, P, ref } from "tskb";
 
 // ─── Registry ─────────────────────────────────────────────────────────────────
 
@@ -43,9 +43,6 @@ const StoreModule = ref as tskb.Modules["explorer.spa.store"];
 const MainModule = ref as tskb.Modules["explorer.spa.main"];
 const ChunkLoaderExport = ref as tskb.Exports["explorer.spa.ChunkLoader"];
 const GraphStoreExport = ref as tskb.Exports["explorer.spa.GraphStore"];
-const ComputeLayoutExport = ref as tskb.Exports["explorer.spa.computeLayout"];
-const RenderStructureEdgesExport = ref as tskb.Exports["explorer.spa.renderStructureEdges"];
-const BaseNodeRendererExport = ref as tskb.Exports["explorer.spa.BaseNodeRenderer"];
 const LruCacheTerm = ref as tskb.Terms["lruChunkCache"];
 
 // ─── Documentation ────────────────────────────────────────────────────────────
@@ -54,27 +51,17 @@ export default (
   <Doc explains="How does the SPA load and cache graph chunks?">
     <H1>Data layer</H1>
     <P>
-      {ChunkTypesModule} defines the chunk discriminated union (<code>MetaChunk | FolderChunk</code>
-      ) and the <code>ChunkRegistry</code> map that keys chunk kinds to their types. Adding a new
-      chunk kind means extending this file only.
+      The browser never loads the whole graph. {ChunkLoaderExport} in {LoaderModule} fetches one
+      piece at a time, and {ChunkTypesModule} lists the kinds of pieces there are. To add a kind,
+      extend that list; the loader needs no change.
     </P>
     <P>
-      {LoaderModule} provides {ChunkLoaderExport}: a generic <code>load(kind, ...args)</code> whose
-      return type is inferred from <code>ChunkRegistry[K]</code>. It deduplicates in-flight requests
-      and uses a {LruCacheTerm} (max 50 entries) so folders are not re-fetched on collapse/expand
-      cycles.
+      Two requests for the same piece share one fetch, and recent pieces stay in a {LruCacheTerm},
+      so closing and opening a folder does not load it again.
     </P>
     <P>
-      {GraphStoreExport} in {StoreModule} holds only graph data (meta chunk, folder chunks map).
-      Data arrives via <code>loadMeta()</code> and <code>loadFolderChunk()</code>. UI state — the
-      expanded node set, selected node, and search query — lives as plain variables in {MainModule}{" "}
-      and is passed explicitly to {ComputeLayoutExport}, {RenderStructureEdgesExport}, and{" "}
-      {BaseNodeRendererExport}. The store exposes <code>subscribe(listener)</code> for reactive
-      re-render.
+      {GraphStoreExport} in {StoreModule} holds graph data only, and tells its listeners when more
+      arrives. What is open, selected, or searched for is not graph data: it lives in {MainModule}.
     </P>
-
-    <Relation from={StoreModule} to={ChunkTypesModule} label="stores chunks typed by" />
-    <Relation from={LoaderModule} to={ChunkTypesModule} label="types fetch results via" />
-    <Relation from={MainModule} to={StoreModule} label="subscribes to" />
   </Doc>
 );

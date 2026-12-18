@@ -4,10 +4,13 @@
 // Repositions itself on zoom/pan so it tracks the anchor node.
 
 import { createHeaderButton, copyToClipboard } from "./HeaderActions";
+import { escapeHtml } from "./html";
 
 let el: HTMLDivElement | null = null;
 let activeNodeId: string | null = null;
 let outsideHandler: ((e: MouseEvent) => void) | null = null;
+
+export const isCodeTooltipOpen = (): boolean => activeNodeId !== null;
 
 // SVG-space anchor for the popup (set when opened, used to reposition on zoom)
 let anchorSvgX = 0;
@@ -23,29 +26,7 @@ export function mountCodeTooltip(svgEl: SVGSVGElement): void {
 
   el = document.createElement("div");
   el.id = "code-tooltip";
-  Object.assign(el.style, {
-    position: "fixed",
-    display: "none",
-    flexDirection: "column",
-    width: "620px",
-    maxWidth: "90vw",
-    maxHeight: "80vh",
-    minWidth: "260px",
-    background: "#ffffff",
-    border: "1px solid #e2e8f0",
-    borderRadius: "10px",
-    boxShadow: "0 12px 40px rgba(0,0,0,0.10), 0 2px 8px rgba(0,0,0,0.06)",
-    zIndex: "500",
-    opacity: "0",
-    transform: "translateY(4px) scale(0.98)",
-    transition: "opacity 0.15s ease, transform 0.15s ease",
-    userSelect: "text",
-  });
   document.body.appendChild(el);
-
-  const style = document.createElement("style");
-  style.textContent = HLJS_CSS;
-  document.head.appendChild(style);
 }
 
 /**
@@ -94,34 +75,13 @@ export async function toggleCodeTooltip(
 
   if (!el) return;
   el.innerHTML =
-    `<div class="code-tooltip-header" style="` +
-    `padding:5px 6px 5px 14px;` +
-    `background:#f8fafc;` +
-    `border-bottom:1px solid #e2e8f0;` +
-    `display:flex;align-items:center;gap:4px;` +
-    `">` +
-    `<span style="` +
-    `min-width:0;` +
-    `font-size:12px;color:#94a3b8;` +
-    `font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;` +
-    `letter-spacing:0.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;` +
-    `">${escHtml(path)}</span>` +
+    `<div class="code-tooltip-header">` +
+    `<span class="code-tooltip-path">${escapeHtml(path)}</span>` +
     `<div class="header-actions" data-slot="path"></div>` +
-    `<div style="flex:1"></div>` +
+    `<div class="code-tooltip-gap"></div>` +
     `<div class="header-actions" data-slot="end"></div>` +
     `</div>` +
-    `<pre style="` +
-    `margin:0;` +
-    `padding:10px 16px 12px;` +
-    `overflow:auto;` +
-    `white-space:pre;` +
-    `font-family:'Cascadia Code','JetBrains Mono','Fira Code',monospace;` +
-    `font-size:11px;` +
-    `line-height:1.7;` +
-    `color:#1e293b;` +
-    `flex:1;min-height:0;` +
-    `user-select:text;` +
-    `"><code>${highlighted}</code></pre>`;
+    `<pre><code>${highlighted}</code></pre>`;
 
   const pathSlot = el.querySelector<HTMLDivElement>('.header-actions[data-slot="path"]')!;
   pathSlot.appendChild(
@@ -135,14 +95,8 @@ export async function toggleCodeTooltip(
     createHeaderButton("close", { title: "Close", onClick: () => hideCodeTooltip() })
   );
 
-  el.style.display = "flex";
+  el.classList.add("on");
   positionFromSvg();
-  requestAnimationFrame(() => {
-    if (el) {
-      el.style.opacity = "1";
-      el.style.transform = "translateY(0) scale(1)";
-    }
-  });
 
   // Register outside-click handler after current event loop tick so the
   // opening click doesn't immediately trigger it.
@@ -162,11 +116,7 @@ export function hideCodeTooltip(): void {
     document.removeEventListener("mousedown", outsideHandler, true);
     outsideHandler = null;
   }
-  el.style.opacity = "0";
-  el.style.transform = "translateY(4px) scale(0.98)";
-  setTimeout(() => {
-    if (el && !activeNodeId) el.style.display = "none";
-  }, 150);
+  el.classList.remove("on");
 }
 
 // ─── Positioning ──────────────────────────────────────────────────────────────
@@ -189,7 +139,8 @@ function positionAt(x: number, y: number): void {
   const left = x + GAP + W > vw - 8 ? x - W - GAP : x + GAP;
   const top = y + GAP + H > vh - 8 ? y - H - GAP : y + GAP;
   el.style.left = `${Math.max(8, left)}px`;
-  el.style.top = `${Math.max(8, top)}px`;
+  // Stay under the toolbar: the popup belongs to the map.
+  el.style.top = `${Math.max((svgRect?.top ?? 0) + 8, Math.min(top, vh - H - 8))}px`;
 }
 
 // ─── Syntax highlighter (highlight.js, lazy-loaded) ──────────────────────────
@@ -241,7 +192,7 @@ const hljsReady = (async () => {
 
 /**
  * Colours the doc `<Snippet>` blocks under `root` — the extractor emits them as plain
- * `pre.tskb-snippet` text, and they are always TypeScript (they come from a `.tskb.tsx` file).
+ * `pre.tskb-snippet` text. They are TypeScript unless the block names another `data-lang`.
  */
 export async function highlightSnippets(root: HTMLElement): Promise<void> {
   const blocks = root.querySelectorAll<HTMLElement>("pre.tskb-snippet > code:not(.hljs)");
@@ -251,33 +202,10 @@ export async function highlightSnippets(root: HTMLElement): Promise<void> {
     // the view may have been replaced while the highlight chunk loaded
     if (!code.isConnected) continue;
     code.innerHTML = hljs.highlight(code.textContent ?? "", {
-      language: "typescript",
+      language:
+        code.dataset.lang && hljs.getLanguage(code.dataset.lang) ? code.dataset.lang : "typescript",
       ignoreIllegals: true,
     }).value;
     code.classList.add("hljs");
   }
-}
-
-// GitHub-light token colours — injected once into <head> by mountCodeTooltip.
-const HLJS_CSS = `
-.hljs-comment,.hljs-quote{color:#6a737d;font-style:italic}
-.hljs-keyword,.hljs-selector-tag,.hljs-subst{color:#d73a49}
-.hljs-number,.hljs-literal{color:#005cc5}
-.hljs-string,.hljs-regexp,.hljs-addition,.hljs-meta-string{color:#032f62}
-.hljs-doctag{color:#d73a49}
-.hljs-title,.hljs-section{color:#6f42c1}
-.hljs-built_in,.hljs-tag,.hljs-name{color:#22863a}
-.hljs-attr,.hljs-attribute,.hljs-variable,.hljs-template-variable,.hljs-type{color:#005cc5}
-.hljs-symbol,.hljs-bullet,.hljs-link{color:#0366d6}
-.hljs-deletion{color:#b31d28;background:#ffeef0}
-.hljs-emphasis{font-style:italic}
-.hljs-strong{font-weight:bold}
-`;
-
-function escHtml(s: string): string {
-  return s
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
 }

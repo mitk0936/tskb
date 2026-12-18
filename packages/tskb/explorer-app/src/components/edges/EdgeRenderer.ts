@@ -1,8 +1,9 @@
 import * as d3 from "d3";
 import type { PositionedNode, ExplorerLink } from "../../types";
 import { isGhost } from "../../types";
-import { NODE_SIZES, nodeSize, type LaneLayout } from "../../layout/lane-engine";
-import { NODE_COLORS } from "../nodes/base";
+import type { LaneLayout } from "../../layout/lane-engine";
+import { mountTip, placeTip } from "../../ui/tip";
+import { NODE_COLORS, nodeTitle } from "../nodes/title";
 
 export interface StructureLink {
   sourceId: string;
@@ -31,17 +32,15 @@ export function buildStructureLinks(nodes: PositionedNode[]): StructureLink[] {
     const parent = byId.get(node.parentId);
     if (!parent || parent === node) continue;
 
-    const parentSize = nodeSize(parent);
-    const childSize = nodeSize(node);
     const ghost = isGhost(node);
 
     links.push({
       sourceId: parent.id,
       targetId: node.id,
-      sourceX: parent.x + parentSize.w,
-      sourceY: parent.y + parentSize.h / 2,
+      sourceX: parent.x + parent.w,
+      sourceY: edgeY(parent),
       targetX: node.x,
-      targetY: node.y + childSize.h / 2,
+      targetY: edgeY(node),
       targetType: node.type,
       ghost,
     });
@@ -49,6 +48,9 @@ export function buildStructureLinks(nodes: PositionedNode[]): StructureLink[] {
 
   return links;
 }
+
+/** Edges run level with the card's title, where its expand pill sits. */
+const edgeY = (n: PositionedNode): number => n.y + (isGhost(n) ? n.h / 2 : 16);
 
 /**
  * Renders structure-lane parent→child links as cubic bezier curves.
@@ -72,7 +74,8 @@ export function renderStructureEdges(
     .merge(paths);
 
   merged
-    .attr("stroke", (d) => NODE_COLORS[d.targetType] + (d.ghost ? "59" : "66"))
+    .style("stroke", (d) => NODE_COLORS[d.targetType])
+    .attr("stroke-opacity", (d) => (d.ghost ? 0.4 : 0.55))
     .attr("stroke-dasharray", (d) => (d.ghost ? "4,3" : "none"))
     .transition("layout")
     .duration(220)
@@ -96,79 +99,36 @@ export function renderStructureEdges(
     });
 }
 
-/**
- * Renders lane header labels and background bands.
- */
-export function renderLaneBands(
+/** Names the two lanes, with a rule between them. */
+export function renderLanes(
   container: d3.Selection<SVGGElement, unknown, null, undefined>,
-  layout: LaneLayout,
-  canvasWidth: number
+  layout: LaneLayout
 ): void {
-  const W = canvasWidth;
-  const HEADER_H = 28;
+  const lanes = [{ label: "Structure", y: 0 }];
+  if (layout.externalNodes.length) lanes.push({ label: "Externals", y: layout.externalsLaneY });
 
-  interface LaneBand {
-    label: string;
-    y: number;
-    h: number;
-    color: string;
-  }
+  const right = Math.max(
+    ...[...layout.structureNodes, ...layout.externalNodes].map((n) => n.x + n.w),
+    0
+  );
+  container
+    .selectAll<SVGLineElement, unknown>("line.lane-line")
+    .data(lanes.slice(1))
+    .join("line")
+    .attr("class", "lane-line")
+    .attr("x1", 24)
+    .attr("x2", right)
+    .attr("y1", (d) => d.y)
+    .attr("y2", (d) => d.y);
 
-  const lanes: LaneBand[] = [{ label: "Structure", y: 0, h: layout.docsLaneY, color: "#f1f5f9" }];
-
-  if (layout.docsNodes.length) {
-    lanes.push({
-      label: "Docs",
-      y: layout.docsLaneY,
-      h: layout.otherLaneY - layout.docsLaneY,
-      color: "#f8fafc",
-    });
-  }
-
-  if (layout.otherNodes.length) {
-    lanes.push({
-      label: "Externals",
-      y: layout.otherLaneY,
-      h: layout.totalHeight - layout.otherLaneY,
-      color: "#f1f5f9",
-    });
-  }
-
-  // Bands
-  const rects = container.selectAll<SVGRectElement, LaneBand>("rect.lane-band").data(lanes);
-
-  rects
-    .enter()
-    .append("rect")
-    .attr("class", "lane-band")
-    .merge(rects)
-    .attr("x", 0)
-    .attr("y", (d) => d.y)
-    .attr("width", W)
-    .attr("height", (d) => d.h)
-    .attr("fill", (d) => d.color)
-    .attr("stroke", "#e2e8f0")
-    .attr("stroke-width", 1);
-
-  rects.exit().remove();
-
-  // Labels
-  const labels = container.selectAll<SVGTextElement, LaneBand>("text.lane-label").data(lanes);
-
-  labels
-    .enter()
-    .append("text")
+  container
+    .selectAll<SVGTextElement, unknown>("text.lane-label")
+    .data(lanes)
+    .join("text")
     .attr("class", "lane-label")
-    .attr("font-size", 10)
-    .attr("font-weight", "600")
-    .attr("fill", "#94a3b8")
-    .attr("letter-spacing", "0.06em")
-    .merge(labels)
-    .attr("x", 14)
-    .attr("y", (d) => d.y + HEADER_H / 2 + 4)
-    .text((d) => d.label.toUpperCase());
-
-  labels.exit().remove();
+    .attr("x", 24)
+    .attr("y", (d) => d.y + 20)
+    .text((d) => d.label);
 }
 
 // ─── Relation edges ───────────────────────────────────────────────────────────
@@ -209,49 +169,19 @@ export function buildRelationLinks(
 let relTooltipEl: HTMLDivElement | null = null;
 
 function ensureRelTooltip(): HTMLDivElement {
-  if (!relTooltipEl) {
-    relTooltipEl = document.createElement("div");
-    relTooltipEl.id = "relation-tooltip";
-    Object.assign(relTooltipEl.style, {
-      position: "fixed",
-      pointerEvents: "none",
-      zIndex: "500",
-      display: "none",
-      opacity: "0",
-      transition: "opacity 0.1s ease",
-      background: "#312e81",
-      color: "#e0e7ff",
-      borderRadius: "8px",
-      padding: "5px 10px",
-      fontSize: "12px",
-      fontFamily: "-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif",
-      fontWeight: "600",
-      whiteSpace: "nowrap",
-      boxShadow: "0 2px 8px rgba(0,0,0,0.18)",
-    });
-    document.body.appendChild(relTooltipEl);
-  }
+  relTooltipEl ??= mountTip("relation-tooltip");
   return relTooltipEl;
 }
 
 function showRelTooltip(text: string, clientX: number, clientY: number): void {
   const el = ensureRelTooltip();
   el.textContent = text;
-  el.style.display = "block";
-  // Position above cursor
-  requestAnimationFrame(() => {
-    const w = el.offsetWidth;
-    el.style.left = `${clientX - w / 2}px`;
-    el.style.top = `${clientY - 36}px`;
-    el.style.opacity = "1";
-  });
+  placeTip(el, clientX - el.offsetWidth / 2, clientY - el.offsetHeight - 14);
+  el.classList.add("on");
 }
 
 function hideRelTooltip(): void {
-  if (relTooltipEl) {
-    relTooltipEl.style.opacity = "0";
-    relTooltipEl.style.display = "none";
-  }
+  relTooltipEl?.classList.remove("on");
 }
 
 function relImportPath(fromPath: string | undefined, toPath: string | undefined): string | null {
@@ -272,22 +202,46 @@ function relImportPath(fromPath: string | undefined, toPath: string | undefined)
   return up === 0 ? `./${rel}` : rel;
 }
 
-function fileName(node: PositionedNode): string {
-  return node.path?.split("/").pop() ?? node.label;
-}
-
 function relationTooltipText(d: RelationLink): string {
   if (d.type === "imports" || d.type === "imports-type") {
     const typeLabel = d.type === "imports-type" ? "imports type from" : "imports from";
     const packageName = d.target.detail?.packageName as string | undefined;
     const path =
       packageName ?? relImportPath(d.source.path, d.target.path) ?? d.target.path ?? d.target.label;
-    return `${fileName(d.source)} ${typeLabel} ${path}`;
+    return `${nodeTitle(d.source)} ${typeLabel} ${path}`;
   }
   const prefix = d.label;
   return prefix
-    ? `${fileName(d.source)} → ${prefix} → ${fileName(d.target)}`
-    : `${fileName(d.source)} → ${fileName(d.target)}`;
+    ? `${nodeTitle(d.source)} → ${prefix} → ${nodeTitle(d.target)}`
+    : `${nodeTitle(d.source)} → ${nodeTitle(d.target)}`;
+}
+
+/**
+ * Resting opacity of an arc. With a node selected, its own arcs step forward and
+ * the others step back, so its connections can be followed through the crowd.
+ */
+let focusId: string | null = null;
+
+function restOpacity(d: RelationLink): number {
+  const base = d.type === "imports-type" ? 0.08 : 0.2;
+  if (!focusId) return base;
+  return d.source.id === focusId || d.target.id === focusId ? base * 2.5 : base * 0.3;
+}
+
+/** The dashed outline of a type-only import is thin, so it needs more than its fill to show. */
+const lineOpacity = (fill: number): number => Math.min(1, fill * 4);
+
+/** Brings the arcs of one node forward; pass null to show all arcs alike. */
+export function setRelationFocus(
+  container: d3.Selection<SVGGElement, unknown, null, undefined>,
+  nodeId: string | null
+): void {
+  focusId = nodeId;
+  container
+    .selectAll<SVGGElement, RelationLink>("g.relation-link")
+    .select(".relation-path")
+    .attr("fill-opacity", restOpacity)
+    .attr("stroke-opacity", (d) => lineOpacity(restOpacity(d as RelationLink)));
 }
 
 /**
@@ -315,11 +269,12 @@ export function renderRelationEdges(
     const isTypeOnly = d.type === "imports-type";
     d3.select(this)
       .select(".relation-path")
-      .attr("stroke", isTypeOnly ? fromColor : "none")
+      .style("stroke", isTypeOnly ? fromColor : "none")
       .attr("stroke-width", isTypeOnly ? 1 : 0)
       .attr("stroke-dasharray", isTypeOnly ? "4,3" : "none")
-      .attr("fill", fromColor)
-      .attr("fill-opacity", isTypeOnly ? 0.08 : 0.2)
+      .style("fill", fromColor)
+      .attr("fill-opacity", restOpacity(d))
+      .attr("stroke-opacity", lineOpacity(restOpacity(d)))
       .attr("d", bandBubble(sx, sy, tx, ty));
   });
 
@@ -328,7 +283,8 @@ export function renderRelationEdges(
       const isTypeOnly = d.type === "imports-type";
       d3.select(this)
         .select(".relation-path")
-        .attr("fill-opacity", isTypeOnly ? 0.35 : 0.65);
+        .attr("fill-opacity", isTypeOnly ? 0.35 : 0.65)
+        .attr("stroke-opacity", 1);
       showRelTooltip(relationTooltipText(d), event.clientX, event.clientY);
     })
     .on("mousemove", function (event: MouseEvent, d) {
@@ -337,7 +293,8 @@ export function renderRelationEdges(
     .on("mouseleave", function (_event: MouseEvent, d) {
       d3.select(this)
         .select(".relation-path")
-        .attr("fill-opacity", d.type === "imports-type" ? 0.08 : 0.2);
+        .attr("fill-opacity", restOpacity(d))
+        .attr("stroke-opacity", lineOpacity(restOpacity(d)));
       hideRelTooltip();
     });
 }
@@ -356,12 +313,12 @@ export function setRelationEdgeHighlight(
   container.selectAll<SVGGElement, RelationLink>("g.relation-link").each(function (d) {
     const active = key !== null && `${d.source.id}→${d.target.id}` === key;
     const isTypeOnly = d.type === "imports-type";
-    const restingOpacity = isTypeOnly ? 0.08 : 0.2;
     const hotOpacity = isTypeOnly ? 0.35 : 0.65;
     const g = d3.select(this);
     const path = g
       .select(".relation-path")
-      .attr("fill-opacity", active ? hotOpacity : restingOpacity);
+      .attr("fill-opacity", active ? hotOpacity : restOpacity(d))
+      .attr("stroke-opacity", active ? 1 : lineOpacity(restOpacity(d)));
     if (active) {
       path.style("filter", `drop-shadow(0 0 4px ${NODE_COLORS[d.source.type]})`);
       g.raise();
@@ -392,8 +349,8 @@ export function renderRelationEndpoints(
     .style("pointer-events", "none");
 
   // Source endpoint ("from"): top-right of source, arrow ↗
-  const srcEnd = entered.append("g").attr("class", "relation-end-src");
-  srcEnd.append("circle").attr("r", 9).attr("fill", "#ffffff").attr("stroke", "none");
+  const srcEnd = entered.append("g").attr("class", "relation-end relation-end-src");
+  srcEnd.append("circle").attr("r", 7);
   srcEnd
     .append("path")
     .attr("class", "arrow-icon")
@@ -402,8 +359,8 @@ export function renderRelationEndpoints(
     .attr("stroke-linecap", "round");
 
   // Target endpoint ("to"): bottom-right of target, arrow ↖
-  const tgtEnd = entered.append("g").attr("class", "relation-end-tgt");
-  tgtEnd.append("circle").attr("r", 9).attr("fill", "#ffffff").attr("stroke", "none");
+  const tgtEnd = entered.append("g").attr("class", "relation-end relation-end-tgt");
+  tgtEnd.append("circle").attr("r", 7);
   tgtEnd
     .append("path")
     .attr("class", "arrow-icon")
@@ -419,12 +376,12 @@ export function renderRelationEndpoints(
 
     g.select(".relation-end-src").attr("transform", `translate(${sx},${sy})`);
     g.select<SVGPathElement>(".relation-end-src .arrow-icon")
-      .attr("stroke", fromColor)
+      .style("stroke", fromColor)
       .attr("d", "M -3,3 L 3,-3 M 0.5,-3 L 3,-3 L 3,-0.5"); // ↗
 
     g.select(".relation-end-tgt").attr("transform", `translate(${tx},${ty})`);
     g.select<SVGPathElement>(".relation-end-tgt .arrow-icon")
-      .attr("stroke", toColor)
+      .style("stroke", toColor)
       .attr("d", "M 3,3 L -3,-3 M -0.5,-3 L -3,-3 L -3,-0.5"); // ↖
   });
 }
@@ -440,23 +397,21 @@ function relAnchorPoints(
   tgt: PositionedNode,
   type: RelationLink["type"]
 ): { sx: number; sy: number; tx: number; ty: number; fromColor: string; toColor: string } {
-  const ss = nodeSize(src);
-  const ts = nodeSize(tgt);
   if (type === "imports" || type === "imports-type") {
     return {
-      sx: tgt.x + ts.w,
+      sx: tgt.x + tgt.w,
       sy: tgt.y, // "from" — top-right of imported (target)
-      tx: src.x + ss.w,
-      ty: src.y + ss.h, // "to"   — bottom-right of importer (source)
+      tx: src.x + src.w,
+      ty: src.y + src.h, // "to"   — bottom-right of importer (source)
       fromColor: NODE_COLORS[tgt.type],
       toColor: NODE_COLORS[src.type],
     };
   }
   return {
-    sx: src.x + ss.w,
+    sx: src.x + src.w,
     sy: src.y, // "from" — top-right of source
-    tx: tgt.x + ts.w,
-    ty: tgt.y + ts.h, // "to"   — bottom-right of target
+    tx: tgt.x + tgt.w,
+    ty: tgt.y + tgt.h, // "to"   — bottom-right of target
     fromColor: NODE_COLORS[src.type],
     toColor: NODE_COLORS[tgt.type],
   };

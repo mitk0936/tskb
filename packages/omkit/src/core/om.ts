@@ -5,6 +5,7 @@ import { activeSupervisor } from "./interaction.ts";
 import { jsonAnswerComplete, resolveArgs, type AskSpec } from "./args.ts";
 import { OPAQUE } from "./schema-hint.ts";
 import { normalizeDescription } from "./description.ts";
+import { trajectoryInputOf, type TrajectoryInput } from "../foundation/evidence.ts";
 import type {
   Awaitable,
   Exec,
@@ -24,12 +25,43 @@ function assertName(name: string): void {
   }
 }
 
+/**
+ * `listed` plus each value's trajectory input. Anything that is not a `map.trajectory(...)` is
+ * refused, and so are trajectories on two different maps — here, at `.trajectories(...)`, before
+ * any run exists, rather than half-way through starting one.
+ */
+function withTrajectories(
+  listed: readonly TrajectoryInput[],
+  list: readonly object[]
+): TrajectoryInput[] {
+  const added = list.map((t, i) => {
+    const input = trajectoryInputOf(t);
+    if (!input) {
+      throw new Error(`om(...).trajectories(): argument ${i + 1} is not a map.trajectory(...)`);
+    }
+    return input;
+  });
+  const all = [...listed, ...added];
+  const first = all[0];
+  const other = all.find((t) => t.mapRef !== first?.mapRef);
+  if (first && other) {
+    const site = (s: string | undefined): string => s ?? "an unknown site";
+    throw new Error(
+      `om(...).trajectories(): a run draws through one map, but '${other.trajectory.name}' is on ` +
+        `the map defined at ${site(other.map.definedAt)} and '${first.trajectory.name}' on the ` +
+        `one defined at ${site(first.map.definedAt)}`
+    );
+  }
+  return all;
+}
+
 /** Start the run: build the tree with the captured site and drive the body as the root. */
 function launch(
   name: string,
   site: string | undefined,
   description: OmDescription | undefined,
   exposure: ResolvedMcpExposure | undefined,
+  trajectories: readonly TrajectoryInput[],
   body: (ctx: OmContext) => Awaitable<unknown>,
   schema?: unknown
 ): Promise<void> {
@@ -60,6 +92,7 @@ function launch(
   }
   const tree = new ExecutionTree(name, site, description, exposure);
   ExecutionTree.current = tree;
+  for (const t of trajectories) tree.addTrajectory(t);
   // The root's description and exposure live on the tree; its schema rides on the node.
   if (schema !== undefined) tree.root.meta = { describeArgs: () => describeSchema(schema) };
 
@@ -84,6 +117,8 @@ class Builder implements OmBuilder {
   private description: OmDescription | undefined;
   /** Carried the same way, for the same reason — `.args()` returns a new object. */
   private exposure: ResolvedMcpExposure | undefined;
+  /** The trajectories the run draws, listed with `.trajectories(...)`. */
+  private listed: TrajectoryInput[] = [];
 
   constructor(
     private readonly name: string,
@@ -102,13 +137,25 @@ class Builder implements OmBuilder {
     return this;
   }
 
+  trajectories(...trajectories: readonly object[]): OmBuilder {
+    this.listed = withTrajectories(this.listed, trajectories);
+    return this;
+  }
+
   args<S extends ZodTypeLike>(schema: S): OmBuilderArgs<S> {
-    return new ArgsBuilder<S>(this.name, this.site, schema, this.description, this.exposure);
+    return new ArgsBuilder<S>(
+      this.name,
+      this.site,
+      schema,
+      this.description,
+      this.exposure,
+      this.listed
+    );
   }
 
   run(body: (ctx: OmContext) => Awaitable<unknown>): Promise<void> {
     // Carried onto the run for `omkit ls` and the MCP server; not read by the runtime yet.
-    return launch(this.name, this.site, this.description, this.exposure, body);
+    return launch(this.name, this.site, this.description, this.exposure, this.listed, body);
   }
 }
 
@@ -123,7 +170,8 @@ class ArgsBuilder<S extends ZodTypeLike> implements OmBuilderArgs<S> {
     private readonly site: string | undefined,
     private readonly schema: S,
     private description: OmDescription | undefined,
-    private exposure: ResolvedMcpExposure | undefined
+    private exposure: ResolvedMcpExposure | undefined,
+    private listed: TrajectoryInput[]
   ) {}
 
   describe(description: OmDescription): OmBuilderArgs<S> {
@@ -133,6 +181,11 @@ class ArgsBuilder<S extends ZodTypeLike> implements OmBuilderArgs<S> {
 
   mcp(exposure: McpExposure = {}): OmBuilderArgs<S> {
     this.exposure = { mode: exposure.mode ?? "settling" };
+    return this;
+  }
+
+  trajectories(...trajectories: readonly object[]): OmBuilderArgs<S> {
+    this.listed = withTrajectories(this.listed, trajectories);
     return this;
   }
 
@@ -146,6 +199,7 @@ class ArgsBuilder<S extends ZodTypeLike> implements OmBuilderArgs<S> {
       this.site,
       this.description,
       this.exposure,
+      this.listed,
       async (ctx) => {
         const args = (await resolveArgs(this.schema, {
           supplied: parseSuppliedArgs(),

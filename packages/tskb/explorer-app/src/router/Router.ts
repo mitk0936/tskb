@@ -1,30 +1,44 @@
 import type { View, ViewContext } from "./types";
 
-type Listener = (view: View | null, canGoBack: boolean) => void;
+/** Where in the reader's history a view is shown. */
+export interface Entry {
+  /** How many steps the reader has taken since the page was opened. */
+  depth: number;
+  /** The reader came back (or forward) to this entry, rather than opening it. */
+  restored: boolean;
+}
+
+type Listener = (view: View | null, entry: Entry) => void;
+
+interface EntryState {
+  tskbDepth: number;
+}
+
+const depthOf = (state: unknown): number | null =>
+  typeof (state as EntryState | null)?.tskbDepth === "number"
+    ? (state as EntryState).tskbDepth
+    : null;
 
 /**
- * Panel router. Owns a stack of View instances and (optionally) syncs the top
- * to `location.hash`. Views are constructed by callers and pushed directly;
- * view factories (registered via registerView) are used only for hash restoration.
+ * Panel router. The browser's history is the stack: every opened view is one
+ * history entry, whose address is enough to build the view again. The panel's own
+ * Back button and the browser's are therefore the same thing, and both return to
+ * exactly what the reader left.
  *
- * Stack semantics:
- *   push(view)      → append + notify + write hash
- *   replace(view)   → swap top + notify + write hash
- *   back()          → pop + notify + write hash
- *   close()         → clear stack + notify + clear hash
- *
- * Hash sync is opt-in via init({ syncHash: true }).
+ *   push(view)  → new entry
+ *   rewrite()   → the active view changed its own address: same entry, no render
+ *   back()      → the entry before
+ *   close()     → new entry with nothing open, so Back reopens what was closed
  */
 export class Router {
-  private stack: View[] = [];
+  private view: View | null = null;
+  private depth = 0;
   private listeners = new Set<Listener>();
   private viewFactories = new Map<string, (rest: string) => View | null>();
-  private syncHash = false;
-  private writingHash = false;
 
   /**
-   * Registers a factory for hash restoration. Deps are bound at registration
-   * time so the router never needs to know about them.
+   * Registers a factory for rebuilding a view from its address. Deps are bound at
+   * registration time so the router never needs to know about them.
    */
   registerView<D>(
     viewClass: { prefix: string; parse(rest: string, deps: D): View | null },
@@ -33,60 +47,48 @@ export class Router {
     this.viewFactories.set(viewClass.prefix, (rest) => viewClass.parse(rest, deps));
   }
 
-  init(options: { syncHash?: boolean } = {}): void {
-    this.syncHash = options.syncHash ?? false;
-    if (this.syncHash) {
-      window.addEventListener("hashchange", this.onHashChange);
-      this.restoreFromHash();
-    }
+  /** Starts following the browser's history, and opens the view the URL names. */
+  init(): void {
+    window.addEventListener("popstate", this.onPopState);
+    // A reload keeps the entry's state, so Back still knows there is something behind.
+    this.depth = depthOf(window.history.state) ?? 0;
+    this.writeState("replaceState", window.location.href);
+    this.restoreFromHash();
   }
 
   /**
-   * Re-renders the active view without changing the stack. Call after the
-   * graph store loads new chunks so a hash-restored view refreshes with real data.
+   * Re-renders the active view in place. Call after the graph store loads new
+   * chunks, so a view opened from a link refreshes with real data.
    */
   refresh(): void {
-    this.notify();
+    this.notify(false);
   }
 
   push(view: View): void {
-    const top = this.active();
-    if (top && top.route === view.route) return;
-    this.stack.push(view);
-    this.notify();
-    this.writeHash();
+    if (this.view?.route === view.route) return;
+    this.open(view);
   }
 
-  replace(view: View): void {
-    const top = this.stack.pop();
-    top?.onLeave?.();
-    this.stack.push(view);
-    this.notify();
-    this.writeHash();
+  /** Puts the active view's current address in the URL, without a new entry or a render. */
+  rewrite(): void {
+    if (this.view) this.writeState("replaceState", hrefOf(this.view));
   }
 
   back(): void {
-    if (this.stack.length === 0) return;
-    const top = this.stack.pop();
-    top?.onLeave?.();
-    this.notify();
-    this.writeHash();
+    if (this.canGoBack()) window.history.back();
+    else this.close();
   }
 
   close(): void {
-    while (this.stack.length > 0) {
-      this.stack.pop()?.onLeave?.();
-    }
-    this.notify();
-    this.writeHash();
+    if (this.view) this.open(null);
   }
 
   active(): View | null {
-    return this.stack[this.stack.length - 1] ?? null;
+    return this.view;
   }
 
   canGoBack(): boolean {
-    return this.stack.length > 1;
+    return this.depth > 0;
   }
 
   context(): ViewContext {
@@ -104,63 +106,56 @@ export class Router {
     };
   }
 
-  private notify(): void {
-    const top = this.active();
-    const canBack = this.canGoBack();
-    for (const l of this.listeners) l(top, canBack);
+  private open(view: View | null): void {
+    this.setView(view);
+    this.depth++;
+    this.writeState("pushState", hrefOf(view));
+    this.notify(false);
   }
 
-  // ── Hash sync ──────────────────────────────────────────────────────────────
-
-  private writeHash(): void {
-    if (!this.syncHash) return;
-    const top = this.active();
-    const target = top ? `#/${top.route}` : "";
-    const current = window.location.hash;
-    if (current === target || (!target && current === "")) return;
-    this.writingHash = true;
-    try {
-      if (target) {
-        window.location.hash = target.slice(1); // strip leading '#'
-      } else {
-        window.history.pushState(null, "", window.location.pathname + window.location.search);
-      }
-    } finally {
-      // hashchange fires async; clear flag on next tick
-      setTimeout(() => {
-        this.writingHash = false;
-      }, 0);
-    }
+  private setView(view: View | null): void {
+    this.view?.onLeave?.();
+    this.view = view;
   }
 
-  private onHashChange = (): void => {
-    if (this.writingHash) return;
+  private notify(restored: boolean): void {
+    for (const l of this.listeners) l(this.view, { depth: this.depth, restored });
+  }
+
+  // ── History ────────────────────────────────────────────────────────────────
+
+  private writeState(method: "pushState" | "replaceState", href: string): void {
+    const state: EntryState = { tskbDepth: this.depth };
+    window.history[method](state, "", href);
+  }
+
+  private onPopState = (e: PopStateEvent): void => {
+    const depth = depthOf(e.state);
+    // No state of ours: the reader edited the address, which is a step forward.
+    this.depth = depth ?? this.depth + 1;
+    if (depth === null) this.writeState("replaceState", window.location.href);
     this.restoreFromHash();
   };
 
   private restoreFromHash(): void {
     const raw = window.location.hash.replace(/^#\/?/, "");
-    if (!raw) {
-      while (this.stack.length > 0) this.stack.pop()?.onLeave?.();
-      this.notify();
-      return;
-    }
-    const view = this.parseRoute(raw);
-    if (!view) return; // unknown or malformed route — leave current state alone
-    while (this.stack.length > 0) this.stack.pop()?.onLeave?.();
-    this.stack.push(view);
-    this.notify();
+    // An unknown or malformed address leaves what is open alone.
+    const view = raw ? this.parseRoute(raw) : null;
+    if (!raw || view) this.setView(view);
+    this.notify(true);
   }
 
   private parseRoute(route: string): View | null {
     const slash = route.indexOf("/");
     const prefix = slash < 0 ? route : route.slice(0, slash);
     const rest = slash < 0 ? "" : route.slice(slash + 1);
-    const factory = this.viewFactories.get(prefix);
-    if (!factory) return null;
-    return factory(rest);
+    return this.viewFactories.get(prefix)?.(rest) ?? null;
   }
 }
+
+/** The page's address with this view open; search terms in the URL are kept. */
+const hrefOf = (view: View | null): string =>
+  window.location.pathname + window.location.search + (view ? `#/${view.route}` : "");
 
 /**
  * Default panel router instance. Inject this into views/components that need

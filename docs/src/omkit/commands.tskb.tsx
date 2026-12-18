@@ -1,4 +1,4 @@
-import { type Module, Doc, H1, P, List, Li, Relation, ref } from "tskb";
+import { type Module, Doc, H1, P, List, Li, ref } from "tskb";
 
 // ─── Registry ─────────────────────────────────────────────────────────────────
 
@@ -75,8 +75,5 @@ export default (
       module has been evaluated, so both go through the discovery fork — and neither starts a
       workflow doing it.
     </P>
-
-    <Relation from={CliIndex} to={ClientExport} label="routes every command through" />
-    <Relation from={LsCommand} to={ByNesting} label="orders oms with" />
   </Doc>
 );

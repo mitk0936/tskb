@@ -87,7 +87,7 @@ export class RunFolder {
     const base = hms(now, "-");
 
     for (let attempt = 0; attempt <= MAX_NUMBERED_ATTEMPTS; attempt += 1) {
-      // A random suffix as the last resort: bounded loops beat an unbounded one, and a
+      // A random suffix as the last resort: bounded loops beat an endless one, and a
       // hundred collisions inside one second means something stranger is going on.
       const suffix =
         attempt === 0

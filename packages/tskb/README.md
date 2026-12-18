@@ -13,7 +13,7 @@ A typed, compiler-validated knowledge graph for TypeScript codebases - authored 
 
 ## Preview
 
-![tskb explorer](https://raw.githubusercontent.com/mitk0936/tskb/main/references/explorer.png)
+![The tskb explorer: the outline at the left, a doc's connections fanned out in the Graph, and the doc itself in the details](https://raw.githubusercontent.com/mitk0936/tskb/2233b24945a3210ae74bbd6055f1f8a99460cc1f/references/explorer.png)
 
 The graph for tskb itself is live at **https://tskb-static-b3hqdl4xbq-ew.a.run.app/**.
 
@@ -297,7 +297,18 @@ npx --no -- tskb registry [<query>] --type=module     # discover registered node
 
 ## Explorer
 
-The explorer is **the primary surface for human developers** - where you actually read what the AI documented, trace flows across the system, and check what changed. `tskb explore` launches a browser UI that renders the graph as nested folders, modules, exports, and flows. It is also exportable as a static site:
+The explorer is **the primary surface for human developers** - where you actually read what the AI documented, trace flows across the system, and check what changed. `tskb explore` launches a browser UI with three columns:
+
+- **Outline** - the folder tree, plus lists of all docs, flows and terms. Search results appear here too, best match first.
+- **Graph** - what is connected to what, across docs, flows, terms and code. Open something and its connections fan out around it; a flow becomes a path you can walk step by step.
+- **Map** - switch to it to see where things are: folders, modules, files and exports, with their boundaries and relations.
+- **Details** - everything the graph knows about the selected node: its docs, flows, relations and imports. Every selection has its own link, so you can share it, and Back returns to exactly what you were reading. Clicking code inside a doc or flow points at it and keeps the doc open; click it again to open its details. Clicking a term explains it on the spot.
+
+Press `/` to search, `n` and `p` to step through a flow, and `Esc` to close the details. There is a dark and a light theme.
+
+![The explorer's Map: the build-pipeline flow walked step by step, its nodes lit among the folders and modules they live in](https://raw.githubusercontent.com/mitk0936/tskb/2233b24945a3210ae74bbd6055f1f8a99460cc1f/references/explorer-map.png)
+
+It is also exportable as a static site:
 
 ```bash
 npx --no -- tskb explore --export ./public
