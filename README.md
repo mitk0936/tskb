@@ -136,6 +136,7 @@ npm test             # run the unit tests (vitest)
 npm run lint         # lint all packages and docs
 npm run format       # format with Prettier
 npm run mcp          # serve the omkit workflows over MCP (stdio)
+npm run release      # publish tskb and omkit to npm, asking the version kind for each
 npm run clean        # remove build outputs, node_modules, and logs
 ```
 
