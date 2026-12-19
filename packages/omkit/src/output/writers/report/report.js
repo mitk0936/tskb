@@ -561,6 +561,7 @@
       view: "timeline",
       selected: model.root.id,
       collapsed: new Set(),
+      quickRows: false, // quick steps as rows of their own, not ticks on their parent's bar
       zoom: d3.zoomIdentity,
       detailOpen: new Set(["errors"]), // details-panel sections left open
       errFilter: "all",
@@ -818,11 +819,23 @@
     }
 
     // ── tree + timeline ──
+    /**
+     * A step over in a moment, with nothing under it and nothing wrong: a tick on its parent's bar,
+     * not a row. A row each, they are most of a run's height and say least.
+     */
+    const QUICK_MS = 5;
+    const isQuick = (n) =>
+      !state.quickRows &&
+      n.depth > 0 &&
+      !n.children.length &&
+      n.status === "ok" &&
+      n.duration <= QUICK_MS;
+    const rowKids = (n) => n.children.filter((c) => !isQuick(c));
     function visible() {
       const out = [];
       (function walk(n) {
         out.push(n);
-        if (!state.collapsed.has(n.id)) n.children.forEach(walk);
+        if (!state.collapsed.has(n.id)) rowKids(n).forEach(walk);
       })(model.root);
       return out;
     }
@@ -847,7 +860,8 @@
     function treeRowHtml(n) {
       const guides = Array.from({ length: n.depth }, () => '<span class="guide"></span>').join("");
       const open = !state.collapsed.has(n.id);
-      const twist = n.children.length
+      const quick = n.children.length - rowKids(n).length;
+      const twist = rowKids(n).length
         ? `<button class="twist ${open ? "open" : ""}" aria-label="${open ? "Collapse" : "Expand"}">${svgIcon("chevron")}</button>`
         : '<span class="twist"></span>';
       const color = colorOf(n);
@@ -858,6 +872,9 @@
           ? `<span class="st ${n.status}"><span class="dot ${n.status}"></span>${esc(n.status)}</span>`
           : "",
         n.children.length && open ? `<span class="du">${fmtDur(n.duration)}</span>` : "",
+        quick
+          ? `<span class="du" title="Steps of ${QUICK_MS}ms or less: ticks on the bar">${quick} quick</span>`
+          : "",
       ].filter(Boolean);
       return `<div class="row ${state.selected === n.id ? "selected" : ""}" data-id="${esc(n.id)}">
         <div class="name" style="padding-left:${n.depth ? 4 : 10}px">${guides}${twist}
@@ -933,8 +950,12 @@
         .attr("y1", 0)
         .attr("y2", H);
       const index = new Map(rowsNow.map((n, i) => [n.id, i]));
-      // parent → child elbows
-      const links = rowsNow.filter((n) => n.parent && index.has(n.parent.id));
+      const near = nearSelected();
+      // parent → child elbows, only around the selected action: the tree's indent already says
+      // who holds whom, and a line from every parent to every child crosses the whole chart
+      const links = rowsNow.filter(
+        (n) => n.parent && index.has(n.parent.id) && near.trail.has(n.id)
+      );
       chartSvg
         .select(".links")
         .selectAll("path")
@@ -972,6 +993,7 @@
           r.append("text")
             .attr("class", "bar-label")
             .attr("y", BAR_Y + BAR_H / 2 + 4);
+          r.append("g").attr("class", "ticks");
           r.append("g").attr("class", "marks");
           const cb = r.append("g").attr("class", "code-btn src");
           cb.append("circle").attr("r", 9);
@@ -1003,7 +1025,14 @@
         const clipX = Math.max(x0, 0);
         // outside, too, when inside would cut it to a stub (`port =…`): a call label needs room
         const outside = !inside && w < 16 * 6.6 + 14;
-        const shown = inside || outside ? text : truncate(text, (w - 14) / 6.6);
+        // beside its bar, a name the tree already gives is said only near the selection
+        const full = inside || near.rows.has(n.id) || n.status === "failed";
+        const shown =
+          !full && outside
+            ? fmtDur(n.duration)
+            : inside || outside
+              ? text
+              : truncate(text, (w - 14) / 6.6);
         const tw = shown.length * 6.6;
         // an outside label that would run off the chart hangs left of its bar instead
         const flip = outside && x0 + Math.max(w, 3) + 6 + tw > W;
@@ -1047,9 +1076,14 @@
         .on("mouseleave", hideTip);
       g.selectAll("rect.hit, text.bar-label").call(bindNode);
 
-      g.select("g.marks").each(function (n) {
-        drawMarks(d3.select(this), n, x);
+      g.select("g.ticks").each(function (n) {
+        drawTicks(d3.select(this), n, x);
       });
+      g.select("g.marks").each(function (n) {
+        drawMarks(d3.select(this), n, x, !near.rows.has(n.id));
+      });
+      // away from the selected action's branch, rows step back; the om's own selection dims none
+      g.classed("far", (n) => !!near.sel && near.sel.depth > 0 && !near.branch.has(n.id));
       rowIndex = index;
       drawWires(x);
 
@@ -1110,8 +1144,55 @@
       const cy = BAR_Y + BAR_H / 2;
       return { l, x: x(l.t), y1: a * ROW_H + cy, y2: b * ROW_H + cy };
     }
+    /**
+     * What the timeline spells out in full: the selected action, its parents and its children.
+     * `trail`: the rows whose elbow to their parent is drawn — the way up from the selection, and
+     * down to its children (not the om's own, which are every top-level row).
+     */
+    function nearSelected() {
+      const sel = model.byId.get(state.selected);
+      const rows = new Set();
+      const trail = new Set();
+      if (!sel) return { sel, rows, trail };
+      for (let p = sel; p; p = p.parent) {
+        rows.add(p.id);
+        trail.add(p.id);
+      }
+      for (const c of sel.children) {
+        rows.add(c.id);
+        if (sel.depth) trail.add(c.id);
+      }
+      // `branch`: its parents, itself and all under it
+      const branch = new Set(rows);
+      (function down(n) {
+        for (const c of n.children) {
+          branch.add(c.id);
+          down(c);
+        }
+      })(sel);
+      return { sel, rows, trail, branch };
+    }
+    /** A parent's quick steps, as ticks across its bar: each one its tooltip and its details. */
+    function drawTicks(g, n, x) {
+      const quick = n.children.filter(isQuick);
+      g.selectAll("rect.tick")
+        .data(quick, (k) => k.id)
+        .join("rect")
+        .attr("class", "tick")
+        .classed("selected", (k) => k.id === state.selected)
+        .attr("x", (k) => x(k.start) - 2)
+        .attr("y", BAR_Y - 4)
+        .attr("width", 4)
+        .attr("height", BAR_H + 8)
+        .attr("rx", 2)
+        .attr("fill", (k) => colorOf(k))
+        .call(bindNode);
+    }
     function drawWires(x, extra) {
-      const shown = model.links.filter((l) => l.op !== "ref" || l === extra);
+      const { sel } = nearSelected();
+      // a wait or a cancel is drawn when it is the selected action's: hover a mark for the others
+      const mine = (l) => sel && sel.depth && (l.from === sel || l.to === sel);
+      const shown = model.links.filter((l) => l === extra || (l.op !== "ref" && mine(l)));
       chartSvg
         .select(".xwires")
         .selectAll("line")
@@ -1125,7 +1206,8 @@
         .attr("stroke", (w) => linkColor(w.l));
     }
 
-    function drawMarks(g, n, x) {
+    /** `quiet`: a row away from the selection draws its marks small and unlabelled, but a fault. */
+    function drawMarks(g, n, x, quiet) {
       const cy = BAR_Y + BAR_H / 2;
       // cluster marks closer than 4px so a chatty node draws a readable line of dots
       const marks = [];
@@ -1142,10 +1224,10 @@
       g.selectAll("circle.mark")
         .data(marks)
         .join("circle")
-        .attr("class", (d) => `mark ${worst(d)}`)
+        .attr("class", (d) => `mark ${worst(d)}${quiet && !loud(d) ? " quiet" : ""}`)
         .attr("cx", (d) => d.px)
         .attr("cy", cy)
-        .attr("r", (d) => (d.more.length ? 6 : 5))
+        .attr("r", (d) => (quiet && !loud(d) ? 3 : d.more.length ? 6 : 5))
         .attr("fill", (d) => css(MARK[worst(d)].color))
         // a link is a ring in its target's colour — set as styles, over the `.mark` stroke rule
         .style("fill", (d) => (worst(d) === "link" ? "var(--panel)" : null))
@@ -1167,6 +1249,7 @@
       const labels = [];
       let edge = -Infinity;
       for (const d of marks) {
+        if (quiet && !loud(d)) continue;
         const text = truncate(d.more.length ? `${d.m.label} +${d.more.length}` : d.m.label, 22);
         const w = text.length * 6 + 8;
         if (d.px - 6 < edge) continue;
@@ -1191,6 +1274,8 @@
         .on("mousemove", (ev) => moveTip(ev))
         .on("mouseleave", hideTip);
     }
+    /** A mark that is shown in full on any row: something went wrong there. */
+    const loud = (d) => ["fail", "error", "cancel"].includes(worst(d));
     function worst(d) {
       const all = [d.m, ...d.more].map((m) => m.kind);
       for (const k of ["fail", "error", "cancel", "snapshot", "artifact", "pass", "event"])
@@ -1598,8 +1683,23 @@
       };
       const cuts = new Map();
       let seen = from - 1;
+      let prev = null; // the step just before, if its line is on show
       for (const x of d.steps) {
-        if (!x.line || x.line < start || x.line > start + raw.length - 1) continue;
+        if (!x.line || x.line < start || x.line > start + raw.length - 1) {
+          prev = null;
+          continue;
+        }
+        // a part chained onto the call before it, as in `start().once("done")`, is that same
+        // line: no rows of its own, the host's row reaches its stop as well
+        if (x.k.act && prev && prev.line === x.line && prev.no === x.no - 1) {
+          const host = cuts.get(prev.k.id);
+          const id = host.chain || prev.k.id;
+          const at = cuts.get(id);
+          cuts.set(x.k.id, { rows: [at.rows[at.at]], at: 0, chain: id });
+          prev = x;
+          continue;
+        }
+        prev = x;
         const a = Math.min(x.from, x.line);
         const b = Math.min(Math.max(x.to, x.line), start + raw.length - 1);
         const again = x.line <= seen || x.line > to;
@@ -1755,6 +1855,7 @@
           if (s && lane.ends.has(lane.stops.length - 1)) cy = Math.max(cy, s.y + 54 + gap);
         };
         let read = top0; // where the code has got to
+        const hosts = new Map(); // a step → its block of code, for the parts chained onto it
         const kids = stepsOf(n);
         kids.forEach((k, i) => {
           const c = code && code.cuts.get(k.id);
@@ -1762,10 +1863,15 @@
           clearEnd(own[mi] && own[mi].t < k.start ? 0 : 32 - AY);
           if (mi < own.length && own[mi].t < k.start)
             cy = markUntil(k.start, i ? cy : Math.max(cy, lane.y0 + 14 - FLOW.MH / 2));
-          if (c) {
+          if (c && c.chain) {
+            const host = hosts.get(c.chain);
+            if (host) host.chained.push(k);
+          } else if (c) {
             cy = Math.max(cy, read + (c.at + 0.5) * FLOW.LH + 6 - AY);
             const top = cy + AY - (c.at + 0.5) * FLOW.LH;
-            codes.push({ lane, k, rows: c.rows, at: c.at, again: c.again, y: top });
+            const block = { lane, k, rows: c.rows, at: c.at, again: c.again, y: top, chained: [] };
+            codes.push(block);
+            hosts.set(k.id, block);
             read = top + c.rows.length * FLOW.LH + 8;
           }
           const bottom = lay(k, cx, cy);
@@ -1775,7 +1881,7 @@
             y: cy + AY,
             top: cy,
             bottom,
-            codeTop: c ? cy + AY - (c.at + 0.5) * FLOW.LH : cy,
+            codeTop: c && !c.chain ? cy + AY - (c.at + 0.5) * FLOW.LH : cy,
           });
           cy = bottom + GY;
         });
@@ -2284,6 +2390,21 @@
             .attr("data-step", c.k.id)
             .attr("d", `M${x + CODE},${y}H${lane.x}`)
             .attr("stroke", hue);
+          // the parts chained onto the call: the same line, on down to each one's stop
+          for (const k of c.chained || []) {
+            const stop = lane.stops.find((s) => s.k === k);
+            if (!stop) continue;
+            const vx = x + CODE + 48;
+            const r = Math.min(8, (stop.y - y) / 2);
+            g.append("path")
+              .attr("class", "flow-join")
+              .attr("data-step", k.id)
+              .attr(
+                "d",
+                `M${vx - r},${y}Q${vx},${y} ${vx},${y + r}V${stop.y - r}Q${vx},${stop.y} ${vx + r},${stop.y}H${lane.x}`
+              )
+              .attr("stroke", stopColor(k));
+          }
         }
         const fo = g
           .append("foreignObject")
@@ -2314,6 +2435,7 @@
             const into = ev.target.closest(".flow-in");
             for (const r of c.rows) for (const e of r.inner || []) markFlowStep(e.k, false);
             if (c.k) markFlowStep(c.k, !into && !!ev.target.closest(".call"));
+            for (const k of c.chained || []) markFlowStep(k, !into && !!ev.target.closest(".call"));
             if (into) {
               const n = flowNode(into.dataset.go);
               markFlowStep(n, true);
@@ -2328,6 +2450,7 @@
           })
           .on("mouseleave", () => {
             if (c.k) markFlowStep(c.k, false);
+            for (const k of c.chained || []) markFlowStep(k, false);
             for (const r of c.rows) {
               for (const u of r.uses || []) markFlowStep(u.to, false);
               for (const e of r.inner || []) markFlowStep(e.k, false);
@@ -3847,7 +3970,7 @@
           ev.stopPropagation();
           state.nodeFocus = state.nodeFocus === n.spec.id ? null : n.spec.id;
           applyMapFocus(trajs);
-          if (state.nodeFocus) showMapInfo(mapNodeTip(n, trajs), n);
+          if (state.nodeFocus) showMapInfo(mapNodeTip(n), n);
         });
     }
 
@@ -4221,10 +4344,10 @@
     }
 
     /**
-     * A landmark's tooltip: what it is, where it stands, and the code it is. With `trajs`, for the
-     * panel of a focused landmark, also the paths through it.
+     * A landmark's tooltip: what it is, where it stands, and the code it is. The panel of a focused
+     * landmark says the same: the paths through it are lit on the map, not listed.
      */
-    function mapNodeTip(n, trajs) {
+    function mapNodeTip(n) {
       const s = n.spec;
       const where =
         s.placements.length > 1
@@ -4235,14 +4358,10 @@
       const code = s.code
         ? `<div class="map-tip-code"><span class="mono">${esc(symbolLine(s))}</span><span class="mono muted">${esc(relOf(s.code.site))}:${s.code.line}</span></div>`
         : "";
-      const through = trajs ? trajs.filter((t) => t.ids.includes(s.id)) : [];
-      const paths = through.length
-        ? `<div class="map-tip-row"><span class="muted">Paths</span><span>${through.map((t) => esc(t.name)).join(", ")}</span></div>`
-        : "";
       return `<div class="tt">${esc(s.label)}</div>
         <div class="tmeta"><span>${esc(s.kind)}</span><span class="sep">·</span><span>${where}</span></div>
         ${s.description ? `<div class="summary">${esc(s.description)}</div>` : ""}
-        ${code}${paths}`;
+        ${code}`;
     }
 
     /**
@@ -4320,6 +4439,7 @@
       if (chartSvg) {
         chartSvg.selectAll("rect.bar").classed("selected", (n) => n.id === id);
         chartSvg.selectAll("g.r").classed("sel", (n) => n.id === id);
+        if (state.view === "timeline") drawRows(xz());
         const n = model.byId.get(id);
         const x = xz();
         if (n && state.view === "timeline" && (x(n.end) < 0 || x(n.start) > W)) {
@@ -5107,7 +5227,8 @@
         <button data-a="data">${svgIcon("download", ' width="14" height="14"')} Download run data (JSON)</button>
         <button data-a="folder">${svgIcon("copy", ' width="14" height="14"')} Copy run folder path</button>
         <button data-a="expand">Expand all</button>
-        <button data-a="collapse">Collapse all</button>`;
+        <button data-a="collapse">Collapse all</button>
+        <button data-a="quick">${state.quickRows ? "Quick steps as ticks" : "Quick steps as rows"}</button>`;
       const close = () => {
         m.remove();
         document.removeEventListener("mousedown", away, true);
@@ -5131,6 +5252,10 @@
         if (a === "folder") copy(model.data.folder);
         if (a === "expand") {
           state.collapsed.clear();
+          renderAll();
+        }
+        if (a === "quick") {
+          state.quickRows = !state.quickRows;
           renderAll();
         }
         if (a === "collapse") {
@@ -5864,7 +5989,7 @@
           </div>
         </div>
         <div class="btn-group">
-          <button class="btn active" data-view="timeline">${svgIcon("timeline")}Timeline<span class="wide">+ Graph</span></button>
+          <button class="btn active" data-view="timeline">${svgIcon("timeline")}Timeline</button>
           <button class="btn" data-view="flow">${svgIcon("flow")}Flow</button>
           ${run.map ? `<button class="btn" data-view="map" title="The system map this run proved trajectories through">${svgIcon("map")}Map</button>` : ""}
         </div>

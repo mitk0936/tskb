@@ -11,6 +11,7 @@
     "omkit:debug": "omkit --inspect=9191",
     "dev": "omkit run tskb:dev",
     "build:tskb": "omkit run tskb:build",
+    "release": "omkit run release:publish",
     "ls": "omkit ls",
     "check": "omkit check"
   }

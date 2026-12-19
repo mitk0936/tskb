@@ -16,7 +16,7 @@ stays the same from run to run:
 The run's report draws the map, lists every trajectory with its paths, and switches between them.
 Every code landmark links to its declaration.
 
-![The Map tab of a run report: the map drawn isometrically, nested boundaries raised inside their parents, one path traced step by step. At the right, the trajectories and their paths, each proven or not; below, the picked path's steps and the proofs behind it.](https://raw.githubusercontent.com/mitk0936/tskb/2233b24945a3210ae74bbd6055f1f8a99460cc1f/references/omkit/report-map.png)
+![The Map tab of a run report: the map drawn isometrically, nested boundaries raised inside their parents, one path traced step by step. At the right, the trajectories and their paths, each proven or not; below, the picked path's steps and the proofs behind it.](https://raw.githubusercontent.com/mitk0936/tskb/main/references/omkit/report-map.png)
 
 ## Contents
 

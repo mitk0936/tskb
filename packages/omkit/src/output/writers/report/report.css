@@ -568,6 +568,25 @@ button {
   stroke: var(--panel);
   stroke-width: 1.5;
 }
+.chart .tick {
+  cursor: pointer;
+  stroke: var(--panel);
+  stroke-width: 1.5;
+}
+.chart .tick.selected {
+  stroke: var(--text);
+  stroke-width: 2;
+}
+.chart g.r {
+  transition: opacity 0.15s;
+}
+.chart g.r.far {
+  opacity: 0.4;
+}
+.chart .mark.quiet {
+  stroke-width: 1;
+  opacity: 0.7;
+}
 .axis text {
   fill: var(--text-2);
   font-size: 11px;
@@ -2712,9 +2731,6 @@ mark.cs-hit.cur {
   opacity: 1;
 }
 
-.top .wide {
-  margin-left: -3px;
-}
 @media (max-width: 1100px) {
   .top {
     flex-wrap: wrap;
@@ -2774,9 +2790,6 @@ mark.cs-hit.cur {
     right: 8px;
     max-width: calc(100% - 16px);
     box-sizing: border-box;
-  }
-  .top .wide {
-    display: none;
   }
   .top .meta {
     flex-wrap: wrap;
