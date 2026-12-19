@@ -14,6 +14,7 @@ This folder (`om/`) holds the repo's **operational model**: the dev and build wo
 - [The workflows](#the-workflows)
   - [`tskb:dev`: the dev stack](#tskbdev-the-dev-stack)
   - [`tskb:build`: rebuild the knowledge graph](#tskbbuild-rebuild-the-knowledge-graph)
+  - [`release:publish`: publish the packages to npm](#releasepublish-publish-the-packages-to-npm)
   - [`page:drive`: poke the running explorer](#pagedrive-poke-the-running-explorer)
   - [`omkit:runtime`: prove omkit's own runtime](#omkitruntime-prove-omkits-own-runtime)
 - [Ways to run a workflow](#ways-to-run-a-workflow)
@@ -31,7 +32,8 @@ This folder (`om/`) holds the repo's **operational model**: the dev and build wo
 om/
 ├── oms/                    # runnable workflows ("oms"), one per file
 │   ├── tskb-dev.ts         #   tskb:dev: watchers + explorer server + browser
-│   └── tskb-build.ts       #   tskb:build: one-shot rebuild of the knowledge graph
+│   ├── tskb-build.ts       #   tskb:build: one-shot rebuild of the knowledge graph
+│   └── release.ts          #   release:publish: publish tskb and omkit to npm, one by one
 ├── actions/                # reusable steps the oms call
 │   ├── build-docs.ts       #   runs the tskb CLI over ./docs
 │   └── drive-page.ts       #   page:drive: run JS in a live Chrome tab over CDP
@@ -120,6 +122,23 @@ npm run build:tskb --workspace om
 ```
 
 > The root `npm run build:docs` script builds the same graph by calling the tskb CLI directly, and also regenerates the skill files. Use `tskb:build` when you want a recorded run you can inspect afterwards.
+
+### `release:publish`: publish the packages to npm
+
+**Local only.** Defined in [oms/release.ts](./oms/release.ts). It goes through `tskb`, then `omkit`. For each one it asks what kind of release it is (patch, minor, major, or skip), showing the version each choice leads to, then asks you to confirm and for your npm one-time password (press Enter if you don't use one). It then sets the version and runs `npm publish`, which builds the package first. If publishing fails, the version goes back to what it was.
+
+It has no `.mcp()`, so an assistant can't run it over MCP. It stops before asking anything if git has uncommitted changes, or (outside a dry run) if `npm whoami` shows you're not logged in. It doesn't commit or tag: commit the version bump yourself after.
+
+| Argument     | Type    | Default | What it does                                                                                    |
+| ------------ | ------- | ------- | ----------------------------------------------------------------------------------------------- |
+| `dryRun`     | boolean | `false` | Publish with `--dry-run`, skip the confirmation, and put each version back after.               |
+| `allowDirty` | boolean | `false` | Publish even when git has uncommitted changes.                                                  |
+| `bumps`      | object  | `{}`    | The release kind per package, e.g. `{"tskb":"patch","omkit":"skip"}`. A listed one isn't asked. |
+
+```bash
+npm run release                                              # from the repo root
+OMKIT_ARGS='{"dryRun":true,"allowDirty":true}' npm run release   # try it without publishing
+```
 
 ### `page:drive`: poke the running explorer
 
