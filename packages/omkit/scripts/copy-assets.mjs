@@ -8,6 +8,7 @@ const to = "dist/output/writers/report";
 cpSync(from, to, { recursive: true });
 for (const [name, loader] of [
   ["report.js", "js"],
+  ["story.js", "js"],
   ["report.css", "css"],
 ]) {
   const { code } = await transform(readFileSync(`${from}/${name}`, "utf8"), {

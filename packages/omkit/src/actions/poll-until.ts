@@ -29,23 +29,28 @@ export function pollUntil<T>(
   const site = callerSite();
   return launchedFrom(site, () =>
     // The call's own arguments go through the launch, so the run record shows them as args.
-    action(description).run(async ({ signal }, ..._call: unknown[]): Promise<T> => {
-      const deadline = Date.now() + timeoutMs;
-      let attempts = 0;
-      for (;;) {
-        signal.throwIfAborted();
-        attempts++;
-        const value = await predicate(signal);
-        if (value !== false && value !== null && value !== undefined) {
-          console.log(`met after ${attempts} ${attempts === 1 ? "check" : "checks"}`);
-          return value;
+    action(description)
+      .describe({
+        summary:
+          "Checks for something again and again until it is there, or gives up when time runs out.",
+      })
+      .run(async ({ signal }, ..._call: unknown[]): Promise<T> => {
+        const deadline = Date.now() + timeoutMs;
+        let attempts = 0;
+        for (;;) {
+          signal.throwIfAborted();
+          attempts++;
+          const value = await predicate(signal);
+          if (value !== false && value !== null && value !== undefined) {
+            console.log(`met after ${attempts} ${attempts === 1 ? "check" : "checks"}`);
+            return value;
+          }
+          const remaining = deadline - Date.now();
+          if (remaining <= 0) {
+            throw new Error(`${description}: not met within ${timeoutMs}ms (${attempts} checks)`);
+          }
+          await sleep(Math.min(intervalMs, remaining), undefined, { signal });
         }
-        const remaining = deadline - Date.now();
-        if (remaining <= 0) {
-          throw new Error(`${description}: not met within ${timeoutMs}ms (${attempts} checks)`);
-        }
-        await sleep(Math.min(intervalMs, remaining), undefined, { signal });
-      }
-    })(description, predicate, options)
+      })(description, predicate, options)
   );
 }

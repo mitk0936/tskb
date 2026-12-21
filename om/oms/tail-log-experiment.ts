@@ -27,7 +27,7 @@ const experimentArgs = z.object({
 om("tailLog:experiment")
   .describe({
     summary:
-      "Reproduce tailLog live delivery against an external writer that holds its log file open.",
+      "An experiment: while another program keeps writing to a log file, checks that omkit picks up each new line as it is written.",
   })
   .mcp()
   .args(experimentArgs)
@@ -36,16 +36,16 @@ om("tailLog:experiment")
     const file = path.join(dir, "app.log");
     fs.writeFileSync(file, "pre-0\npre-1\n");
 
-    const tail = tailLog(file, { fromStart: true, debounceMs }).tag("tail");
+    const tail = tailLog(file, { fromStart: true, debounceMs }).tag("Follow the log file");
     // Replay first, so the writer's lines are unambiguously live appends.
     await untilLog((e) => e.path.includes("tailLog") && e.message === "pre-1", {
       replay: true,
       timeoutMs,
-    }).result;
+    }).tag("Wait for the lines already in the file").result;
 
     command(process.execPath, {
       args: [writer, file, String(lines), String(intervalMs), String(burst)],
-    }).tag("writer");
+    }).tag("Write new lines to the file, as another program would");
 
     const last = `line-${lines - 1}`;
     let delivered = true;
@@ -53,7 +53,7 @@ om("tailLog:experiment")
       await untilLog((e) => e.path.includes("tailLog") && e.message === last, {
         replay: true,
         timeoutMs,
-      }).result;
+      }).tag("Wait for the last new line").result;
     } catch {
       delivered = false;
     }

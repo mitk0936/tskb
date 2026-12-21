@@ -59,7 +59,7 @@ type DriveContext = Pick<ActionContext, "snapshot" | "artifact" | "artifactsFold
 export const drivePage = action("drivePage")
   .describe({
     summary:
-      "Evaluate JS in a live page — a handle from this run, or a tab of a browser reached over CDP — and report the result.",
+      "Runs a short script inside a web page that is already open, reports what it found, and takes a screenshot.",
   })
   .run(async ({ snapshot, artifact, artifactsFolder }, opts: DrivePageOptions) => {
     const { target = "localhost:9222", match, url } = opts;
@@ -71,7 +71,7 @@ export const drivePage = action("drivePage")
     const attached = chromePage("target", target, {
       ...(url === undefined ? {} : { url }),
       ...(match === undefined ? {} : { match }),
-    }).tag("page:attach");
+    }).tag("Connect to the page");
 
     try {
       const page = await attached.ref;

@@ -26,7 +26,10 @@ const tskbBuildArgs = z.object({
 });
 
 om("tskb:build")
-  .describe({ summary: "Rebuild the tskb knowledge graph from this repo's .tskb.tsx docs." })
+  .describe({
+    summary:
+      "Rebuilds the repo's knowledge graph, the map of its code that tskb makes from its documentation files.",
+  })
   // Settling (the default): it finishes on its own, so an assistant can run it and wait
   // for the verdict rather than starting it and checking back.
   .mcp()
@@ -41,8 +44,10 @@ om("tskb:build")
     };
     void snapshot("build-config", buildConfig);
 
-    const watchBuildDirectory = watchDir(path.join(repoRoot, ".tskb")).tag("watch:build:daemon");
-    await buildDocs(buildConfig).tag("build").result;
+    const watchBuildDirectory = watchDir(path.join(repoRoot, ".tskb")).tag(
+      "Watch the folder the graph is written to"
+    );
+    await buildDocs(buildConfig).tag("Build the knowledge graph").result;
 
     watchBuildDirectory.cancel();
   });

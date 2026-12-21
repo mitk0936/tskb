@@ -52,6 +52,10 @@ export interface HealthcheckEvents {
  * `timeoutMs`, so teardown unblocks a pending probe instead of hanging.
  */
 export const healthcheck = action("healthcheck")
+  .describe({
+    summary:
+      "Waits until a web address answers properly, asking again and again until it does or time runs out.",
+  })
   .emits<HealthcheckEvents>()
   .run(async ({ signal, emit }, opts: HealthcheckOptions = {}) => {
     const {

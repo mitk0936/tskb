@@ -71,6 +71,10 @@ const probe = (
  * and `timeoutMs`, so teardown unblocks a pending probe instead of hanging.
  */
 export const portFree = action("portFree")
+  .describe({
+    summary:
+      "Waits until nothing is using a network port any more, so something new can start on it.",
+  })
   .emits<PortFreeEvents>()
   .run(async ({ signal, emit }, port: number, opts: PortFreeOptions = {}) => {
     const {

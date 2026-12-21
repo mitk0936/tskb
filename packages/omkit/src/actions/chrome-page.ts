@@ -160,6 +160,10 @@ async function acquire(source: ChromePageSource, opts: ChromePageOptions): Promi
  * until teardown, then close the CDP connection only when it opened one.
  */
 export const chromePage = action("chromePage")
+  .describe({
+    summary:
+      "Opens a web page in Chrome, or finds one already open, and keeps it ready for the next steps.",
+  })
   .emits<ChromePageEvents>()
   .ref<Page>()
   .run(

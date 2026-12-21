@@ -38,7 +38,10 @@ export const buildDocsArgs = z.object({
 export type BuildDocsOptions = z.infer<typeof buildDocsArgs>;
 
 export const buildDocs = action("Build Docs")
-  .describe({ summary: "Build the tskb knowledge graph from the repo's .tskb.tsx docs." })
+  .describe({
+    summary:
+      "Builds the knowledge graph from the repo's documentation files, with the tskb command.",
+  })
   .args(buildDocsArgs)
   .run(({ proc }, { pattern, config, projectName, cwd = ".", verbose = false }) => {
     // path.resolve keeps an absolute cwd as-is and resolves a relative one

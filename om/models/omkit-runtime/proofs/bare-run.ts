@@ -6,7 +6,8 @@ import { BareRun } from "./trajectory/bare-run.trajectory.ts";
 /** `omkit run` from a terminal: discover, fork bare, the child draws its own status line. */
 export const proveBareRun = action("omkit-runtime:bare-run")
   .describe({
-    summary: "Run a subject om through the real omkit CLI and prove how a bare run starts.",
+    summary:
+      "Runs a sample om with the omkit command, as a person would in a terminal, and checks it runs and leaves a record.",
   })
   .run(async (ctx) => {
     const since = Date.now();
@@ -16,31 +17,31 @@ export const proveBareRun = action("omkit-runtime:bare-run")
       for await (const e of ctx.logs.subscribe()) printed.push(e.message);
     })();
 
-    await intent("run subject:work with the omkit CLI", async () => {
+    await intent("Run the sample om with the omkit command", async () => {
       await command(process.execPath, {
         args: [omkitBin(), "run", subject("work"), "--tsconfig", subjectTsconfig],
-      }).tag("omkit run").result;
+      }).tag("Type omkit run").result;
     });
 
-    const child = await intent("find the bare child's run folder", async (p) => {
+    const child = await intent("Find the record the sample run left", async (p) => {
       const folder = newestRun("subject:work", since);
       BareRun.proof("the om runs and leaves its record", [
-        p.assert(folder !== undefined, "omkit run forked subject:work into its own run folder"),
+        p.assert(folder !== undefined, "The sample ran as a run of its own, with its own record"),
       ]);
       return { folder, result: folder ? readResult(folder) : undefined };
     });
 
-    await intent("prove what the bare child did on its own", async (p) => {
+    await intent("Check what the sample run did on its own", async (p) => {
       BareRun.proof("the om runs and leaves its record", [
         p.assert(
           printed.some((m) => m.includes("run started") && m.includes("subject-work")),
-          "the bare child drew its own live status line on the terminal"
+          "The sample run showed its own live progress in the terminal"
         ),
       ]);
 
       BareRun.proof("the om runs and leaves its record", [
-        p.assert(child.result?.ok === true, "the bare child's own run passed"),
-        await p.snapshot("bare-run", {
+        p.assert(child.result?.ok === true, "The sample run passed"),
+        await p.snapshot("what the sample run did", {
           folder: child.folder,
           ok: child.result?.ok,
           nodes: child.result

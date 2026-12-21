@@ -52,15 +52,16 @@ const setVersion = (pkg: string, version: string) =>
     {
       cwd: repoRoot,
     }
-  ).tag(`version:${pkg}`).result;
+  ).tag(`Set ${pkg} to version ${version}`).result;
 
 om("release:publish")
   .describe({
     summary:
-      "Publish this repo's npm packages one by one, asking for each what kind of version to release.",
-    needs: "An npm login with publish rights (npm login), and a clean git tree.",
+      "Publishes a new version of this repo's packages (tskb and omkit) to npm, asking for each one whether it is a fix, a new feature or a breaking change.",
+    needs:
+      "Someone logged in to npm who may publish these packages (npm login), and no unsaved changes in git.",
     sideEffects:
-      "Bumps the version in each chosen package's package.json and the lockfile, and publishes it to npm. Commit and tag the bump yourself after.",
+      "Raises the version number of each package you pick and publishes it to npm. Afterwards, commit and tag the new version in git yourself.",
   })
   // Deliberately no .mcp(): publishing is for a person at the terminal, not an assistant.
   .args(releaseArgs)
@@ -71,7 +72,8 @@ om("release:publish")
         `git has uncommitted changes; commit them first, or pass {"allowDirty":true}:\n${dirty}`
       );
     }
-    if (!dryRun) await command("npm whoami", { cwd: repoRoot }).tag("npm:login").result;
+    if (!dryRun)
+      await command("npm whoami", { cwd: repoRoot }).tag("Check who is logged in to npm").result;
 
     const released: { name: string; from: string; to: string; dryRun: boolean }[] = [];
 
@@ -127,7 +129,8 @@ om("release:publish")
         await command(dryRun ? "npm publish --dry-run" : "npm publish", {
           cwd: path.join(repoRoot, "packages", pkg),
           env: otp ? { ...process.env, NPM_CONFIG_OTP: otp } : undefined,
-        }).tag(`publish:${pkg}`).result;
+        }).tag(dryRun ? `Try publishing ${pkg}, without sending it` : `Publish ${pkg} to npm`)
+          .result;
       } catch (err) {
         // Nothing went out, so put the version back rather than leave a bump that was never published.
         await setVersion(pkg, from);

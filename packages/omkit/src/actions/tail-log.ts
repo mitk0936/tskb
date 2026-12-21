@@ -33,8 +33,12 @@ export interface TailLogOptions {
  * a partial trailing line until its newline; a shrink is treated as truncation
  * (offset resets). Daemon: runs until torn down, then flushes any partial line.
  */
-export const tailLog = action("tailLog").run(
-  async ({ signal }, target: string, opts: TailLogOptions = {}) => {
+export const tailLog = action("tailLog")
+  .describe({
+    summary:
+      "Follows a log file that another program is writing, and copies each new line into this run's log.",
+  })
+  .run(async ({ signal }, target: string, opts: TailLogOptions = {}) => {
     const file = resolve(target);
     const dir = dirname(file);
     const name = basename(file);
@@ -177,5 +181,4 @@ export const tailLog = action("tailLog").run(
       if (signal.aborted) stop();
       else signal.addEventListener("abort", stop, { once: true });
     });
-  }
-);
+  });

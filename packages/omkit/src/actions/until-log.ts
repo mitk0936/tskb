@@ -24,6 +24,7 @@ export interface UntilLogEvents {
  * wait instead of hanging.
  */
 export const untilLog = action("untilLog")
+  .describe({ summary: "Waits until a particular line shows up in this run's log." })
   .emits<UntilLogEvents>()
   .run(
     (

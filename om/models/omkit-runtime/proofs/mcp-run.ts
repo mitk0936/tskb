@@ -11,12 +11,12 @@ import { McpRun } from "./trajectory/mcp-run.trajectory.ts";
 export const proveMcpRun = action("omkit-runtime:mcp-run")
   .describe({
     summary:
-      "Spawn `omkit mcp` over stdio as an assistant's host would, and prove how it starts and what each tool call reaches.",
-    sideEffects: "Starts an `omkit mcp` server process for the length of the action.",
+      "Starts omkit's server for AI assistants (MCP), then finds the sample om, runs it and reads its result through it.",
+    sideEffects: "Starts omkit's assistant server (omkit mcp) for as long as this step runs.",
   })
   .run(async () => {
     const mcp = await intent(
-      "spawn `omkit mcp` with stdio piped, as an MCP host does",
+      "Start omkit's assistant server, as an assistant's app would",
       async () => {
         const transport = new StdioClientTransport({
           command: process.execPath,
@@ -31,52 +31,52 @@ export const proveMcpRun = action("omkit-runtime:mcp-run")
     );
 
     try {
-      const tools = await intent("list the server's tools", async () =>
+      const tools = await intent("Ask the server what it can do", async () =>
         (await mcp.client.listTools()).tools.map((t) => t.name)
       );
 
-      await intent("prove the server came up on stdio", async (p) => {
+      await intent("Check the server started and answered", async (p) => {
         const server = mcp.client.getServerVersion();
         McpRun.proof("the assistant finds an om, runs it and reads the result", [
-          p.assert(mcp.pid !== null, "the host spawned `omkit mcp` as its own process"),
-          p.assert(server?.name === "omkit", "the server answered the handshake on stdout"),
-          p.assert(tools.includes("run_om"), "it serves omkit's tools"),
-          await p.snapshot("mcp-launch", { pid: mcp.pid, server, tools }),
+          p.assert(mcp.pid !== null, "The assistant server started as a program of its own"),
+          p.assert(server?.name === "omkit", "The server answered when the assistant connected"),
+          p.assert(tools.includes("run_om"), "It offers omkit's tools to the assistant"),
+          await p.snapshot("the server that started", { pid: mcp.pid, server, tools }),
         ]);
       });
 
-      const listed = await intent("list_oms", async (p) => {
+      const listed = await intent("Ask the server to list the oms (list_oms)", async (p) => {
         const res = await mcp.client.callTool({ name: "list_oms", arguments: {} });
         const entries = (res.structuredContent as { entries: Array<{ name: string }> }).entries;
         McpRun.proof("the assistant finds an om, runs it and reads the result", [
           p.assert(
             entries.some((o) => o.name === "subject:work"),
-            "list_oms found the om through discovery"
+            "Listing the oms found the sample om"
           ),
         ]);
         return entries;
       });
 
-      const ran = await intent("run_om subject:work", async (p) => {
+      const ran = await intent("Ask the server to run the sample om (run_om)", async (p) => {
         const res = await mcp.client.callTool({
           name: "run_om",
           arguments: { name: "subject:work" },
         });
         const ran = res.structuredContent as { ok: boolean; folder: string };
         McpRun.proof("the assistant finds an om, runs it and reads the result", [
-          p.assert(ran.ok, "run_om ran it supervised and returned its verdict"),
+          p.assert(ran.ok, "Running it through the server gave back its result"),
         ]);
         return ran;
       });
 
-      await intent("get_run for its folder", async (p) => {
+      await intent("Ask the server for the run's record (get_run)", async (p) => {
         const res = await mcp.client.callTool({ name: "get_run", arguments: { run: ran.folder } });
         const links = ((res.content ?? []) as Array<{ type: string; uri?: string }>).filter(
           (c) => c.type === "resource_link"
         );
         McpRun.proof("the assistant finds an om, runs it and reads the result", [
-          p.assert(links.length > 0, "get_run served the run folder back as resources"),
-          await p.snapshot("mcp-run", {
+          p.assert(links.length > 0, "The server handed back the run's record files"),
+          await p.snapshot("what the assistant saw", {
             listed: listed.map((o) => o.name),
             ran,
             resources: links.map((l) => l.uri),
@@ -84,6 +84,6 @@ export const proveMcpRun = action("omkit-runtime:mcp-run")
         ]);
       });
     } finally {
-      await intent("hang up: the server process exits", () => mcp.client.close());
+      await intent("Hang up, so the server stops", () => mcp.client.close());
     }
   });

@@ -226,10 +226,14 @@ The **Map** tab draws the whole map:
 - **Boundaries are platforms**, and a nested one is raised inside its parent. Hover a boundary's name to read its type, `desc` and `meta`; click it to light up what it holds.
 - **Colour means a path.** Boundaries and parts are neutral, so a colour on the map is always a path; pick one and the parts it passes through take its colour. With every path drawn, hover one to see its step numbers.
 - **Code keeps the shape of the codebase.** Folders become areas and files become plates, and each landmark shows what it is: `ƒ placeOrder()`, `class OrderService`, `OrderService.place()`, or a concept's type. Its `<>` button opens the declaration.
+- **A concept's ⓘ** opens an info box instead: its type, `desc` and `meta` as a list, and the paths that pass through it (click one to pick it).
 - **The trajectory list** sits at the right of the map: each trajectory with its `desc`, and its paths beneath it. Each path shows its number and its status (✓ proven, ✗ failed, ○ not proven in this run). Clicking a path shows **only that path** on the map; clicking it again, or **All paths**, overlays every path. Paths this run didn't prove come last, greyed out in the list and on the map; you can still pick one to read its steps.
 - **The picked path** is below the map: its numbered steps, and the records that proved it.
   - Hovering a step, in the panel or on the map, lights it up and shows what it goes **from** and **to**, each with its `desc`.
   - An assert or snapshot in a proof opens the node that recorded it.
+- **Walking a path.** The tab opens on the first path. **Start**, then **Next** (or the arrow keys), goes through it a step at a time, zoomed in on each step's two ends; **Back** returns, and the walk stops at both ends of the path. **Choose a path**, beside the arrows, shows every path to pick the next one from (on a phone, in the panel below the map, which opens if it was folded).
+
+The **Story** tab tells the same paths for readers who don't need the map: **Paths it proved**, above the run, opens each path as who hands what to whom, grouped by boundary, with its verdict stamped on it, and **On the map** jumps from there to this tab with that path picked.
 
 ## Laying out the files
 

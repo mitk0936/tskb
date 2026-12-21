@@ -10,28 +10,29 @@ import { SupervisedRun } from "./trajectory/supervised-run.trajectory.ts";
 export const proveSupervisedRun = action("omkit-runtime:supervised-run")
   .describe({
     summary:
-      "Run a subject om supervised through the client and prove how its log and verdict come back.",
+      "Runs a sample om from inside another program, as the omkit app does, and checks its log and result come back.",
   })
   .run(async () => {
-    const { logs, verdict } = await intent("run subject:work supervised, as a frontend", () =>
-      watch(subjectClient.run(subject("work")))
+    const { logs, verdict } = await intent(
+      "Run the sample om and follow it, as the omkit app would",
+      () => watch(subjectClient.run(subject("work")))
     );
 
-    const fromAction = await intent("pick out the child action's session events", () =>
+    const fromAction = await intent("Pick out the lines one of its steps wrote", () =>
       logs.filter((e) => e.path.startsWith("main/greet"))
     );
 
-    await intent("prove supervised-run", async (p) => {
+    await intent("Check the log and the result came back", async (p) => {
       SupervisedRun.proof("the tool follows the run to its result", [
-        p.assert(logs.length > 0, "the forked child talked back"),
+        p.assert(logs.length > 0, "The sample run sent its log back while it ran"),
       ]);
 
       SupervisedRun.proof("the tool follows the run to its result", [
         p.assert(
           fromAction.some((e) => e.message.includes("hello from an action")),
-          "an action's log line, written in the child, arrived as a session event"
+          "A line written by one of the sample's steps arrived back here"
         ),
-        await p.snapshot("supervised-session", {
+        await p.snapshot("what came back", {
           events: logs.length,
           fromAction: fromAction.map((e) => `[${e.sequence}] ${e.level} · ${e.message}`),
           verdict: { ok: verdict.ok, folder: verdict.folder },
@@ -39,7 +40,7 @@ export const proveSupervisedRun = action("omkit-runtime:supervised-run")
       ]);
 
       SupervisedRun.proof("the tool follows the run to its result", [
-        p.assert(verdict.ok, "the verdict arrived after the log"),
+        p.assert(verdict.ok, "The final result arrived after the log"),
       ]);
     });
 
