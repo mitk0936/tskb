@@ -245,6 +245,10 @@ button {
   border-radius: 8px;
   background: var(--panel);
 }
+/* an icon that stands in for a button's words on a phone (see the 700px rules) */
+.btn .ph-ico {
+  display: none;
+}
 
 .main {
   display: grid;
@@ -2798,6 +2802,21 @@ mark.cs-hit.cur {
   .top .btn {
     padding-inline: 10px;
   }
+  /* buttons are icons here, to leave the canvas the room: the open view keeps its name */
+  .top .btn:not(.active) .lbl {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .btn .ph-ico {
+    display: block;
+  }
+  .top > .zoom-group {
+    margin-left: auto;
+  }
   .details {
     inset: auto 0 0 0;
     width: auto;
@@ -3178,8 +3197,7 @@ mark.cs-hit.cur {
 .map-node.crowded .map-label {
   display: none;
 }
-.map-picks,
-.map-nav [data-all] {
+.map-picks {
   display: none;
 }
 /* previous and next: through the picked path's steps */
@@ -3192,6 +3210,19 @@ mark.cs-hit.cur {
 }
 .map-nav [data-nav="-1"] svg {
   transform: rotate(180deg);
+}
+/* Back and Start/Next, as on the Story; every button one height, bordered or not */
+.map-nav .btn {
+  border-radius: 8px;
+  box-sizing: border-box;
+  height: 32px;
+}
+.map-nav .map-back {
+  padding-inline: 8px;
+}
+.map-nav .btn:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 .map-at {
   min-width: 44px;
@@ -3382,6 +3413,69 @@ mark.cs-hit.cur {
 .map-code:hover text {
   fill: #fff;
 }
+/* a concept's button: what it is, not code */
+.map-code-ico {
+  fill: none;
+  stroke: var(--text-2);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+.map-code:hover .map-code-ico {
+  stroke: #fff;
+}
+.map-end-code svg {
+  width: 14px;
+  height: 14px;
+  display: block;
+}
+.map-end-kind {
+  margin-top: 1px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+/* what a concept is: its words, then its facts in rows */
+.map-ci-icon {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.map-ci-desc {
+  margin: 0 0 10px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.map-act-body .kv .v .muted {
+  font-size: 11.5px;
+  line-height: 1.35;
+  margin-top: 1px;
+}
+.map-ci-path {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  margin: 0 0 4px;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.map-ci-path:hover {
+  background: var(--raise);
+}
+.map-ci-path small {
+  display: block;
+  color: var(--text-3);
+  font-size: 11px;
+}
+.map-ci-path .map-sw {
+  position: relative;
+  top: -2px;
+}
 /* an action a proof's evidence came from, in the popover the <> buttons use */
 .code-pop.map-act {
   width: 340px;
@@ -3494,9 +3588,6 @@ mark.cs-hit.cur {
 
 /* ── the map on a small screen: pick a path below it, then go through its steps ── */
 @media (max-width: 1100px) {
-  .map-nav [data-all] {
-    display: inline-flex;
-  }
   .map-hint {
     display: none;
   }
@@ -3524,12 +3615,23 @@ mark.cs-hit.cur {
   .map-ph-traj {
     display: none;
   }
+  /* a long name wraps in the room left, so its mark and the fold stay on its row: a wrapping row
+     breaks on an item's whole width, before shrinking it, so the width is capped instead */
+  .map-ph-name {
+    max-width: calc(100% - 96px); /* the swatch, the mark, the fold and the gaps between */
+    overflow-wrap: anywhere;
+  }
+  /* one row: where you are and the two views at the left, back and on at the right */
   .map-nav {
     flex: 1 1 100%;
-    flex-wrap: wrap;
   }
+  /* "Choose a path" with the arrows, at the right; where you are at the left */
   .map-nav [data-all] {
     margin-left: auto;
+  }
+  /* Back to the first step's overview shows the whole path already */
+  .map-nav [data-whole] {
+    display: none;
   }
   .map-path {
     grid-template-columns: minmax(0, 1fr);
@@ -3704,5 +3806,968 @@ mark.cs-hit.cur {
   }
   table.list td.m {
     grid-column: 1 / -1;
+  }
+}
+
+/* ── story view (spike: story.js) ─────────────────────────── */
+#app.is-story {
+  grid-template-rows: auto minmax(0, 1fr);
+}
+#app.is-story .bottom,
+#app.is-story .split-y,
+#app.is-story .details,
+#app.is-story .split-x,
+#app.is-story .legend-btn,
+#app.is-story .details-btn {
+  display: none;
+}
+#app.is-story .main {
+  grid-template-columns: minmax(0, 1fr);
+}
+.story-view {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.story-view > * {
+  flex: none;
+}
+.story-view > .st-canvas {
+  flex: 1 1 0;
+}
+.story-view [hidden] {
+  display: none !important;
+}
+.st-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+  align-items: center;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.st-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--accent);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  height: 32px;
+  padding: 0 10px 0 6px;
+  cursor: pointer;
+}
+.st-back:hover {
+  border-color: var(--line);
+  background: var(--panel-2);
+}
+.st-back svg {
+  width: 15px;
+  height: 15px;
+}
+.st-sep {
+  color: var(--text-3);
+}
+.st-of {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+.st-of .btn {
+  border-radius: 8px;
+}
+.st-of .btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.st-here {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 600;
+  height: 32px;
+}
+.st-here svg {
+  width: 15px;
+  height: 15px;
+  color: var(--accent);
+}
+/* the run's way to its paths, and a path's to the map: the head's one button each, at its end */
+.st-jump,
+.st-onmap {
+  margin-left: auto;
+  border: 1px solid var(--line) !important;
+  border-radius: 8px;
+  background: var(--panel-2);
+  height: 32px;
+  gap: 7px;
+}
+.st-jump:hover,
+.st-onmap:hover {
+  border-color: var(--accent) !important;
+}
+.st-of + .st-onmap {
+  margin-left: 0;
+}
+.st-jump > svg:last-child {
+  width: 14px;
+  height: 14px;
+}
+.st-count {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 14%, transparent);
+  border-radius: 9px;
+  padding: 1px 7px;
+}
+.st-pick {
+  font: inherit;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  height: 32px;
+  padding: 0 8px;
+  max-width: 100%;
+}
+.st-canvas {
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+  background: radial-gradient(var(--line-soft) 1px, transparent 1.4px) 0 0 / 22px 22px;
+}
+.st-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  user-select: none;
+}
+.st-svg:active {
+  cursor: grabbing;
+}
+/* the bar under the diagram */
+.st-ctl {
+  display: flex;
+  align-items: center;
+  gap: 10px 14px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+  background: var(--panel-2);
+}
+.st-ctl > .btn {
+  border-radius: 8px;
+  flex: none;
+}
+.st-ctl > .btn + .btn {
+  margin-left: 0;
+}
+.st-next {
+  background: var(--accent) !important;
+  border-color: var(--accent) !important;
+  color: #fff !important;
+  min-width: 92px;
+  justify-content: center;
+  gap: 4px;
+}
+.st-ctl > .btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.st-cap {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-left: 6px;
+}
+.st-who {
+  font-size: 12px;
+  color: var(--text-3);
+}
+.st-what {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.st-how {
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.st-how:empty {
+  display: none;
+}
+.st-bad {
+  margin-top: 4px;
+  color: var(--fail);
+}
+.st-mark.ok {
+  color: var(--ok);
+  fill: var(--ok);
+}
+.st-mark.failed {
+  color: var(--fail);
+  fill: var(--fail);
+}
+.st-mark.cancelled,
+.st-mark.running {
+  color: var(--cancel);
+  fill: var(--cancel);
+}
+.st-what code,
+.st-how code,
+.st-checks code {
+  font-family: var(--mono);
+  font-size: 0.9em;
+  background: var(--raise);
+  padding: 0 4px;
+  border-radius: 4px;
+}
+.st-tog {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font: inherit;
+  color: var(--text-2);
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+.st-tog:hover {
+  color: var(--text);
+}
+.st-tog svg {
+  width: 13px;
+  height: 13px;
+}
+.st-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  flex: 0 1 auto;
+  max-width: 46%;
+}
+.st-links:empty {
+  display: none;
+}
+.st-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--accent);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  padding: 3px 10px;
+  cursor: pointer;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.st-link:hover {
+  border-color: var(--accent);
+}
+/* the words in a box of their own: a flex button's bare text cannot end in "…" */
+.st-link > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.st-link svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+}
+.st-checks {
+  border-top: 1px solid var(--line);
+  padding: 10px 16px 12px;
+  max-height: 24vh;
+  overflow: auto;
+}
+.st-checks ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px 18px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+}
+.st-checks li {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: 6px;
+  font-size: 13px;
+}
+.st-checks li b {
+  color: var(--ok);
+}
+.st-checks li.bad b {
+  color: var(--fail);
+}
+.st-checks li.snap b {
+  color: var(--text-3);
+}
+/* the diagram: execution */
+.st-node .st-shape,
+.st-node.card > rect,
+.st-node.end > rect {
+  fill: var(--panel);
+  stroke: var(--slab-line);
+  stroke-width: 1.5;
+}
+.st-node.card > rect {
+  fill: color-mix(in srgb, var(--accent) 12%, var(--panel));
+  stroke: var(--accent);
+}
+/* what `.describe()` says besides the summary: its name in a column, what it says beside it */
+.st-prop {
+  fill: var(--text-2);
+  font-size: 12px;
+}
+.st-prop-k {
+  fill: var(--text-3);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.st-prop.url {
+  fill: var(--accent);
+  text-decoration: underline;
+}
+.st-pathrow {
+  cursor: pointer;
+}
+.st-pathrow rect {
+  fill: transparent;
+}
+.st-pathrow:hover rect {
+  fill: var(--accent-soft);
+}
+.st-pathrow-m {
+  font-size: 12.5px;
+  font-weight: 700;
+  fill: var(--cancel);
+}
+.st-pathrow.works .st-pathrow-m {
+  fill: var(--ok);
+}
+.st-pathrow.broken .st-pathrow-m {
+  fill: var(--fail);
+}
+.st-pathrow-t {
+  fill: var(--text);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.st-pathrow:hover .st-pathrow-t {
+  fill: var(--accent);
+  text-decoration: underline;
+}
+.st-stamp rect {
+  fill: color-mix(in srgb, var(--cancel) 16%, var(--panel));
+  stroke: var(--cancel);
+}
+.st-stamp text {
+  fill: var(--cancel);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+.st-stamp.works rect {
+  fill: color-mix(in srgb, var(--ok) 16%, var(--panel));
+  stroke: var(--ok);
+}
+.st-stamp.works text {
+  fill: var(--ok);
+}
+.st-stamp.broken rect {
+  fill: color-mix(in srgb, var(--fail) 16%, var(--panel));
+  stroke: var(--fail);
+}
+.st-stamp.broken text {
+  fill: var(--fail);
+}
+.st-node.frame .st-shape {
+  fill: color-mix(in srgb, var(--slab) 60%, transparent);
+  stroke: color-mix(in srgb, var(--hue) 55%, var(--slab-line));
+  stroke-dasharray: 5 4;
+}
+.st-node.box.failed .st-shape,
+.st-node.frame.failed .st-shape {
+  stroke: var(--fail);
+}
+.st-node.end.ok > rect {
+  fill: color-mix(in srgb, var(--ok) 14%, var(--panel));
+  stroke: var(--ok);
+}
+.st-node.end.failed > rect {
+  fill: color-mix(in srgb, var(--fail) 14%, var(--panel));
+  stroke: var(--fail);
+}
+.st-node.end.cancelled > rect {
+  stroke: var(--cancel);
+}
+.st-rule {
+  stroke: var(--line);
+  stroke-dasharray: 3 4;
+}
+.st-tile {
+  fill: color-mix(in srgb, var(--hue) 18%, transparent);
+}
+.st-ico {
+  fill: none;
+  stroke: var(--hue);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.st-kicker {
+  fill: var(--accent);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+.st-start-t {
+  fill: var(--text);
+  font-size: 17px;
+  font-weight: 700;
+}
+.st-start-s {
+  fill: var(--text-2);
+  font-size: 13px;
+}
+/* the result card: its verdict in its colour */
+.st-node.end.ok .st-start-t,
+.st-node.end.ok .st-kicker {
+  fill: var(--ok);
+}
+.st-node.end.failed .st-start-t,
+.st-node.end.failed .st-kicker {
+  fill: var(--fail);
+}
+.st-node.end.cancelled .st-start-t,
+.st-node.end.cancelled .st-kicker {
+  fill: var(--cancel);
+}
+.st-node-t {
+  fill: var(--text);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.st-node-s,
+.st-meta-t {
+  fill: var(--text-3);
+  font-size: 12px;
+}
+/* a task's string name, under the title its binding gave it */
+.st-node-n {
+  fill: var(--text-3);
+  font-size: 11.5px;
+}
+/* a task's tags, under its title, as they are written */
+.st-chip rect {
+  fill: var(--raise);
+  stroke: var(--line);
+}
+.st-chip text {
+  fill: var(--text-2);
+  font-size: 11px;
+  font-weight: 500;
+}
+/* what a task says it does, under its title */
+.st-node-d {
+  fill: var(--text-2);
+  font-size: 12px;
+}
+.st-more rect {
+  fill: var(--panel-2);
+  stroke: var(--line);
+  stroke-dasharray: 3 2;
+}
+.st-more text {
+  fill: var(--text-3);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.st-more path {
+  fill: none;
+  stroke: var(--text-3);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.st-more:hover rect {
+  stroke: var(--accent);
+  stroke-dasharray: none;
+}
+.st-more:hover text {
+  fill: var(--accent);
+}
+.st-more:hover path {
+  stroke: var(--accent);
+}
+/* the diagram: paths */
+.st-frame rect {
+  fill: color-mix(in srgb, var(--slab) 55%, transparent);
+  stroke: var(--slab-line);
+  stroke-opacity: 0.45;
+}
+.st-frame-t {
+  fill: var(--text-3);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.st-node.actor .st-shape {
+  fill: color-mix(in srgb, var(--p1) 22%, var(--panel));
+  stroke: var(--p1);
+}
+.st-node.storage .st-shape {
+  fill: color-mix(in srgb, var(--p2) 20%, var(--panel));
+  stroke: var(--p2);
+}
+.st-node.storage .st-rim {
+  fill: none;
+  stroke: var(--p2);
+  stroke-width: 1.5;
+}
+.st-node.environment .st-shape {
+  fill: color-mix(in srgb, var(--p3) 20%, var(--panel));
+  stroke: var(--p3);
+}
+.st-label rect {
+  fill: var(--panel);
+  stroke: var(--line);
+}
+.st-label circle {
+  fill: var(--text-3);
+}
+.st-label-n {
+  fill: var(--panel);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+.st-label-t {
+  fill: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.st-row.now circle {
+  fill: var(--accent);
+}
+.st-row.now .st-label-t {
+  fill: var(--text);
+  font-weight: 700;
+}
+/* lines, and stepping through them */
+.st-edge {
+  fill: none;
+  stroke: var(--text-3);
+  stroke-width: 1.6;
+}
+.st-tip {
+  fill: var(--text-3);
+}
+.st-tip.now {
+  fill: var(--accent);
+}
+.st-mover {
+  fill: var(--accent);
+}
+.st-svg .st-edge,
+.st-svg .st-label,
+.st-svg .st-node {
+  transition: opacity 0.25s;
+}
+.st-svg.stepping .st-edge,
+.st-svg.stepping .st-label {
+  opacity: 0.18;
+}
+.st-svg.stepping .st-node {
+  opacity: 0.35;
+}
+.st-svg.stepping .st-node.card:not(.end),
+.st-svg.stepping .st-node.lit,
+.st-svg.stepping .st-edge.lit,
+.st-svg.stepping .st-label.lit {
+  opacity: 1;
+}
+.st-svg.stepping .st-edge.lit:not(.now) {
+  opacity: 0.6;
+}
+.st-svg .st-edge.now {
+  opacity: 1;
+  stroke: var(--accent);
+  stroke-width: 2.6;
+}
+.st-svg .st-label.now {
+  opacity: 1;
+}
+.st-svg .st-label.now rect {
+  stroke: var(--accent);
+  stroke-width: 1.5;
+}
+.st-svg .st-node.now {
+  opacity: 1;
+}
+.st-svg .st-node.now .st-shape,
+.st-svg .st-node.card.now > rect,
+.st-svg .st-node.end.now > rect {
+  stroke: var(--accent);
+  stroke-width: 2.6;
+  stroke-dasharray: none;
+  filter: drop-shadow(0 0 8px color-mix(in srgb, var(--accent) 45%, transparent));
+}
+.st-svg .st-node.frame.now .st-shape {
+  stroke-width: 2;
+  filter: none;
+}
+@media (max-width: 860px) {
+  .st-ctl {
+    flex-wrap: wrap;
+  }
+  .st-links {
+    flex-direction: row;
+    flex-wrap: wrap;
+    max-width: none;
+    align-items: center;
+    min-width: 0;
+  }
+}
+/* a phone: what happened on top, the buttons along the bottom edge (where they stay put while the
+   words above change height), and the links beside them in one row that scrolls */
+@media (max-width: 700px) {
+  .st-ctl {
+    gap: 8px;
+    padding: 10px 12px;
+  }
+  .st-cap {
+    order: -1;
+    flex: 1 1 100%;
+    padding-left: 0;
+  }
+  .st-what {
+    font-size: 15px;
+  }
+  .st-links {
+    flex: 1 1 0;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .st-link {
+    flex: none;
+  }
+  /* a path's head on one row: back, the path to pick (it cuts its own name short), and which */
+  .st-head {
+    flex-wrap: nowrap;
+    gap: 6px;
+    padding: 8px 10px;
+  }
+  .st-back {
+    flex: none;
+    padding: 0 8px;
+  }
+  .st-sep,
+  .st-onmap span {
+    display: none;
+  }
+  .st-onmap {
+    flex: none;
+    padding-inline: 8px;
+  }
+  .st-pick {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .st-of {
+    flex: none;
+    gap: 2px;
+  }
+  /* the picker says which path; its room goes to the name */
+  .st-of > span {
+    display: none;
+  }
+  .st-of .btn {
+    padding-inline: 7px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .st-svg .st-edge,
+  .st-svg .st-label,
+  .st-svg .st-node {
+    transition: none;
+  }
+}
+
+/* ── what this page is: the line over the title, the ⓘ panel, and each tab's first-visit card ── */
+.top .kicker {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 2px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.top .kicker .sep {
+  color: var(--text-3);
+}
+.npm-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-2);
+  text-decoration: none;
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 12px;
+}
+.npm-link:hover,
+.npm-link:focus-visible {
+  color: var(--accent);
+  text-decoration: underline;
+}
+.npm-logo {
+  width: 13px;
+  height: 13px;
+  flex: none;
+}
+.info-btn {
+  cursor: pointer;
+}
+.info-btn.active {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.about-pop {
+  position: absolute;
+  top: 74px;
+  left: 14px;
+  z-index: 40;
+  width: min(460px, calc(100% - 28px));
+  max-height: calc(100% - 90px);
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 16px 18px 18px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+.about-pop h3 {
+  margin: 2px 0 6px;
+  font-size: 16px;
+  color: var(--text);
+}
+.about-pop p {
+  margin: 0 0 8px;
+}
+.about-pop b {
+  color: var(--text);
+}
+.about-pop ul {
+  margin: 0;
+  padding-left: 18px;
+}
+.about-pop li + li {
+  margin-top: 4px;
+}
+.ab-kicker {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.ab-om {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--panel-2);
+  border: 1px solid var(--line-soft);
+}
+.ab-om span {
+  display: block;
+  font-size: 11px;
+  color: var(--text-3);
+}
+.ab-sec {
+  margin: 16px 0 6px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.ab-tabs {
+  display: grid;
+  gap: 4px;
+}
+.ab-tabs button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: inherit;
+  text-align: left;
+  color: var(--text-2);
+  background: var(--panel-2);
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+  padding: 7px 10px;
+  cursor: pointer;
+}
+.ab-tabs button:hover,
+.ab-tabs button:focus-visible {
+  border-color: var(--accent);
+}
+.ab-tabs b {
+  min-width: 64px;
+}
+.ab-tabs span {
+  flex: 1;
+}
+.ab-tabs svg,
+.ab-npm > svg:last-child {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--text-3);
+}
+.ab-words {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 12px;
+  margin: 0;
+}
+.ab-words dt {
+  font-weight: 600;
+  color: var(--text);
+}
+.ab-words dd {
+  margin: 0;
+}
+.ab-npm {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  color: var(--text-2);
+  text-decoration: none;
+  font-size: 12px;
+}
+.ab-npm:hover,
+.ab-npm:focus-visible {
+  border-color: #cb3837;
+}
+.ab-npm .npm-logo {
+  width: 26px;
+  height: 26px;
+}
+.ab-npm span {
+  flex: 1;
+}
+.ab-npm b {
+  display: block;
+  font-size: 13px;
+}
+.tab-intro {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 9;
+  width: min(340px, calc(100% - 20px));
+  box-sizing: border-box;
+  padding: 12px 14px;
+  background: var(--panel);
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+  box-shadow: var(--shadow);
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-2);
+}
+#app.is-story .tab-intro {
+  top: 66px; /* under the run's head */
+}
+.timeline.is-flow .tab-intro {
+  top: 40px; /* under the legend's ⓘ */
+}
+.ti-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text);
+}
+.ti-head svg {
+  width: 16px;
+  height: 16px;
+  color: var(--accent);
+}
+.ti-head span {
+  font-size: 12px;
+  color: var(--text-3);
+}
+.tab-intro p {
+  margin: 6px 0 10px;
+}
+.ti-btns {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.ti-btns .btn {
+  border-radius: 8px;
+  min-width: 0;
+}
+@media (max-width: 700px) {
+  .about-pop {
+    top: 8px;
+    left: 8px;
+    width: calc(100% - 16px);
+    max-height: calc(100% - 16px);
+  }
+  .tab-intro {
+    left: 8px;
+    right: 8px;
+    top: 8px;
+    width: auto;
+    padding: 10px 12px;
+    font-size: 12.5px;
+  }
+  .ti-head span {
+    display: none;
+  }
+  .tab-intro p {
+    margin: 4px 0 8px;
+  }
+  .ti-btns .btn {
+    height: 30px;
+  }
+  #app.is-story .tab-intro {
+    top: 56px;
   }
 }

@@ -33,6 +33,9 @@ const delay = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms
  * the browser (bounded by a short race, so a wedged `close()` can't stall teardown).
  */
 export const browser = action("browser")
+  .describe({
+    summary: "Opens a Chrome browser for this run, and closes it again when the run ends.",
+  })
   .ref<Browser>()
   .run(async ({ signal, attach }, opts: BrowserOptions = {}) => {
     const { headless = false, channel = "chrome", executablePath, args } = opts;

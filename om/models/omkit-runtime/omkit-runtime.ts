@@ -31,17 +31,18 @@ import { EngineRecord } from "./proofs/trajectory/engine-record.trajectory.ts";
 om("omkit:runtime")
   .describe({
     summary:
-      "Run omkit bare, supervised and over MCP, and prove the paths it takes through its map.",
-    needs: "A built omkit (npm run build), so the real CLI and the subjects can run.",
-    sideEffects: "Child runs of the subject oms, written to om/models/omkit-runtime/subjects/logs.",
+      "Checks that omkit works the ways people use it: typed in a terminal, run from inside another program, and called by an AI assistant. Each check proves a path on omkit's map.",
+    needs: "omkit built first (npm run build), so the real omkit command can run.",
+    sideEffects:
+      "Runs small sample oms; their records go to om/models/omkit-runtime/subjects/logs.",
   })
   .trajectories(BareRun, SupervisedRun, PromptRoundtrip, McpRun, PortLifecycle, EngineRecord)
   .run(async () => {
-    await proveBareRun().tag("bare-run").result;
-    const childRun = await proveSupervisedRun().tag("supervised-run").result;
-    await provePromptRoundtrip().tag("prompt-roundtrip").result;
-    await proveMcpRun().tag("mcp-run").result;
-    await provePortLifecycle().tag("port-lifecycle").result;
+    await proveBareRun().tag("Run from a terminal").result;
+    const childRun = await proveSupervisedRun().tag("Run from inside another program").result;
+    await provePromptRoundtrip().tag("Answer a question the run asks").result;
+    await proveMcpRun().tag("Run from an AI assistant").result;
+    await provePortLifecycle().tag("Start a web server, then shut it down").result;
     // the supervised subject:work run left a full record — read the engine's work off it
-    await proveFromRecord(childRun).tag("engine").result;
+    await proveFromRecord(childRun).tag("Read the record a run leaves").result;
   });

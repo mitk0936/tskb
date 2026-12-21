@@ -180,6 +180,10 @@ async function askTerminal(
  * also unblocks a pending prompt.
  */
 export const prompt = action("prompt")
+  .describe({
+    summary:
+      "Asks the person running it a question and waits for the answer. With no answer in time, it takes the default.",
+  })
   .emits<PromptEvents>()
   .ref<string>()
   .run(async ({ signal, emit, attach }, opts: PromptOptions = {}): Promise<string> => {

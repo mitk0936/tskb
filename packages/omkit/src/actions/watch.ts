@@ -29,65 +29,69 @@ export interface WatchOptions {
  * file can be awaited), re-`stat`ing on each event to diff against last state.
  * Daemon: runs until the run's signal aborts, then closes the watcher.
  */
-export const watch = action("watch").run(({ signal }, target: string, opts: WatchOptions = {}) => {
-  const { onMissing, onCreate, onUpdate, onDelete, debounceMs = 50 } = opts;
+export const watch = action("watch")
+  .describe({
+    summary: "Keeps an eye on one file, and notes when it appears, changes or goes away.",
+  })
+  .run(({ signal }, target: string, opts: WatchOptions = {}) => {
+    const { onMissing, onCreate, onUpdate, onDelete, debounceMs = 50 } = opts;
 
-  const file = resolve(target);
-  const dir = dirname(file);
-  const name = basename(file);
+    const file = resolve(target);
+    const dir = dirname(file);
+    const name = basename(file);
 
-  let present = false;
-  let mtimeMs = 0;
+    let present = false;
+    let mtimeMs = 0;
 
-  const recheck = async (isInitial: boolean): Promise<void> => {
-    let stats: Stats | undefined;
-    try {
-      stats = await stat(file);
-    } catch {
-      stats = undefined; // ENOENT (or unreadable) → treat as absent
-    }
-
-    if (stats?.isFile()) {
-      if (!present) {
-        present = true;
-        mtimeMs = stats.mtimeMs;
-        console.log(`created ${file}`);
-        onCreate?.({ path: file, isInitial, stats });
-      } else if (stats.mtimeMs !== mtimeMs) {
-        mtimeMs = stats.mtimeMs;
-        console.log(`updated ${file}`);
-        onUpdate?.({ path: file, isInitial, stats });
+    const recheck = async (isInitial: boolean): Promise<void> => {
+      let stats: Stats | undefined;
+      try {
+        stats = await stat(file);
+      } catch {
+        stats = undefined; // ENOENT (or unreadable) → treat as absent
       }
-    } else if (present) {
-      present = false;
-      mtimeMs = 0;
-      console.log(`deleted ${file}`);
-      onDelete?.({ path: file, isInitial });
-    } else if (isInitial) {
-      console.log(`missing ${file}`);
-      onMissing?.({ path: file, isInitial });
-    }
-  };
 
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const schedule = (): void => {
-    if (timer) clearTimeout(timer);
-    timer = setTimeout(() => void recheck(false), debounceMs);
-  };
-
-  const watcher = fsWatch(dir, (_event, filename) => {
-    if (filename === null || filename === name) schedule();
-  });
-
-  void recheck(true); // report the initial state
-
-  return new Promise<void>((resolveRun) => {
-    const stop = (): void => {
-      if (timer) clearTimeout(timer);
-      watcher.close();
-      resolveRun();
+      if (stats?.isFile()) {
+        if (!present) {
+          present = true;
+          mtimeMs = stats.mtimeMs;
+          console.log(`created ${file}`);
+          onCreate?.({ path: file, isInitial, stats });
+        } else if (stats.mtimeMs !== mtimeMs) {
+          mtimeMs = stats.mtimeMs;
+          console.log(`updated ${file}`);
+          onUpdate?.({ path: file, isInitial, stats });
+        }
+      } else if (present) {
+        present = false;
+        mtimeMs = 0;
+        console.log(`deleted ${file}`);
+        onDelete?.({ path: file, isInitial });
+      } else if (isInitial) {
+        console.log(`missing ${file}`);
+        onMissing?.({ path: file, isInitial });
+      }
     };
-    if (signal.aborted) stop();
-    else signal.addEventListener("abort", stop, { once: true });
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = (): void => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => void recheck(false), debounceMs);
+    };
+
+    const watcher = fsWatch(dir, (_event, filename) => {
+      if (filename === null || filename === name) schedule();
+    });
+
+    void recheck(true); // report the initial state
+
+    return new Promise<void>((resolveRun) => {
+      const stop = (): void => {
+        if (timer) clearTimeout(timer);
+        watcher.close();
+        resolveRun();
+      };
+      if (signal.aborted) stop();
+      else signal.addEventListener("abort", stop, { once: true });
+    });
   });
-});
