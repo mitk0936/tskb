@@ -22,6 +22,12 @@ export interface CommandOptions {
   inheritDebugger?: boolean;
 }
 
+/** A command's action: named after the command, and saying what every command does. */
+const commandAction = (name: string) =>
+  action(name).describe({
+    summary: "Runs a program or a terminal command, and keeps everything it prints.",
+  });
+
 /**
  * Build a zx tagged template that runs `cmd` verbatim.
  */
@@ -63,7 +69,7 @@ export function command(cmdOrFile: string, options: CommandOptions = {}) {
   // Shell command — the command string is the action (and proc) name.
   if (options.args === undefined) {
     return launchedFrom(site, () =>
-      action(name).run((ctx, ..._shown: unknown[]) =>
+      commandAction(name).run((ctx, ..._shown: unknown[]) =>
         ctx.proc(cmdOrFile, {
           cwd,
           ...(options.env && { env: options.env }),
@@ -78,7 +84,7 @@ export function command(cmdOrFile: string, options: CommandOptions = {}) {
   // Direct executable — the file plus its args form the action name.
   const args = options.args;
   return launchedFrom(site, () =>
-    action(name).run(async (ctx, ..._shown: unknown[]) => {
+    commandAction(name).run(async (ctx, ..._shown: unknown[]) => {
       const inherit = options.inheritDebugger;
 
       const env = inherit

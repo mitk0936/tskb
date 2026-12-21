@@ -26,6 +26,10 @@ export interface WatchDirEvents {
  * reappears; per-file changes are derived by re-`stat`ing and diffing mtimes.
  */
 export const watchDir = action("watchDir")
+  .describe({
+    summary:
+      "Keeps an eye on a folder, and notes every file that appears, changes or goes away in it.",
+  })
   .emits<WatchDirEvents>()
   .run(({ signal, emit }, target: string, opts: WatchDirOptions = {}) => {
     const { debounceMs = 50 } = opts;

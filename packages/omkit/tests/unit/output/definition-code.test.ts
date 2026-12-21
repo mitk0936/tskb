@@ -56,3 +56,60 @@ describe("definitionCode", () => {
     expect(c2[iface]).toMatchObject({ from: IFACE, to: IFACE + 7 });
   });
 });
+
+describe("definitionCode: the name an action is bound to", () => {
+  let file: string;
+  /** The 1-based line holding `needle` in the file. */
+  let lineOf: (needle: string) => number;
+  beforeAll(() => {
+    file = path.join(dir, "actions.ts");
+    const text = [
+      'import { action } from "omkit";',
+      "",
+      'export const proveBareRun = action("group:bare-run")',
+      '  .describe({ summary: "s" })',
+      "  .run(async () => {", // a .run( on its own line, as definedAt names it
+      "    return 1;",
+      "  });",
+      "",
+      "export function command(cmd: string) {",
+      "  const args = [cmd];",
+      "  return wrap(() => action(cmd).run(async () => args));",
+      "}",
+      "",
+      "export const chromePage = (url: string) =>",
+      "  action(url).run(async () => url);",
+      "",
+      "async function main() {",
+      '  await action("inline").run(async () => 1);',
+      '  const r = await action("awaited").run(async () => 2);',
+      "  return r;",
+      "}",
+      "",
+      "function wrap<T>(f: () => T): T {",
+      "  return f();",
+      "}",
+      "void main;",
+    ].join("\n");
+    fs.writeFileSync(file, text);
+    const lines = text.split("\n");
+    lineOf = (needle) => lines.findIndex((l) => l.includes(needle)) + 1;
+  });
+  const bindingAt = async (line: number) => {
+    const site = `${file}:${line}`;
+    const { code } = await definitionCode(root, [site]);
+    return code[site]?.binding;
+  };
+
+  it("is the variable an action chain is assigned to", async () => {
+    expect(await bindingAt(lineOf(".run(async () => {"))).toBe("proveBareRun");
+  });
+  it("is the function that returns the action (a battery)", async () => {
+    expect(await bindingAt(lineOf("action(cmd).run"))).toBe("command");
+    expect(await bindingAt(lineOf("action(url).run"))).toBe("chromePage");
+  });
+  it("is none for an action run where it is made", async () => {
+    expect(await bindingAt(lineOf('action("inline")'))).toBeUndefined();
+    expect(await bindingAt(lineOf('action("awaited")'))).toBeUndefined();
+  });
+});

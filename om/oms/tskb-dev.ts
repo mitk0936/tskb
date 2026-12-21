@@ -44,7 +44,7 @@ const WATCH_DOCS_CMD =
 const runTestsPrompt = () =>
   prompt({
     kind: "choice",
-    message: "Run tests?",
+    message: "Run the tests first?",
     choices: [
       { label: "no", value: "no" },
       { label: "yes", value: "yes" },
@@ -54,7 +54,10 @@ const runTestsPrompt = () =>
   });
 
 om("tskb:dev")
-  .describe({ summary: "Bring up the tskb dev stack: watchers, explorer server, and a browser." })
+  .describe({
+    summary:
+      "Starts everything for working on tskb: rebuilds things as files change, runs the explorer website, and opens it in Chrome.",
+  })
   // Long-lived by design: the body returns once the stack is up, but the watchers and the
   // server keep running. `run_om` refuses it and points at `start_om`, so an assistant
   // cannot accidentally block a tool call on something that never finishes.
@@ -72,30 +75,30 @@ om("tskb:dev")
       // Red tests are reported but don't stop the dev stack from coming up: `.result.catch` observes
       // the failure and logs it, so the run stays green and the stack still comes up.
       await command("npm test", { cwd: repoRoot })
-        .tag("tskb:tests")
+        .tag("Run the tests")
         .once("done")
         .catch((e) => console.error("tests failed — bringing up the stack anyway:", e));
     }
 
     // watches the lib build changes - rebuilds docs
-    command(WATCH_DOCS_CMD, { cwd: repoRoot }).tag("watch:docs:daemon");
+    command(WATCH_DOCS_CMD, { cwd: repoRoot }).tag("Rebuild the knowledge graph when tskb changes");
     // dev watcher on tskb lib source
-    command("npm run dev", { cwd: tskbPath }).tag("watch:tskb:lib:daemon");
+    command("npm run dev", { cwd: tskbPath }).tag("Rebuild tskb when its code changes");
     // watches the explorer app source changes - vite dev server, inside watcher for docs change
-    command("npm run dev:explorer", { cwd: tskbPath }).tag("server:explorer:daemon");
+    command("npm run dev:explorer", { cwd: tskbPath }).tag("Run the explorer website");
 
     await healthcheck({ url: explorerUrl, timeoutMs: readyTimeoutMs })
-      .tag("explorer:ready:gate")
+      .tag("Wait until the explorer website answers")
       .once("done");
 
     // The debugging port is what lets a later, separate run reattach to this browser. A CDP
     // client that connects and closes only drops its own connection, so driving the stack
     // from outside cannot tear it down.
     const chrome = await browser({ headless, args: [`--remote-debugging-port=${cdpPort}`] }).tag(
-      "browser:chrome"
+      "Open Chrome"
     ).ref;
     const page = await chromePage("Explorer", await chrome, { url: explorerUrl }).tag(
-      "browser:explorer"
+      "Open the explorer in Chrome"
     ).ref;
 
     // Driven by **handle**, not by CDP address: the page above is already ours, so there is
@@ -106,7 +109,7 @@ om("tskb:dev")
       target: page,
       js: `document.getElementById("stats")?.textContent ?? document.title`,
     })
-      .tag("explorer:inspect")
+      .tag("Check the explorer page shows its numbers")
       .once("done")
       .then(() => {
         console.log("Platform running.");

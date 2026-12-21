@@ -41,7 +41,9 @@ export const drivePageArgs = z.object({
 export const drivePage = action("page:drive")
   .describe({
     summary:
-      "Attach to a running Chrome over CDP, run a JS expression in one of its open tabs, and report what it returned.",
+      "Looks inside a web page open in a running Chrome: runs a short script there, reports what it returned, and takes a screenshot.",
+    needs:
+      "A Chrome that lets other programs connect to it (remote debugging on), such as the one tskb:dev opens.",
   })
   .mcp()
   .args(drivePageArgs)

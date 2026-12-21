@@ -54,6 +54,7 @@
     up: "M6 15l6-6 6 6",
     down: "M6 9l6 6 6-6",
     external: "M14 4h6v6M20 4l-9 9M18 14v6H4V6h6",
+    fit: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5",
   };
   const svgIcon = (name, extra) =>
     `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"${
@@ -593,6 +594,7 @@
       chart: app.querySelector(".chart"),
       flow: app.querySelector(".flow-view"),
       map: app.querySelector(".map-view"),
+      story: app.querySelector(".story-view"),
       details: app.querySelector(".details"),
       lower: app.querySelector(".lower"),
     };
@@ -615,11 +617,67 @@
     app.querySelector("#more").addEventListener("click", (ev) => openMenu(ev.currentTarget));
     const goErrors = app.querySelector("#go-errors");
     if (goErrors) goErrors.addEventListener("click", () => openErrors(true));
+    // ── what this page is: the ⓘ by the title opens it, about the tab you are on ──
     const info = app.querySelector("#om-info");
-    info.addEventListener("mouseenter", (ev) => showTip(ev, omTip(), true));
-    info.addEventListener("mousemove", (ev) => moveTip(ev));
-    info.addEventListener("mouseleave", hideTip);
-    info.addEventListener("click", () => select(model.root.id));
+    const about = app.querySelector("#about");
+    const toggleAbout = (open) => {
+      if (open) {
+        about.innerHTML = aboutHtml(model, state.view, !!story);
+        if (!intro.hidden) putIntroAway(); // the panel says it all, and more
+      }
+      about.hidden = !open;
+      info.setAttribute("aria-expanded", String(open));
+      info.classList.toggle("active", open);
+    };
+    info.addEventListener("click", () => toggleAbout(about.hidden));
+    about.addEventListener("click", (e) => {
+      const b = e.target.closest("button");
+      if (!b) return;
+      if (b.hasAttribute("data-about-close")) toggleAbout(false);
+      else if (b.dataset.aboutView) {
+        setView(b.dataset.aboutView);
+        toggleAbout(true);
+      }
+    });
+    document.addEventListener("click", (e) => {
+      if (!about.hidden && !about.contains(e.target) && !info.contains(e.target))
+        toggleAbout(false);
+    });
+    document.addEventListener("keydown", (e) => e.key === "Escape" && toggleAbout(false));
+    // and, the first time each tab shows, a card on it saying what it is: "Got it" puts it away
+    const intro = app.querySelector("#tab-intro");
+    const SEEN_KEY = "omkit-report-seen";
+    const seenTabs = () => {
+      try {
+        return JSON.parse(localStorage.getItem(SEEN_KEY) || "[]");
+      } catch {
+        return [];
+      }
+    };
+    function showIntro(v) {
+      const tab = TAB_INFO[v];
+      intro.hidden = !tab || seenTabs().includes(v);
+      if (intro.hidden) return;
+      intro.dataset.view = v;
+      intro.innerHTML = `<div class="ti-head">${svgIcon("info")}<b>${tab.name}</b><span>${esc(tab.kind)}</span></div>
+        <p>${esc(tab.short)}</p>
+        <div class="ti-btns"><button class="btn solo" data-intro-more>How to read it</button><button class="btn solo st-next" data-intro-ok>Got it</button></div>`;
+    }
+    function putIntroAway() {
+      try {
+        localStorage.setItem(SEEN_KEY, JSON.stringify([...seenTabs(), intro.dataset.view]));
+      } catch {}
+      intro.hidden = true;
+    }
+    intro.addEventListener("click", (e) => {
+      const b = e.target.closest("button");
+      if (!b) return;
+      putIntroAway();
+      if (b.hasAttribute("data-intro-more")) {
+        e.stopPropagation(); // not an outside click: it opens the panel
+        toggleAbout(true);
+      }
+    });
     // the action list folds away to give the timeline the width; the choice is kept
     const treeFold = app.querySelector("#tree-fold");
     const foldTree = (off) => {
@@ -743,6 +801,7 @@
       redrawX();
     }
     function zoomBy(k) {
+      if (state.view === "story") return story && story.zoomBy(k);
       mapBefore = null;
       if (state.view === "map")
         return d3.select(el.map).select("svg").transition().duration(200).call(mapZoom.scaleBy, k);
@@ -758,6 +817,7 @@
       sel.transition().duration(200).call(z.scaleBy, k, [cx, 0]);
     }
     function fit() {
+      if (state.view === "story") return story && story.fit();
       if (state.view === "flow") return fitFlow();
       if (state.view === "map") return fitMap();
       const { z, sel } = activeZoom();
@@ -797,6 +857,10 @@
     function setView(v) {
       // the Map tab has panels of its own: the paths to pick from at the right, the picked one below
       const panels = (state.view === "map") !== (v === "map");
+      // the first time, it opens on the first path, not on all of them at once: Start walks it
+      const first = v === "map" && !mapOpened && !state.trajFocus && walkOrder()[0];
+      if (v === "map") mapOpened = true;
+      if (first) state.trajFocus = first.name;
       state.view = v;
       app
         .querySelectorAll("[data-view]")
@@ -807,8 +871,12 @@
       el.timeline.classList.toggle("is-map", v === "map");
       el.flow.hidden = v !== "flow";
       el.map.hidden = v !== "map";
+      el.story.hidden = v !== "story";
+      app.classList.toggle("is-story", v === "story");
       app.querySelector("#details-btn span").textContent = v === "map" ? "Paths" : "Details";
       showDetails(false);
+      showIntro(v);
+      if (!about.hidden) about.innerHTML = aboutHtml(model, v, !!story);
       foldLower(); // before the map is fitted: the room it has depends on it
       renderAll();
       if (panels) {
@@ -816,6 +884,7 @@
         renderDetails();
         renderLower();
       }
+      if (first) fitPath(first.name);
     }
 
     // ── tree + timeline ──
@@ -2693,6 +2762,7 @@
     let mapG = null;
     let mapBounds = null;
     let mapLay = null;
+    let mapOpened = false; // the Map tab has been shown: it opened on the first path then, once
     const mapZoom = d3
       .zoom()
       .scaleExtent([0.01, 4]) // a big system fits a phone only from very far
@@ -2784,6 +2854,11 @@
       ran: trajs.filter((t) => t.status !== "unproven"),
       unproven: trajs.filter((t) => t.status === "unproven"),
     });
+    /** The paths in the order Start and Next walk them: as the list at the right shows them. */
+    function walkOrder(trajs = trajectoriesOf()) {
+      const { ran, unproven } = byProof(trajs);
+      return [...ran, ...unproven];
+    }
 
     /** A code node's file, relative to the project (forward slashes); `null` when unresolved. */
     const codeFile = (n) => (n.code ? relOf(n.code.site).replace(/\\/g, "/") : null);
@@ -3679,13 +3754,18 @@
       const card = (key, role) => {
         const n = mapLay.byKey.get(key);
         if (!n) return "";
-        const code = here && mapCodeTabs(n.spec).length > 0;
+        // code opens its code; a concept, which has none, what it is
+        const concept = isConcept(n.spec);
+        const code = here && (concept || mapCodeTabs(n.spec).length > 0);
+        const button = concept
+          ? `<button class="icon-btn map-end-code" data-show-code title="What it is" aria-label="What ${esc(n.spec.label)} is">${svgIcon("info")}</button>`
+          : `<button class="icon-btn map-end-code" data-show-code title="Show the code" aria-label="Show the code of ${esc(n.spec.label)}">&lt;/&gt;</button>`;
         return `<div class="map-end${code ? " has-code" : ""}" data-key="${esc(key)}" style="--end:${t.color}">
-          ${code ? `<button class="icon-btn map-end-code" data-show-code title="Show the code" aria-label="Show the code of ${esc(n.spec.label)}">&lt;/&gt;</button>` : ""}
+          ${code ? button : ""}
           <div class="map-end-role"><span class="map-end-no" style="background:${t.color};color:${inkOn(t.color)}">${edge.no ?? i + 1}</span><b>${role}</b></div>
           <div class="map-end-name">${esc(n.spec.label)}</div>
           <div class="map-end-where">${n.group.platform ? `in ${esc(n.group.name)}` : "outside every boundary"}</div>
-          <div class="map-end-sym">${esc(symbolLine(n.spec))}</div>
+          ${concept ? `<div class="map-end-kind">${esc(conceptKind(n.spec.kind).word)}</div>` : `<div class="map-end-sym">${esc(symbolLine(n.spec))}</div>`}
           ${n.spec.description ? `<div class="map-end-desc">${esc(n.spec.description)}</div>` : ""}
         </div>`;
       };
@@ -3696,7 +3776,7 @@
       el.map.querySelectorAll(".map-end-code").forEach((b) =>
         b.addEventListener("click", (ev) => {
           ev.stopPropagation();
-          toggleMapCode(mapLay.byKey.get(b.parentNode.dataset.key).spec, ev);
+          openLandmark(mapLay.byKey.get(b.parentNode.dataset.key), ev);
         })
       );
       placeEnds();
@@ -3901,7 +3981,9 @@
         return { p, bb };
       };
       const name = truncate(n.spec.label, 34);
-      const hasCode = mapCodeTabs(n.spec).length > 0;
+      // code opens its code; a concept, which has none, what it is
+      const concept = isConcept(n.spec);
+      const hasCode = concept || mapCodeTabs(n.spec).length > 0;
       const { p: farLabel, bb: far } = plate("map-far", [[name, "map-name"]]);
       const { p: near, bb } = plate("map-near", [
         [name, "map-name"],
@@ -3931,16 +4013,22 @@
           .attr("width", 22)
           .attr("height", 18)
           .attr("rx", 6);
-        btn.append("text").attr("text-anchor", "middle").attr("dy", "0.35em").text("</>");
+        if (concept)
+          btn
+            .append("path")
+            .attr("class", "map-code-ico")
+            .attr("d", ICON.info)
+            .attr("transform", "translate(-6.5,-6.5) scale(0.54)");
+        else btn.append("text").attr("text-anchor", "middle").attr("dy", "0.35em").text("</>");
         btn
           .on("mouseenter", (ev) => {
             ev.stopPropagation();
-            showTip(ev, `<div class="tt">Show the code</div>`);
+            showTip(ev, `<div class="tt">${concept ? "What it is" : "Show the code"}</div>`);
           })
           .on("mouseleave", hideTip)
           .on("click", (ev) => {
             ev.stopPropagation();
-            toggleMapCode(n.spec, ev);
+            openLandmark(n, ev);
           });
       };
       if (hasCode) {
@@ -3986,6 +4074,98 @@
       if (s.definedAt && codeOf(s.definedAt))
         tabs.push({ key: "node", label: "Node", site: s.definedAt });
       return tabs;
+    }
+    /** A concept (`Concept(...)`): a person, a place, some data; anything on the map but code. */
+    function isConcept(s) {
+      return s.kind !== "code";
+    }
+    /**
+     * A concept's type in a word, what that means, and the icon it wears; a type of its own is
+     * its own word.
+     */
+    function conceptKind(kind) {
+      const known = {
+        actor: ["Actor", "someone or something that acts", "cursor"],
+        storage: ["Storage", "where data is kept", "box"],
+        environment: ["Environment", "something the system runs in or beside", "window"],
+        external: ["Outside system", "", "globe"],
+        event: ["Event", "", "bolt"],
+        message: ["Message", "", "chat"],
+        ui: ["Screen", "", "window"],
+        concept: ["Concept", "", "info"],
+      }[kind];
+      return known
+        ? { word: known[0], hint: known[1], icon: known[2] }
+        : { word: propLabel(kind || "concept"), hint: "", icon: "info" };
+    }
+    /** A landmark's button: code opens its code, a concept what it is. */
+    function openLandmark(n, ev) {
+      if (isConcept(n.spec)) toggleConceptInfo(n, ev);
+      else toggleMapCode(n.spec, ev);
+    }
+    /**
+     * What a concept is, in the popover the code buttons use: its name and kind, what it says it
+     * is, then its facts in rows (where it stands, its own `meta`, the paths through it, each of
+     * which it picks), and where it is declared, for whoever wants that code after all.
+     */
+    function toggleConceptInfo(n, ev) {
+      const s = n.spec;
+      const key = `concept:${s.id}`;
+      if (codeFor === key) return closeCode();
+      hideTip();
+      const kind = conceptKind(s.kind);
+      const value = (v) =>
+        /^https?:\/\/\S+$/.test(v)
+          ? `<a href="${esc(v)}" target="_blank" rel="noopener">${esc(v)}</a>`
+          : esc(v);
+      const where = s.placements.length
+        ? s.placements
+            .map((p) => {
+              const g = mapLay.groups.find((x) => x.platform && x.name === p);
+              return `<div>${esc(p)}${g && g.description ? `<div class="muted">${esc(g.description)}</div>` : ""}</div>`;
+            })
+            .join("")
+        : "Outside every boundary";
+      const paths = walkOrder().filter((t) => t.ids.includes(s.id));
+      const rows = [
+        ["Where", where],
+        ...Object.entries(s.meta || {}).map(([k, v]) => [esc(propLabel(k)), value(String(v))]),
+        paths.length
+          ? [
+              paths.length === 1 ? "On the path" : "On the paths",
+              paths
+                .map(
+                  (t) =>
+                    `<button class="map-ci-path" data-traj="${esc(t.name)}"><span class="map-sw${t.broken ? " broken" : ""}" style="--path:${t.color}"></span><span>${esc(t.trajectory)}<small>${esc(t.path)}</small></span></button>`
+                )
+                .join(""),
+            ]
+          : null,
+      ].filter(Boolean);
+      const declared = s.definedAt && codeOf(s.definedAt);
+      codeEl.innerHTML = `<div class="cp-head"><div class="who">
+            <span class="icon map-ci-icon">${svgIcon(kind.icon)}</span>
+            <span class="who-t"><span class="nm">${esc(s.label)}</span><span class="who-st">${esc(kind.word)}${kind.hint ? ` · ${esc(kind.hint)}` : ""}</span></span>
+          </div>
+          <button class="icon-btn" data-a="close" aria-label="Close">${svgIcon("close")}</button>
+        </div>
+        <div class="cp-body map-act-body">
+          ${s.description ? `<p class="map-ci-desc">${esc(s.description)}</p>` : ""}
+          <div class="kv">${rows.map(([k, v]) => `<div class="k">${k}</div><div class="v">${v}</div>`).join("")}</div>
+          ${declared ? `<button class="linkish" data-a="declared">${svgIcon("code")}Where it is declared</button>` : ""}
+        </div>`;
+      codeEl.querySelector('[data-a="close"]').addEventListener("click", closeCode);
+      codeEl.querySelectorAll(".map-ci-path").forEach((b) =>
+        b.addEventListener("click", () => {
+          closeCode();
+          const t = walkOrder().find((x) => x.name === b.dataset.traj);
+          if (t) pickPath(t);
+        })
+      );
+      codeEl
+        .querySelector('[data-a="declared"]')
+        ?.addEventListener("click", (e) => toggleMapCode(s, e, "node"));
+      showPop(key, ev, "map-act");
     }
     function toggleMapCode(s, ev, want) {
       const key = `map:${s.id}`;
@@ -4140,12 +4320,51 @@
       if (phone.matches) fitNodes(ends, 30, { top: card + 50, bottom: 20, side: 55 });
       else fitNodes(ends, 0, { top: card + 24, bottom: card + 24, side: 90 });
     }
-    /** Say which step you are on, in the heading of the panel below. */
+    /**
+     * Say which step you are on, in the heading of the panel below: Start begins the path, Next
+     * goes on and stops at its last step. "Choose a path", beside them all along, is the way to
+     * another — a walk never slides on into the next path by itself.
+     */
     function markStep(t) {
       const n = t.edges.length;
       el.lower.querySelector(".map-at").textContent =
         state.mapStep < 0 ? `${n} step${n === 1 ? "" : "s"}` : `${state.mapStep + 1} / ${n}`;
       el.lower.querySelector("[data-whole]").hidden = state.mapStep < 0;
+      const next = el.lower.querySelector(".map-next");
+      next.querySelector("span").textContent = state.mapStep < 0 && n ? "Start" : "Next";
+      next.disabled = state.mapStep >= n - 1;
+      el.lower.querySelector("[data-nav='-1']").disabled = state.mapStep < 0;
+    }
+
+    /** Pick a path (never letting it go, as picking it again in the list does), on step `i`. */
+    function pickPath(t, i = -1) {
+      const trajs = trajectoriesOf();
+      state.trajFocus = t.name;
+      state.mapStep = -1;
+      state.nodeFocus = null;
+      state.boundaryFocus = null;
+      applyMapFocus(trajs);
+      syncPathPanels(trajs);
+      revealTrajRow(t.name);
+      if (i >= 0) goToStep(t, i);
+      else fitPath(t.name);
+    }
+    /**
+     * One step along the picked path, as Start, Next and Back (and the arrow keys) go: from its
+     * overview to its last step and no further — the next path is chosen, not walked into. With
+     * every path drawn, → begins the first.
+     */
+    function mapGo(by) {
+      const order = walkOrder();
+      const at = order.findIndex((x) => x.name === state.trajFocus);
+      if (at < 0) {
+        if (by > 0 && order.length) pickPath(order[0], order[0].edges.length ? 0 : -1);
+        return;
+      }
+      // within the path only: from its last step the button offers the paths, the keys stop
+      const t = order[at];
+      const i = state.mapStep + by;
+      if (i >= -1 && i < t.edges.length) goToStep(t, i);
     }
 
     /** Zoom the map in on one path: its landmarks, with room around them for labels. */
@@ -4258,8 +4477,8 @@
       if (!t) {
         // on a phone the paths are picked right here, with the map in sight
         const { ran, unproven } = byProof(trajs);
-        el.lower.innerHTML = `<div class="tabs map-ph"><span class="map-ph-name">All paths</span>${foldBtn}</div>
-          <div class="body"><div class="muted map-hint">Pick a path at the right to follow it step by step.</div>
+        el.lower.innerHTML = `<div class="tabs map-ph"><span class="map-ph-name">Choose a path</span>${foldBtn}</div>
+          <div class="body"><div class="muted map-hint">Pick a path at the right to walk it step by step.</div>
           <div class="map-picks">${[...ran, ...unproven]
             .map(
               (x) =>
@@ -4280,27 +4499,26 @@
           <span class="map-ph-name">${esc(t.path)}</span>
           ${badgeHtml(t)}${foldBtn}
           <span class="map-nav">
-            <button class="icon-btn" data-nav="-1" aria-label="Previous step">${svgIcon("chevron")}</button>
             <span class="map-at"></span>
-            <button class="icon-btn" data-nav="1" aria-label="Next step">${svgIcon("chevron")}</button>
             <button class="btn solo" data-whole>Whole path</button>
-            <button class="btn solo" data-all>All paths</button>
+            <button class="btn solo" data-all>Choose a path</button>
+            <button class="btn solo map-back" data-nav="-1" aria-label="Back" title="Back">${svgIcon("chevron")}</button>
+            <button class="btn st-next map-next" data-nav="1"><span>Start</span>${svgIcon("chevron")}</button>
           </span>
         </div>
         <div class="body map-path">${edgesHtml(t)}${proofsHtml(t)}</div>`;
       markStep(t);
       foldLower();
       el.lower.querySelector("[data-whole]").addEventListener("click", () => goToStep(t, -1));
-      el.lower.querySelectorAll("[data-nav]").forEach((b) =>
-        b.addEventListener("click", () => {
-          const n = t.edges.length;
-          const by = +b.dataset.nav;
-          goToStep(t, state.mapStep < 0 ? (by > 0 ? 0 : n - 1) : (state.mapStep + by + n) % n);
-        })
-      );
       el.lower
-        .querySelector("[data-all]")
-        .addEventListener("click", () => focusTrajectory(null, trajs));
+        .querySelectorAll("[data-nav]")
+        .forEach((b) => b.addEventListener("click", () => mapGo(+b.dataset.nav)));
+      // the paths are listed in this panel on a phone: a folded one opens to show them, before
+      // the map is fitted to the room it leaves
+      el.lower.querySelector("[data-all]").addEventListener("click", () => {
+        state.lowerShut.map = false;
+        focusTrajectory(null, trajs);
+      });
       el.lower.querySelectorAll(".map-er").forEach((row) => {
         const go = () => goToStep(t, +row.dataset.step);
         row.addEventListener("click", go);
@@ -4358,9 +4576,18 @@
       const code = s.code
         ? `<div class="map-tip-code"><span class="mono">${esc(symbolLine(s))}</span><span class="mono muted">${esc(relOf(s.code.site))}:${s.code.line}</span></div>`
         : "";
+      // its own facts (`meta`), a row each, as a boundary's are
+      const facts = Object.entries(s.meta || {})
+        .map(
+          ([k, v]) =>
+            `<div class="map-tip-row"><span class="muted">${esc(propLabel(k))}</span><span>${esc(v)}</span></div>`
+        )
+        .join("");
+      const kind = isConcept(s) ? conceptKind(s.kind).word : s.kind;
       return `<div class="tt">${esc(s.label)}</div>
-        <div class="tmeta"><span>${esc(s.kind)}</span><span class="sep">·</span><span>${where}</span></div>
+        <div class="tmeta"><span>${esc(kind)}</span><span class="sep">·</span><span>${where}</span></div>
         ${s.description ? `<div class="summary">${esc(s.description)}</div>` : ""}
+        ${facts}
         ${code}`;
     }
 
@@ -5324,9 +5551,6 @@
       return `<div class="tt">${esc(x.name)}${x.t != null ? ` · ${fmtRel(x.t)}` : ""}</div>${img}${body}`;
     }
     /** The om itself: its node tooltip, plus where the run's record lives. */
-    function omTip() {
-      return `${nodeTip(model.root)}<div class="sec">Run folder</div><div class="mono small">${esc(model.data.folder)}</div>`;
-    }
     function markTip(d) {
       const m = d.m;
       if (m.kind === "link") {
@@ -5862,6 +6086,7 @@
       if (state.view === "timeline") renderTimeline();
       if (state.view === "flow") renderFlow();
       if (state.view === "map") renderMap();
+      if (state.view === "story" && story) story.render();
     }
     function relayout() {
       const keep = state.zoom;
@@ -5936,6 +6161,12 @@
       }
       if (e.key === "Escape") showDetails(false);
       if (e.target.closest && e.target.closest("input")) return;
+      if (state.view === "story" && story && story.key(e)) return;
+      // the Map tab steps like the Story: →/↓ on, ←/↑ back, through the picked path
+      if (state.view === "map" && runMap && /^Arrow(Right|Left|Down|Up)$/.test(e.key)) {
+        e.preventDefault();
+        return mapGo(e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : -1);
+      }
       if (e.key === "+" || e.key === "=") zoomBy(1.6);
       else if (e.key === "-") zoomBy(1 / 1.6);
       else if (e.key === "0") fit();
@@ -5954,7 +6185,32 @@
       }
     });
 
-    setView("timeline");
+    // ── story view (story.js): opens first; a step can open its node in the timeline ──
+    const story = window.omkitStory
+      ? window.omkitStory({
+          model,
+          root: el.story,
+          esc,
+          fmtDur,
+          svgIcon,
+          iconOf,
+          iconPath: (name) => ICON[name],
+          promptOf,
+          propLabel,
+          openNode(id) {
+            const n = model.byId.get(id);
+            if (!n) return;
+            setView("timeline");
+            select(id);
+            revealRow(n, "center");
+          },
+          // a path, on the Map tab, across the whole product
+          openPath: runMap ? (trajectory, path) => showPathOnMap(`${trajectory} · ${path}`) : null,
+        })
+      : null;
+    if (!story) app.querySelector('[data-view="story"]').remove();
+
+    setView(story ? "story" : "timeline");
     renderDetails();
     renderLower();
   }
@@ -5978,9 +6234,10 @@
     return `
       <header class="top">
         <div class="titles">
+          <div class="kicker"><span>Local automation run</span><span class="sep">·</span><a class="npm-link" href="${NPM_URL}" target="_blank" rel="noopener" title="omkit, the tool that ran it, on npm">${NPM_LOGO}omkit</a></div>
           <div class="title-row">
             <h1 title="${esc(model.data.folder)}">Run: ${esc(model.data.name)}</h1>
-            <button class="info-btn" id="om-info" aria-label="About this om">${svgIcon("info")}</button>
+            <button class="info-btn" id="om-info" aria-label="What is this page?" title="What is this page?" aria-expanded="false" aria-controls="about">${svgIcon("info")}</button>
           </div>
           <div class="meta"><span class="dot ${ok ? "ok" : "failed"}"></span><span>${ok ? "passed" : "failed"}</span>
             <span class="sep">•</span><span>${fmtDate(run.startedAt)}</span>
@@ -5989,17 +6246,19 @@
           </div>
         </div>
         <div class="btn-group">
-          <button class="btn active" data-view="timeline">${svgIcon("timeline")}Timeline</button>
-          <button class="btn" data-view="flow">${svgIcon("flow")}Flow</button>
-          ${run.map ? `<button class="btn" data-view="map" title="The system map this run proved trajectories through">${svgIcon("map")}Map</button>` : ""}
+          <button class="btn" data-view="story" title="The run as a story: what it did, and the product flows it proved">${svgIcon("chat")}<span class="lbl">Story</span></button>
+          <button class="btn active" data-view="timeline" title="Timeline">${svgIcon("timeline")}<span class="lbl">Timeline</span></button>
+          <button class="btn" data-view="flow" title="Flow">${svgIcon("flow")}<span class="lbl">Flow</span></button>
+          ${run.map ? `<button class="btn" data-view="map" title="The system map this run proved trajectories through">${svgIcon("map")}<span class="lbl">Map</span></button>` : ""}
         </div>
-        <div class="btn-group">
+        <div class="btn-group zoom-group">
           <button class="btn" id="zout" title="Zoom out (-)">${svgIcon("zoomOut")}</button>
           <button class="btn" id="zin" title="Zoom in (+)">${svgIcon("zoomIn")}</button>
-          <button class="btn" id="fit" title="Fit (0)">Fit</button>
+          <button class="btn" id="fit" title="Fit (0)">${svgIcon("fit", ' class="ph-ico"')}<span class="lbl">Fit</span></button>
         </div>
         <button class="btn solo" id="more" title="More">${svgIcon("more")}</button>
       </header>
+      <div class="about-pop" id="about" role="dialog" aria-label="What is this page?" hidden></div>
       <div class="main">
         <section class="card timeline" style="--tree-w:360px;--row-h:${ROW_H}px;position:relative">
           <div class="tl-head">
@@ -6010,6 +6269,8 @@
           <div class="tl-body"><div class="tree"></div><div class="chart"></div></div>
           <div class="flow-view" hidden></div>
           <div class="map-view" hidden></div>
+          <div class="story-view" hidden></div>
+          <div class="tab-intro" id="tab-intro" role="note" hidden></div>
           <button class="info-btn legend-btn" id="legend-btn" aria-label="Legend" aria-expanded="false" title="Legend">${svgIcon("info")}</button>
           <button class="btn solo details-btn" id="details-btn">${svgIcon("info")}<span>Details</span></button>
           <div class="legend legend-pop" id="legend" hidden>
@@ -6035,6 +6296,96 @@
         <section class="card lower"></section>
       </div>
       <div class="split split-y" role="separator" aria-orientation="horizontal" aria-label="Resize bottom panel"></div>`;
+  }
+  // ── what this page is, for someone who has never seen one ──
+  const NPM_URL = "https://www.npmjs.com/package/omkit";
+  const NPM_LOGO =
+    '<svg class="npm-logo" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="3" fill="#CB3837"/><path d="M5 5h14v14h-3.5V8.5H12V19H5z" fill="#fff"/></svg>';
+  /** Each tab in a word, a line on what it shows, and how to read it. */
+  const TAB_INFO = {
+    story: {
+      name: "Story",
+      kind: "the run, step by step",
+      short:
+        "What this run did, as boxes in the order it ran. “Paths it proved”, above, are the routes through the product its checks showed work.",
+      how: [
+        "Press Start, then Next (or the arrow keys), to go through it a task at a time. Or click any box.",
+        "A box with “steps inside” opens to show the smaller tasks it did.",
+        "“Paths it proved”, at the top, lists the routes through the product that this run's checks showed work. Open one to walk it, or see it on the Map.",
+      ],
+    },
+    timeline: {
+      name: "Timeline",
+      kind: "when each task ran",
+      short: "Every task on a clock: each bar runs from when the task started to when it finished.",
+      how: [
+        "Long bars took long; bars one above another ran at the same time.",
+        "Click a bar for its details, its logs and the checks it made.",
+        "Red marks a failure. Ctrl + wheel zooms, drag pans.",
+      ],
+    },
+    flow: {
+      name: "Flow",
+      kind: "the code, and what it ran",
+      short:
+        "The script's code beside the tasks each line started, in order: for a developer, to see which code did what.",
+      how: [
+        "Each numbered box is a task; the line of code that started it sits on its left.",
+        "Click a box for its details. Ctrl + wheel zooms, drag pans.",
+      ],
+    },
+    map: {
+      name: "Map",
+      kind: "the product, and the paths through it",
+      short:
+        "The product as a map: its people, programs and data, by where they run. A path is one route across it; Start walks it.",
+      how: [
+        "Press Start to walk the path a step at a time, then Next.",
+        "“Choose a path” switches to another; each says whether this run proved it.",
+        "Click a box on the map to see what it is.",
+      ],
+    },
+  };
+  /** The ⓘ panel: what the page is, the tab you are on, the other tabs, and the words it uses. */
+  function aboutHtml(model, view, hasStory) {
+    const d = model.root.v.description;
+    const summary = d && d.summary ? String(d.summary).replace(/`/g, "") : "";
+    const paths = (model.run.trajectories || []).length > 0;
+    const tab = TAB_INFO[view];
+    const tabs = ["story", "timeline", "flow", "map"].filter(
+      (v) => v !== view && (v !== "story" || hasStory) && (v !== "map" || model.run.map)
+    );
+    const words = [
+      ["Om", "a script of automated steps, run with omkit. This page is one run of one."],
+      ["Task", "one piece of work the run did. The code calls it an action."],
+      ["Check", "something the run verified, which passed or failed (an assertion)."],
+      ...(paths
+        ? [
+            ["Path", "one route through the product: who hands what to whom, start to end."],
+            [
+              "Proven",
+              "a check in this run showed the path works. Broken: a check on it failed. Not proven: nothing checked it.",
+            ],
+          ]
+        : []),
+    ];
+    return `<button class="icon-btn tip-close" data-about-close aria-label="Close">${svgIcon("close")}</button>
+      <div class="ab-kicker">Local automation run</div>
+      <h3>What is this page?</h3>
+      <p>The record of one run of <b>${esc(model.data.name)}</b>: an automated script that ran on a developer's machine with omkit. It shows what the run did, what it checked, and whether it passed. It is a saved record: nothing on it is happening now.</p>
+      ${summary ? `<p class="ab-om"><span>What this one checks</span>${esc(summary)}</p>` : ""}
+      ${
+        tab
+          ? `<div class="ab-sec">This tab · ${tab.name}</div>
+      <p>${esc(tab.short)}</p>
+      <ul>${tab.how.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`
+          : ""
+      }
+      <div class="ab-sec">The other tabs</div>
+      <div class="ab-tabs">${tabs.map((v) => `<button data-about-view="${v}"><b>${TAB_INFO[v].name}</b><span>${esc(TAB_INFO[v].kind)}</span>${svgIcon("chevron")}</button>`).join("")}</div>
+      <div class="ab-sec">Words it uses</div>
+      <dl class="ab-words">${words.map(([w, x]) => `<dt>${w}</dt><dd>${esc(x)}</dd>`).join("")}</dl>
+      <a class="ab-npm" href="${NPM_URL}" target="_blank" rel="noopener">${NPM_LOGO}<span><b>Made with omkit</b>A Node toolkit for the workflows around your code. See it on npm</span>${svgIcon("chevron")}</a>`;
   }
   function legendItem(color, label, shape) {
     const c = `var(${color})`;

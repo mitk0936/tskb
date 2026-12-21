@@ -106,19 +106,20 @@ export async function writeReport(file: string, input: ReportInput): Promise<voi
     snapshots,
     files,
   };
-  const [d3, css, client] = await Promise.all([
+  const [d3, css, story, client] = await Promise.all([
     readFile(d3Path(), "utf8"),
     readFile(assetPath("report.css"), "utf8"),
+    readFile(assetPath("story.js"), "utf8"),
     readFile(assetPath("report.js"), "utf8"),
   ]);
-  await writeFile(file, renderPage(input, payload, assets, { d3, css, client }), "utf8");
+  await writeFile(file, renderPage(input, payload, assets, { d3, css, story, client }), "utf8");
 }
 
 function renderPage(
   input: ReportInput,
   payload: unknown,
   assets: ReadonlyArray<{ id: string; mime: string; data: string }>,
-  code: { d3: string; css: string; client: string }
+  code: { d3: string; css: string; story: string; client: string }
 ): string {
   const title = `Run: ${input.name}`;
   const blobs = assets
@@ -144,6 +145,7 @@ function renderPage(
 <script id="omkit-data" type="application/json">${inertJson(payload)}</script>
 ${blobs}
 <script>${inertScript(code.d3)}</script>
+<script>${inertScript(code.story)}</script>
 <script>${inertScript(code.client)}</script>
 </body>
 </html>
@@ -385,6 +387,65 @@ function innermostStatement(
 }
 
 /**
+ * The name the action defined at `pos` (its `.run(` call) is bound to, for a title the run itself
+ * cannot know: the variable its chain or a function making it is assigned to
+ * (`const proveBareRun = action(…).run(…)`), or the function that returns it — a battery
+ * (`function command(…) { return … action(…).run(…) }`). None for an action made and run in place
+ * (`await action("x").run(…)`, `const r = await …`): its string name is all it has.
+ */
+function bindingAt(
+  ts: typeof import("typescript"),
+  sf: import("typescript").SourceFile,
+  pos: number
+): string | undefined {
+  let deepest: import("typescript").Node = sf;
+  const visit = (node: import("typescript").Node): void => {
+    if (pos < node.getStart(sf) || pos >= node.getEnd()) return;
+    deepest = node;
+    ts.forEachChild(node, visit);
+  };
+  ts.forEachChild(sf, visit);
+  for (let n: import("typescript").Node | undefined = deepest; n && !ts.isSourceFile(n); ) {
+    const found = boundName(ts, n);
+    if (found !== undefined) return found || undefined;
+    n = n.parent;
+  }
+  return undefined;
+}
+
+/**
+ * What `n`, on the way out from an action's `.run(`, says it is bound to: a name; `""` for
+ * nothing (an action made and run in place); `undefined` to look further out.
+ */
+function boundName(
+  ts: typeof import("typescript"),
+  n: import("typescript").Node
+): string | undefined {
+  // a site on `export const …` itself: its (first) declaration
+  const at = ts.isVariableStatement(n) ? n.declarationList.declarations[0] : n;
+  if (at && ts.isVariableDeclaration(at)) return variableName(ts, at);
+  if (ts.isFunctionDeclaration(n) || ts.isMethodDeclaration(n)) {
+    return n.name && ts.isIdentifier(n.name) ? n.name.text : "";
+  }
+  return ts.isExpressionStatement(n) ? "" : undefined;
+}
+
+/**
+ * A variable's name, when its value makes the action — a chain (`action(…).run(…)`) or a function
+ * returning one; `""` when it only holds a run's result (`const r = await action(…).run(…)`).
+ */
+function variableName(
+  ts: typeof import("typescript"),
+  d: import("typescript").VariableDeclaration
+): string {
+  const init = d.initializer;
+  const makes =
+    !!init &&
+    (ts.isCallExpression(init) || ts.isArrowFunction(init) || ts.isFunctionExpression(init));
+  return makes && ts.isIdentifier(d.name) ? d.name.text : "";
+}
+
+/**
  * The 1-based line range to show for a site: its innermost statement, or — when the file will
  * not parse or nothing encloses the line — a window around it.
  */
@@ -394,7 +455,7 @@ function excerptRange(
   text: string,
   line: number,
   total: number
-): { from: number; to: number } {
+): { from: number; to: number; binding?: string } {
   try {
     const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
     const lineStart = sf.getPositionOfLineAndCharacter(
@@ -405,9 +466,11 @@ function excerptRange(
     const pos = lineStart + (/^\s*/.exec(text.slice(lineStart))?.[0].length ?? 0);
     const stmt = innermostStatement(ts, sf, pos);
     if (stmt) {
+      const binding = bindingAt(ts, sf, pos);
       return {
         from: sf.getLineAndCharacterOfPosition(stmt.getStart(sf, true)).line + 1,
         to: sf.getLineAndCharacterOfPosition(stmt.getEnd()).line + 1,
+        ...(binding ? { binding } : {}),
       };
     }
   } catch {
@@ -458,6 +521,8 @@ interface SiteCode {
   readonly module: string;
   readonly from: number;
   readonly to: number;
+  /** The name the action defined here is bound to, when it is bound to one ({@link bindingAt}). */
+  readonly binding?: string;
 }
 
 /** Longest module embedded whole; a longer one is embedded as windows around its sites. */
@@ -493,10 +558,11 @@ export async function definitionCode(
     if (!text) continue;
     const lines = text.split(/\r?\n/);
     const lang = /\.[cm]?tsx?$/i.test(file) ? "ts" : "js";
-    const { from, to } = excerptRange(ts, file, text, line, lines.length);
+    // `named`: the binding, only when there is one
+    const { from, to, ...named } = excerptRange(ts, file, text, line, lines.length);
     if (lines.length <= MODULE_LINES) {
       modules[file] ??= { text: lines.join("\n"), lang };
-      code[site] = { module: file, from, to };
+      code[site] = { module: file, from, to, ...named };
       continue;
     }
     // a long file (a large .d.ts): a window around this excerpt, shared by the sites it holds
@@ -507,7 +573,7 @@ export async function definitionCode(
       return k.startsWith(`${file}#`) && start <= from && to <= end;
     });
     if (key) {
-      code[site] = { module: key, from, to };
+      code[site] = { module: key, from, to, ...named };
       continue;
     }
     const start = Math.max(1, from - WINDOW_MARGIN);
@@ -523,7 +589,7 @@ export async function definitionCode(
       start,
       ...(to > end ? { truncated: true } : {}),
     };
-    code[site] = { module: id, from, to: Math.min(to, end) };
+    code[site] = { module: id, from, to: Math.min(to, end), ...named };
   }
   return { modules, code };
 }

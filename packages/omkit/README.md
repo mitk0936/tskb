@@ -5,11 +5,21 @@
 
 **The operational-model kit.** _Humans orchestrate. Runs narrate. AI assistants follow along._
 
-![An omkit run report: the timeline of a run, each action's call site, tags and duration, and the selected action's details as a timeline of what it did](https://raw.githubusercontent.com/mitk0936/tskb/main/references/omkit/report-timeline.png)
+![An omkit run report on its Story tab: the run's tasks as boxes in the order they ran, one step lit, with a "Paths it proved 7/7" button above and Start/Next below](https://raw.githubusercontent.com/mitk0936/tskb/main/references/omkit/report-story.png)
 
-omkit is a small TypeScript runtime for the workflows **around** your code: start the API, wait until it actually answers, seed it, open the app in a real browser, check what a user would see, and tear it all down together. You write that orchestration as ordinary TypeScript (`await`, `if`, loops, variables). omkit runs each step as a supervised, typed **action** and writes down everything the run did: what launched, what came up, what each step handed the next, what failed, and what the world looked like at the time.
+## What is it?
 
-That record is the point. A human gets a report they can open from disk. An AI assistant gets files it can read and verify against, instead of guessing from interleaved terminal output. Where [tskb](https://www.npmjs.com/package/tskb) is the _knowledge_ layer (what your system **is**), omkit is the _operational_ one (what it's **doing right now**).
+**omkit runs the chores around your code, and keeps a record of everything that happened.**
+
+Think of the things you do by hand before you trust a change: start the API, wait until it really answers, seed some data, open the app in a browser, click through and check what a user would see, then shut it all down. With omkit you write those steps once as a plain TypeScript script, called an **om**. omkit runs it, keeps every step under supervision, and writes a **run folder**: logs, a machine-readable result, snapshots, screenshots and a report that opens from disk.
+
+You can also describe how your product works, as **paths** through it ("a customer pays for their cart"), and **prove** each path with the checks a run makes. The report then says, in plain words, what ran, what it checked, and which paths it proved, so a reviewer can read it without reading the code.
+
+- **For developers:** orchestration as ordinary `async` TypeScript, with typed handoffs between steps and nothing scraped from stdout.
+- **For AI assistants:** workflows they can discover and run over MCP, and records they can read and check their work against.
+- **For everyone else:** a report that tells the run as a story, with the product paths it proved.
+
+Where [tskb](https://www.npmjs.com/package/tskb) is the _knowledge_ layer (what your system **is**), omkit is the _operational_ one (what it's **doing right now**, and whether it works).
 
 **What you get**
 
@@ -18,10 +28,37 @@ That record is the point. A human gets a report they can open from disk. An AI a
 - **Gates that fail instead of hanging.** `.result`, `.ref` and `.once(event)` reject when the action fails or is cancelled.
 - **Structured supervision.** A failure nobody is watching tears the whole run down, so a crashed dev server fails the run instead of leaving it wedged.
 - **A durable run record.** Every run gets a folder with logs, a machine-readable tree, snapshots, artifacts and a self-contained HTML report.
+- **A report anyone can read.** It opens on the run told as a story, step by step, with the product paths it proved. Timeline, Flow and Map tabs hold the detail.
+- **Proofs.** Map your product's flows once, then let runs prove them with the checks they already make.
 - **Built for assistants.** An MCP server and a generated skill file let Claude (or any MCP client) discover, run and read your workflows.
+
+## Why it fits agentic development
+
+Coding agents work in a loop: change something, run it, look at what happened, adjust, and go again until it holds. Whether that loop converges depends on the "look at what happened" step. When the evidence is interleaved terminal output, an agent guesses. When it is a structured record of a real run, the agent can check.
+
+```
+        ┌──────────── change the code ◀────────────┐
+        ▼                                           │
+  run an om (run_om)  ──▶  read the record  ──▶  checks pass and paths proven?
+                           result.json, logs,       no: fix what the evidence points at
+                           snapshots, report        yes: done, with the run folder as proof
+```
+
+omkit gives each part of that loop something solid:
+
+- **Act: run real workflows, not one-off commands.** An agent runs the same oms a developer does, through the [MCP server](#mcp-let-an-assistant-drive-your-oms) or the CLI: start the stack, drive the browser, tear down. A failure nobody handles fails the run instead of leaving it hanging, so an unattended loop doesn't wedge.
+- **Observe: a record built to be read.** Every run leaves the same files in a predictable folder, and over MCP the newest one is always at `omkit://runs/{run}/latest/{file}`. They say who started what, what each step handed the next, every assertion and snapshot, and why something failed.
+- **Verify: proofs, not "should work now".** As agents write more of the code, the scarce part is evidence that it works. A [trajectory](#maps-trajectories-and-proofs-beta) describes a product flow step by step, anchored to the real code. A **proof** ties one of its paths to the asserts and snapshots of an actual run. "Done" becomes a claim you can open and check: _these paths, proven by this run._
+- **Context: know what exists before acting.** A generated [skill file](#skill-file) puts every workflow, its arguments and what it calls into the assistant's context up front, so it doesn't explore blind.
+- **Human in the loop.** A `prompt` raised mid-run reaches whoever is driving: the terminal, the interactive picker, or the assistant's client as an MCP elicitation. Defaults keep an unattended loop moving.
+- **Review: a shared view of the result.** The report's Story and Map tabs show a teammate, a PM or a reviewer what the run did and proved, without reading the diff or the logs.
+
+Trajectories work like specs that run: you write down how a flow should go, and each run proves it again or shows where it broke. That's the same idea as spec-driven development and agent evals, applied to the running product.
 
 ## Contents
 
+- [What is it?](#what-is-it)
+- [Why it fits agentic development](#why-it-fits-agentic-development)
 - [Install](#install)
 - [Quick start](#quick-start)
 - [Concepts](#concepts)
@@ -88,20 +125,22 @@ npx omkit            # interactive shell: pick, run, watch, stop, rerun — unti
 npx omkit run dev    # or run one om directly
 ```
 
-Every run writes a folder such as `logs/dev-1a2b3c4d/2026-10-24/18-53-10/`, with `report.html`, `result.json`, `raw.jsonl` and one `.log` per action. See [The run record](#the-run-record).
+Every run writes a folder such as `logs/dev-1a2b3c4d/2026-10-24/18-53-10/`, with `report.html`, `result.json`, `raw.jsonl` and one `.log` per action. Open `report.html` in a browser to see the run as a story, step by step. See [The run record](#the-run-record).
 
 ## Concepts
 
-| Term           | What it is                                                                                                |
-| -------------- | --------------------------------------------------------------------------------------------------------- |
-| **om**         | One runnable workflow, `om(name).run(body)`. Its body is the root of a run.                               |
-| **action**     | A named, typed unit of work, `action(name).run(exec)`. Defining it doesn't run it.                        |
-| **Activity**   | What you get by **calling** an action: the live, running instance you observe and configure.              |
-| **intent**     | `intent(name, fn)`: groups one-off calls under the purpose they serve, with no reusable definition.       |
-| **ref**        | A value an action publishes with `attach(...)` (a port, a client, a page). Others receive it from `.ref`. |
-| **event**      | A typed signal an action emits (`healthy`, `ready`). Observe it with `.on` or wait for it with `.once`.   |
-| **tag**        | A label on an activity (`api`, `web:ready`), shown in logs, the report and the skill file.                |
-| **run folder** | The on-disk record of one run, keyed by the om's name and the file that defines it.                       |
+| Term           | What it is                                                                                                                     |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| **om**         | One runnable workflow, `om(name).run(body)`. Its body is the root of a run.                                                    |
+| **action**     | A named, typed unit of work, `action(name).run(exec)`. Defining it doesn't run it.                                             |
+| **Activity**   | What you get by **calling** an action: the live, running instance you observe and configure.                                   |
+| **intent**     | `intent(name, fn)`: groups one-off calls under the purpose they serve, with no reusable definition.                            |
+| **ref**        | A value an action publishes with `attach(...)` (a port, a client, a page). Others receive it from `.ref`.                      |
+| **event**      | A typed signal an action emits (`healthy`, `ready`). Observe it with `.on` or wait for it with `.once`.                        |
+| **tag**        | A label on an activity (`api`, `web:ready`), shown in logs, the report and the skill file.                                     |
+| **run folder** | The on-disk record of one run, keyed by the om's name and the file that defines it.                                            |
+| **trajectory** | A product flow, such as checkout, drawn on your system's map as named **paths** of numbered steps (beta).                      |
+| **proof**      | Inside a run: ties one path to the asserts and snapshots that showed it works. See [Maps](#maps-trajectories-and-proofs-beta). |
 
 Activities run in parallel. The om body stays in flight while you `await`, so the run never idles shut between steps.
 
@@ -301,21 +340,40 @@ Because the folder is keyed by the om's name and its defining file, a script or 
 
 ### `report.html`
 
-The report needs no server: the data, images and viewer are all inlined, so it opens straight from disk and survives being zipped or attached.
+The report needs no server: the data, images and viewer are all inlined, so it opens straight from disk and survives being zipped or attached. It is written for two readers at once. The **Story** tab is for anyone, including people who don't read code. **Timeline** and **Flow** are for the developer debugging the run, and **Map** is where both meet.
 
-- **Timeline:** every action as a bar. Each row shows how your code called it (`shop = api(…)`), its tags, status and duration, and points for its events, snapshots, assertions and errors.
+New readers aren't left guessing. The line over the title says what the page is ("Local automation run · omkit", linking here), and the ⓘ beside the title opens **What is this page?**: what a run record is, what this om checks, how to read the tab you're on, the other tabs, and the few words the report uses (om, task, check, path, proven). The first time someone opens a tab, a short card says what it shows; "Got it" puts it away for good.
+
+**Story** opens first. It tells the run step by step:
+
+- **The run** is a card with the om's summary and its `.describe()` props (Needs, Side effects, any you add), then each task as a box, in the order it ran. Tasks that ran at the same time sit side by side.
+- **Boxes read as titles, not code.** A box is titled from the variable or function its action is bound to (`proveBareRun` becomes "Prove Bare Run"), with its string name under it in brackets and its tags as chips, exactly as written. Under that are its summary, its other `.describe()` props, its duration and how many checks it made.
+- **Start** and **Next** (or the arrow keys) go through it a task at a time, and the bar below says what happened. A box with "steps inside" opens in place to show the tasks it ran itself. A step links to the paths it proves and to its row in the timeline.
+- **Paths it proved**, at the top, opens the run's product paths (see [Maps](#maps-trajectories-and-proofs-beta)). Each path is drawn as who hands what to whom, grouped by where it runs, with its verdict (✓ Proven, ✗ Broken or Not proven) stamped on it. Step through it the same way, move to the previous or next path, go back to **The run**, or open it **On the map**.
+
+![A path in the Story tab: "Run an om from the terminal", stamped Proven, drawn as the person and the parts it passes through, in columns for where each runs](https://raw.githubusercontent.com/mitk0936/tskb/main/references/omkit/report-story-path.png)
+
+**Timeline** shows every action as a bar on a clock. Each row shows how your code called it (`shop = api(…)`), its tags, status and duration, and points for its events, snapshots, assertions and errors.
+
 - **Links between actions:** who waited on whose event (`once`), who cancelled whom, and the method calls made on another action's `.ref`. These show as points on the caller's row, with a dashed line to the target.
-- **Flow:** the run as metro lines. Each action's steps are numbered stops in start order, and a step that kept running while later ones started is marked on the line where it ended. What an action did itself is a stop too, with a dashed border: calls on another action's `.ref` (calls in a row share one card), waits with `once(...)`, cancels, and the events it emitted. Only the run's own steps are open at first; unfold any card to see its steps. Snapshots, assertions and artifacts sit on the line of the step that made them.
-- **Code in the flow:** the om's own code runs down beside its line, each call level with the step it started. `<>` on any other card with steps opens its code the same way. Long stretches between calls fold to `⋯ N more lines` (click to open them), so an `intent` with a lot of inline code doesn't bury the steps around it. **Open file** above the code shows the whole file. Thin lines lead from each `.result`, `.ref`, `once(...)` or ref call back to the step it uses.
 - **Details:** the selected action as a timeline of what it did: the arguments it started with, the actions it called (click one to jump to it), its events, errors and what it returned. On a small screen it slides over the graph when you pick an action.
-- **Source:** the `<>` button next to an action opens its call site, its definition and its returned value, editor-style. Every code window has a find box that scrolls to the match.
-- **Bottom panel:** Errors, Assertions, Logs, Events and Snapshots, each with a filter. Log files and artifacts open in a new tab. On a phone the panel starts folded: tap a tab to open it.
+- **Bottom panel:** Errors, Assertions, Logs, Events and Snapshots, each with a filter. Log files and artifacts open in a new tab.
 
-Colours tell actions apart and stay in cool hues, so red, amber and green only ever mean failed, cancelled and ok. The report stays small: the viewer is minified, and text files over 64 KB are included up to their first 64 KB, with a note pointing at the full file in the run folder.
+![The Timeline tab: each action as a bar, its call site, tags and duration at the left, and the selected action's details at the right](https://raw.githubusercontent.com/mitk0936/tskb/main/references/omkit/report-timeline.png)
+
+**Flow** shows the run as metro lines, with the code beside them.
+
+- **Stops:** each action's steps are numbered stops in start order. A step that kept running while later ones started is marked on the line where it ended. What an action did itself is a stop too, with a dashed border: calls on another action's `.ref` (calls in a row share one card), waits with `once(...)`, cancels, and the events it emitted. Only the run's own steps are open at first; unfold any card to see its steps. Snapshots, assertions and artifacts sit on the line of the step that made them.
+- **Code in the flow:** the om's own code runs down beside its line, each call level with the step it started. `<>` on any other card with steps opens its code the same way. Long stretches between calls fold to `⋯ N more lines` (click to open them), so an `intent` with a lot of inline code doesn't bury the steps around it. **Open file** above the code shows the whole file. Thin lines lead from each `.result`, `.ref`, `once(...)` or ref call back to the step it uses.
+- **Source:** the `<>` button next to an action opens its call site, its definition and its returned value, editor-style. Every code window has a find box that scrolls to the match.
 
 ![The flow view of a run: the om's code beside its line, each call level with the step it started, and the steps as cards](https://raw.githubusercontent.com/mitk0936/tskb/main/references/omkit/report-flow.png)
 
 ![The source window on an action: its definition, with a find box and a tab for the value it returned](https://raw.githubusercontent.com/mitk0936/tskb/main/references/omkit/report-code.png)
+
+**Map** draws your system and the paths the run proved through it; see [Maps, trajectories and proofs](#maps-trajectories-and-proofs-beta).
+
+It works on a phone too. The tabs shrink to icons, the panels fold, and the Story and Map keep their Back and Next buttons along the bottom edge. Colours tell actions apart and stay in cool hues, so red, amber and green only ever mean failed, cancelled and ok. The report stays small: the viewer is minified, and text files over 64 KB are included up to their first 64 KB, with a note pointing at the full file in the run folder.
 
 ## Batteries (`omkit/actions`)
 
@@ -556,7 +614,13 @@ Checkout.proof("card accepted", [
 ]);
 ```
 
-Code is named by type only (`import type`), so it is never loaded, and omkit finds each declaration in your source when the run finishes. `omkit init` sets the tsconfig up so imports resolve from your repository root. Each proof is a node in the timeline and the flow diagram. The report's **Map** tab draws the map, lists every trajectory and path as proven, failed or not proven, and shows one path at a time or all of them. Pick a path to go through it step by step.
+Code is named by type only (`import type`), so it is never loaded, and omkit finds each declaration in your source when the run finishes. `omkit init` sets the tsconfig up so imports resolve from your repository root. Each proof is a node in the timeline and the flow diagram, and the Story tab lists the paths the run proved under **Paths it proved**.
+
+The report's **Map** tab draws the map and lists every trajectory and path as proven, failed or not proven. It opens on the first path:
+
+- **Walk a path:** press **Start**, then **Next** (or the arrow keys). Each step zooms in on its two ends and says what they are. The walk stays inside the path; **Choose a path**, beside the arrows, lists the others to pick from.
+- **Click a part** on the map to read what it is. A code part's `<>` opens its declaration; a concept's ⓘ shows an info box with its props and the paths that pass through it.
+- **Below the map**, the picked path's numbered steps and the asserts and snapshots that proved it.
 
 ![The Map tab: one path picked, its numbered steps traced across the processes on the map, with the steps and their proofs listed below](https://raw.githubusercontent.com/mitk0936/tskb/main/references/omkit/report-map.png)
 
