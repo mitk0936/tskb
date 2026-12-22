@@ -50,6 +50,10 @@
   },
   "author": "Dimitar Mihaylov",
   "license": "MIT",
+  "homepage": "https://github.com/mitk0936/tskb/tree/main/packages/omkit#readme",
+  "bugs": {
+    "url": "https://github.com/mitk0936/tskb/issues"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/mitk0936/tskb.git",
