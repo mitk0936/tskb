@@ -1,5 +1,10 @@
 # tskb monorepo
 
+[![ci](https://github.com/mitk0936/tskb/actions/workflows/ci.yml/badge.svg)](https://github.com/mitk0936/tskb/actions/workflows/ci.yml)
+[![tskb on npm](https://img.shields.io/npm/v/tskb?label=tskb)](https://www.npmjs.com/package/tskb)
+[![omkit on npm](https://img.shields.io/npm/v/omkit?label=omkit)](https://www.npmjs.com/package/omkit)
+[![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
+
 Two TypeScript tools that work together: one describes what your codebase **is**, the other runs what it's **doing**. Both are written so that humans and AI assistants can work from the same source of truth.
 
 | Package                       | What it is                                                                                                                                                                | Docs                                                   |
