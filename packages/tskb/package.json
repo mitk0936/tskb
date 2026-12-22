@@ -4,7 +4,7 @@
   "description": "TS Knowledge Base. A TypeScript-native DSL for expressing architectural intent as typed declarations. Produces renderable docs/diagrams and a queryable knowledge graph, supporting type-checked snippet references, semantic relations, and constraints.",
   "type": "module",
   "bin": {
-    "tskb": "./dist/cli/index.js"
+    "tskb": "dist/cli/index.js"
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -39,7 +39,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/mitk0936/tskb.git"
+    "url": "git+https://github.com/mitk0936/tskb.git"
   },
   "keywords": [
     "typescript",
