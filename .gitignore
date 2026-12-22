@@ -5,10 +5,14 @@ coverage
 # e2e test build artifacts
 tests/e2e/fixture/.tskb
 tests/e2e/fixture/.claude
-tests/e2e/fixture/.githubrm
+tests/e2e/fixture/.github
 
 .tmp/
 
 .tskb
 docs-export
 logs
+
+# personal / agent scratch
+.claude/settings.local.json
+.superpowers/

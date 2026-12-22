@@ -1,4 +1,11 @@
+# Remember what the developer staged, so only those files (plus generated outputs) are re-staged.
+staged=$(git diff --cached --name-only --diff-filter=ACMR)
 npm run format
 npm run test
 npm run build:docs
-git add .
+printf '%s\n' "$staged" | while IFS= read -r file; do
+  if [ -n "$file" ] && [ -e "$file" ]; then git add -- "$file"; fi
+done
+for dir in .claude/skills .github/instructions; do
+  if [ -d "$dir" ]; then git add -A -- "$dir"; fi
+done
