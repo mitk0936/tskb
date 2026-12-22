@@ -13,7 +13,7 @@ jobs:
     steps:
       # PRs are squash-merged with the PR title as the commit message, so the title is what
       # release-please reads to decide versions and changelog entries.
-      - uses: amannn/action-semantic-pull-request@v5
+      - uses: amannn/action-semantic-pull-request@v6
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
