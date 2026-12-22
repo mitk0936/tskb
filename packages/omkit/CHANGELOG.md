@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.63](https://github.com/mitk0936/tskb/compare/omkit-v0.8.62...omkit-v0.8.63) (2026-12-22)
+
+
+### Build System
+
+* **omkit:** link homepage and issues from the npm page ([5b8a12a](https://github.com/mitk0936/tskb/commit/5b8a12a66150445bc2a1e8277a2c7eb7f77f4451))
+
 ## 0.7.0
 
 ### Added
