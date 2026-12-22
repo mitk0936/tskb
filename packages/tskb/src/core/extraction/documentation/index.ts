@@ -1,4 +1,4 @@
-import ts from "typescript";
+import type ts from "typescript";
 import path from "node:path";
 import type { ExtractedRegistry } from "../registry.js";
 import type { DocPriority } from "../../../runtime/jsx.js";

@@ -7,7 +7,15 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 export default [
   {
-    ignores: ["dist/**", "node_modules/**", "**/*.d.ts", "explorer-app/vite.config.ts"],
+    ignores: [
+      "dist/**",
+      "node_modules/**",
+      "**/*.d.ts",
+      "explorer-app/vite.config.ts",
+      // Not in either tsconfig, so the type-aware rules cannot parse them. Vitest type-checks the tests.
+      "tests/**",
+      "explorer-app/plugins/**",
+    ],
   },
   // src/ — Node.js library and CLI
   ...baseConfig({ tsconfigRootDir: __dirname }),

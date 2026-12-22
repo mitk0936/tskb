@@ -4,6 +4,9 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { checkArgs } from "./validate.ts";
 import { readVerdict, readVerdictAt } from "./verdict.ts";
 import { latestRun, resolveRunFolder, runFileLinks } from "./resources.ts";
+// Exception to the mcp boundary: prune_runs deletes run folders, which only the output layer knows
+// how to lay out. Move pruning below the client to lift this.
+// eslint-disable-next-line no-restricted-imports
 import { describePrune, parseAge, pruneRuns } from "../output/folder/prune.ts";
 import { hostFile, hostFolderName } from "./action-identity.ts";
 import { publicEntry, tailFile, tailLive } from "./tail.ts";

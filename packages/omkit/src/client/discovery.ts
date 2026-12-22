@@ -15,7 +15,6 @@ import type {
   DiscoveredOm,
   DiscoveredAction,
   ActionRegistration,
-  OmCall,
   OmRegistration,
   RegistrationSet,
 } from "./registry.ts";

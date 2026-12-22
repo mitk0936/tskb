@@ -259,7 +259,6 @@ export function App({
   useEffect(() => {
     if (!initialOms) rediscover();
     // first scan only; later ones follow runs
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const quit = (): void => {

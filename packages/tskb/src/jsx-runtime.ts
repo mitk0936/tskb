@@ -31,6 +31,8 @@ export const Fragment = ({ children }: { children: ReactNode }): any => children
  * doc imports React for a Snippet example.
  */
 declare global {
+  // JSX typing for .tskb.tsx files has to be declared as global namespaces.
+  // eslint-disable-next-line @typescript-eslint/no-namespace
   namespace JSX {
     interface IntrinsicElements {
       [elemName: string]: any;
@@ -51,6 +53,7 @@ declare global {
     }
   }
 
+  // eslint-disable-next-line @typescript-eslint/no-namespace
   namespace React {
     type ReactNode = any;
     type ReactElement = any;
