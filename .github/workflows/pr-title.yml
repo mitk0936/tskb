@@ -1,0 +1,38 @@
+name: pr-title
+
+on:
+  pull_request_target:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  pull-requests: read
+
+jobs:
+  pr-title:
+    runs-on: ubuntu-latest
+    steps:
+      # PRs are squash-merged with the PR title as the commit message, so the title is what
+      # release-please reads to decide versions and changelog entries.
+      - uses: amannn/action-semantic-pull-request@v5
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          types: |
+            feat
+            fix
+            docs
+            refactor
+            perf
+            test
+            build
+            ci
+            chore
+          scopes: |
+            tskb
+            omkit
+            explorer
+            report
+            docs
+            repo
+            ci
+          requireScope: false
