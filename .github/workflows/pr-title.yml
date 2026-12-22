@@ -1,7 +1,9 @@
 name: pr-title
 
 on:
-  pull_request_target:
+  # Not pull_request_target: GitHub blocks it by default in public repos since 2026-12-02, and a
+  # title check only needs to read the PR.
+  pull_request:
     types: [opened, edited, synchronize, reopened]
 
 permissions:
