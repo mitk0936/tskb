@@ -1,4 +1,5 @@
 import { chromium, type Browser, type LaunchOptions } from "playwright-core";
+import { basename } from "node:path";
 import { action } from "../core/action.ts";
 
 // Re-export so consumers can name the handle without importing playwright-core directly.
@@ -37,8 +38,13 @@ export const browser = action("browser")
     summary: "Opens a Chrome browser for this run, and closes it again when the run ends.",
   })
   .ref<Browser>()
-  .run(async ({ signal, attach }, opts: BrowserOptions = {}) => {
+  .run(async ({ signal, attach, tag }, opts: BrowserOptions = {}) => {
     const { headless = false, channel = "chrome", executablePath, args } = opts;
+    // Which browser, how it shows, and where it can be driven from, so two read apart.
+    tag(executablePath ? basename(executablePath) : channel || "chromium");
+    if (headless) tag("headless");
+    const cdp = args?.map((a) => /^--remote-debugging-port=(\d+)$/.exec(a)?.[1]).find(Boolean);
+    if (cdp) tag(`CDP :${cdp}`);
 
     const launchOpts: LaunchOptions = { headless, args };
     if (executablePath) launchOpts.executablePath = executablePath;

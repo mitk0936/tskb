@@ -87,13 +87,14 @@ describe("the MCP server", () => {
 
   test("advertises a fixed tool list that does not depend on the project", async () => {
     // The headline claim of the generic-tools design: adding an om changes what list_oms
-    // *returns*, never what tools exist. Six, always.
+    // *returns*, never what tools exist. Seven, always.
     open = await connect();
     const { tools } = await open.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual([
       "cancel_run",
       "get_run",
       "list_oms",
+      "prune_runs",
       "run_om",
       "start_om",
       "tail_run",

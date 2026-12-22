@@ -1,5 +1,6 @@
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
 import { action } from "../core/action.ts";
+import { pageTag, urlTag } from "./tags.ts";
 
 // Re-export so consumers can name the handle without depending on playwright-core.
 export type { Page, Browser, BrowserContext } from "playwright-core";
@@ -175,6 +176,10 @@ export const chromePage = action("chromePage")
     ) => {
       tag(label);
       const { url } = opts;
+      // Which page: where the call sends it, what it looks for, or the CDP address it attaches
+      // to; for a bare handle, the page it turns out to be (below), so two read apart.
+      const where = pageTag({ url, match: opts.match, endpoint: source });
+      if (where) tag(where);
       // With both `match` and `url`, acquire finds the existing page and this navigates it —
       // "go to that tab, then send it here" rather than opening a second one.
       const { page, from, owned } = await acquire(source, opts);
@@ -209,6 +214,7 @@ export const chromePage = action("chromePage")
       await context.addInitScript(nameShim);
       await Promise.all(context.pages().map((p) => p.evaluate(nameShim).catch(() => {})));
 
+      if (!where && page.url() !== "about:blank") tag(urlTag(page.url()));
       attach(page); // resolves instance.ref for every downstream action
       console.log(`attached ${from}`);
 

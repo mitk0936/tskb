@@ -275,8 +275,20 @@ export class ExecutionTree {
     const evidence = proof.evidence.map(
       (e): ProofEvidenceView =>
         e.kind === "assert"
-          ? { assert: e.message, passed: e.passed, node: e.path, sequence: e.sequence }
-          : { snapshot: e.name, file: e.file, node: e.path, sequence: e.sequence }
+          ? {
+              assert: e.message,
+              passed: e.passed,
+              node: e.path,
+              sequence: e.sequence,
+              ...(e.site ? { site: e.site } : {}),
+            }
+          : {
+              snapshot: e.name,
+              file: e.file,
+              node: e.path,
+              sequence: e.sequence,
+              ...(e.site ? { site: e.site } : {}),
+            }
     );
     const name = proof.trajectory.name;
     const steps = proof.trajectory.paths.find((p) => p.name === proof.path)?.steps ?? [];

@@ -2,6 +2,7 @@ import { watch as fsWatch, type Stats } from "node:fs";
 import { stat } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
 import { action } from "../core/action.ts";
+import { pathTag } from "./tags.ts";
 
 export interface FileEvent {
   /** Absolute path of the watched file. */
@@ -33,7 +34,8 @@ export const watch = action("watch")
   .describe({
     summary: "Keeps an eye on one file, and notes when it appears, changes or goes away.",
   })
-  .run(({ signal }, target: string, opts: WatchOptions = {}) => {
+  .run(({ signal, tag }, target: string, opts: WatchOptions = {}) => {
+    tag(pathTag(target)); // which file, so two watches read apart in the report
     const { onMissing, onCreate, onUpdate, onDelete, debounceMs = 50 } = opts;
 
     const file = resolve(target);

@@ -2,6 +2,7 @@ import path from "node:path";
 import { action } from "../core/action.ts";
 import { chromePage, type ChromePageSource, type Page, type PageMatch } from "./chrome-page.ts";
 import type { ActionContext } from "../core/types.ts";
+import { pageTag } from "./tags.ts";
 
 export interface DrivePageOptions {
   /**
@@ -61,8 +62,12 @@ export const drivePage = action("drivePage")
     summary:
       "Runs a short script inside a web page that is already open, reports what it found, and takes a screenshot.",
   })
-  .run(async ({ snapshot, artifact, artifactsFolder }, opts: DrivePageOptions) => {
+  .run(async ({ snapshot, artifact, artifactsFolder, tag }, opts: DrivePageOptions) => {
     const { target = "localhost:9222", match, url } = opts;
+    // Which page, so two drives read apart; a handle says nothing yet, and its chromePage below
+    // tags the page it turns out to be.
+    const where = pageTag({ url, match, endpoint: target });
+    if (where) tag(where);
 
     // `chromePage` is daemon-shaped: it stays alive until something stops it, so a run that
     // only awaits its `.ref` never settles — the tree finishes while the process is still

@@ -76,13 +76,15 @@ export const portFree = action("portFree")
       "Waits until nothing is using a network port any more, so something new can start on it.",
   })
   .emits<PortFreeEvents>()
-  .run(async ({ signal, emit }, port: number, opts: PortFreeOptions = {}) => {
+  .run(async ({ signal, emit, tag }, port: number, opts: PortFreeOptions = {}) => {
     const {
       host = "127.0.0.1",
       intervalMs = 500,
       connectTimeoutMs = 1000,
       timeoutMs = 30_000,
     } = opts;
+    // Which port this call waits on; the host only when it isn't the default.
+    tag(host === "127.0.0.1" ? `port ${port}` : `${host}:${port}`);
 
     // Abortable inter-probe delay: resolves after `ms`, or rejects on teardown.
     const sleep = (ms: number): Promise<void> =>

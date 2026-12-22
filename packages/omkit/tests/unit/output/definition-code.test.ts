@@ -113,3 +113,46 @@ describe("definitionCode: the name an action is bound to", () => {
     expect(await bindingAt(lineOf('action("awaited")'))).toBeUndefined();
   });
 });
+
+describe("definitionCode: the code a site runs inside", () => {
+  it("gives an assert in an intent the whole intent call as its scope", async () => {
+    const file = path.join(dir, "proof.ts");
+    fs.writeFileSync(
+      file,
+      [
+        'import { om, intent } from "omkit";', // 1
+        'export default om("x").run(async (ctx) => {', // 2
+        '  await intent("place the order", async () => {', // 3
+        "    const id = 1;", // 4
+        '    ctx.assert(id === 1, "placed");', // 5
+        "  });", // 6
+        "});", // 7
+      ].join("\n")
+    );
+    const site = `${file}:5`;
+    const { code } = await definitionCode(root, [site]);
+    expect(code[site]).toMatchObject({ from: 5, to: 5, scope: [3, 6] });
+  });
+
+  it("collects the sites of a proof's evidence from the tree", async () => {
+    const file = path.join(dir, "evidence.ts");
+    fs.writeFileSync(file, "const a = 1;\nconst b = 2;\n");
+    const tree = {
+      children: [
+        {
+          children: [],
+          proof: {
+            ok: true,
+            trajectory: "T",
+            path: "p",
+            evidence: [
+              { assert: "ok", passed: true, node: "main", sequence: 1, site: `${file}:2` },
+            ],
+          },
+        },
+      ],
+    } as unknown as NodeView;
+    const { code } = await definitionCode(tree);
+    expect(code[`${file}:2`]).toMatchObject({ from: 2, to: 2 });
+  });
+});

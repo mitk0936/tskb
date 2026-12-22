@@ -95,6 +95,16 @@ export default (
       with a separate writer process fail without it.
     </P>
 
+    <P>
+      A battery tags its own run with what tells one call from another, because its name alone does
+      not: two {Healthcheck} boxes in the report would otherwise both read "Healthcheck".{" "}
+      {Healthcheck} and {ChromePage} tag the address, {PortFree} the port, {Watch} and {TailLog} the
+      path, {Command} the folder it runs in. It tags from inside its body, which starts a microtask
+      after the call, so the author's own <code>.tag(…)</code> stays first. Text that already names
+      the node ({Command}'s command line, {PollUntil}'s description, {Prompt}'s question) is not
+      repeated as a tag. A new battery should do the same.
+    </P>
+
     <H2>In code</H2>
     <P>A typical dev om: start a server, wait for it, then wait for a file it builds.</P>
     <Snippet

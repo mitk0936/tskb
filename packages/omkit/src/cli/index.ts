@@ -23,6 +23,14 @@ export interface Cli {
   root?: string;
   /** The Node inspector, if requested via `--inspect[=port]`. */
   inspect?: InspectOptions;
+  /** `prune --older-than <age>`: how old a run must be to go (`7d`, `12h`, `2w`). */
+  olderThan?: string;
+  /** `prune --all`: remove every run. */
+  all: boolean;
+  /** `prune --keep-latest`: never remove an om's newest run. */
+  keepLatest: boolean;
+  /** `prune --dry-run`: list what would go, remove nothing. */
+  dryRun: boolean;
 }
 
 /**
@@ -59,6 +67,10 @@ export function parseCli(argv: string[]): Cli {
       check: { type: "boolean", default: false },
       out: { type: "string" },
       root: { type: "string" },
+      "older-than": { type: "string" },
+      all: { type: "boolean", default: false },
+      "keep-latest": { type: "boolean", default: false },
+      "dry-run": { type: "boolean", default: false },
     },
     allowPositionals: true,
   });
@@ -72,6 +84,10 @@ export function parseCli(argv: string[]): Cli {
     check: Boolean(values.check),
     ...(values.out === undefined ? {} : { out: values.out as string }),
     ...(values.root === undefined ? {} : { root: values.root as string }),
+    ...(values["older-than"] === undefined ? {} : { olderThan: values["older-than"] as string }),
+    all: Boolean(values.all),
+    keepLatest: Boolean(values["keep-latest"]),
+    dryRun: Boolean(values["dry-run"]),
     inspect,
   };
 }
@@ -158,6 +174,11 @@ const COMMANDS: Record<string, (client: OmkitClient, cli: Cli) => Promise<void>>
     await mcpCommand(client, { root: path.dirname(path.resolve(cli.tsconfig)) });
   },
   skill: (client, cli) => generateSkill(client, cli),
+  prune: async (client, cli) => {
+    const { pruneCommand } = await import("./commands/prune.ts");
+    // the same root runs write their logs under (see createOmkitClient), so it finds them
+    process.exitCode = pruneCommand(path.dirname(path.resolve(client.tsconfig)), cli);
+  },
   run: async (client, cli) => {
     const { runCommand } = await import("./commands/run.ts");
     await runCommand(client, { target: cli.target, inspect: cli.inspect });

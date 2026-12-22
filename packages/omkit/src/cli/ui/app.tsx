@@ -15,6 +15,33 @@ import { redrawLoop } from "./redrawLoop.ts";
 import { openFile } from "./openFile.ts";
 import type { OmkitClient, RunSession, PromptRequest, Verdict } from "../../client/types.ts";
 import type { DiscoveredOm } from "../../client/registry.ts";
+import { describePrune, formatBytes, pruneRuns, WEEK_MS } from "../../output/folder/prune.ts";
+
+/** Old runs found in `logs/` at startup, which the app offers to prune before the picker. */
+export interface StaleRuns {
+  /** The project root whose `logs/` they are in. */
+  readonly root: string;
+  readonly runs: number;
+  readonly bytes: number;
+}
+
+/** The question the app opens with when {@link StaleRuns} were found. */
+function pruneOffer(stale: StaleRuns): PromptRequest {
+  const runs = `${stale.runs} run${stale.runs === 1 ? "" : "s"}`;
+  return {
+    id: "prune-offer",
+    spec: {
+      kind: "choice",
+      message: `${runs} in logs/ ${stale.runs === 1 ? "is" : "are"} older than a week (${formatBytes(stale.bytes)}). Prune them?`,
+      default: "old",
+      choices: [
+        { label: "Prune them", value: "old" },
+        { label: "Prune them, but keep each om's latest run", value: "keep" },
+        { label: "Not now", value: "no" },
+      ],
+    },
+  };
+}
 
 /**
  * How often the run screen redraws while the log streams in.
@@ -131,6 +158,7 @@ export function App({
   onExit,
   oms: initialOms,
   warnings: initialWarnings = [],
+  stale,
 }: {
   client: OmkitClient;
   /** Called with the last run's verdict (if any) just before Ink unmounts. */
@@ -139,6 +167,8 @@ export function App({
   oms?: DiscoveredOm[];
   /** Warnings the caller already printed for that scan, so a rediscovery repeats only new ones. */
   warnings?: readonly string[];
+  /** Runs over a week old in `logs/`: the app asks whether to prune them before the picker. */
+  stale?: StaleRuns;
 }): ReactElement {
   const { exit } = useApp();
   const [oms, setOms] = useState<DiscoveredOm[]>(initialOms ?? []);
@@ -156,6 +186,9 @@ export function App({
   const [last, setLast] = useState<Last | undefined>();
   const [result, setResult] = useState<FinishedRun | undefined>();
   const [quitting, setQuitting] = useState(false);
+  const [offer, setOffer] = useState<PromptRequest | undefined>(() =>
+    stale ? pruneOffer(stale) : undefined
+  );
 
   // Refs so key handlers and session callbacks see live values, not a stale render closure.
   const currentRef = useRef<Current | undefined>(undefined);
@@ -379,6 +412,19 @@ export function App({
     );
   };
 
+  /** The answer to the opening prune question: prune (keeping the newest runs, maybe), or not. */
+  const answerOffer = (choice: string): void => {
+    setOffer(undefined);
+    if (!stale || choice === "no") return;
+    try {
+      const done = pruneRuns(stale.root, { olderThanMs: WEEK_MS, keepLatest: choice === "keep" });
+      say([{ text: `✓ pruned logs/ · ${describePrune(done)}`, color: "green" }, { text: " " }]);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      say([{ text: `✗ could not prune logs/: ${message}`, color: "red" }]);
+    }
+  };
+
   /** The ctrl keys that act between runs. */
   const idleKeys: Partial<Record<string, () => void>> = {
     r: rerun,
@@ -471,6 +517,13 @@ export function App({
             <DockHint>{hint}</DockHint>
           </Box>
         </>
+      ) : offer ? (
+        <PromptView
+          key={offer.id}
+          request={offer}
+          hint="↑↓ move · enter choose · ctrl+c quit"
+          onAnswer={answerOffer}
+        />
       ) : (
         <OmList
           key={pickerKey}

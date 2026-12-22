@@ -395,6 +395,7 @@ export class ActionRun<
   }
 
   private assertInvariant(condition: boolean, message: string): AssertRecord {
+    const site = callerSite();
     const line = `${condition ? "⊨ pass" : "⊭ FAIL"} · ${message}`;
     const entry = this.log("assert", "assert", line);
     this.bubble(line);
@@ -407,17 +408,28 @@ export class ActionRun<
         nodeId: this.id,
         path: this.path,
         sequence: entry.sequence,
+        ...(site ? { site } : {}),
       },
       this.proofSink
     );
   }
 
   private async captureSnapshot(name: string, value: unknown): Promise<SnapshotRecord> {
+    // before the first await: past it the stack no longer reaches the caller
+    const site = callerSite();
     const file = await this.snapshots.write(name, value, this.id);
     const entry = this.log("snapshot", "snapshot", `${name} → ${file}`);
     this.bubble(`📸 ${name} → ${file}`);
     return withProofSink(
-      { kind: "snapshot", name, file, nodeId: this.id, path: this.path, sequence: entry.sequence },
+      {
+        kind: "snapshot",
+        name,
+        file,
+        nodeId: this.id,
+        path: this.path,
+        sequence: entry.sequence,
+        ...(site ? { site } : {}),
+      },
       this.proofSink
     );
   }

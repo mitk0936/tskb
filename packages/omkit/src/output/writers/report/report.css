@@ -2177,6 +2177,60 @@ a.icon-btn {
 .code-pop .cl.at {
   background: var(--accent-soft);
 }
+/* the code an assert runs inside — its intent or action — lighter than the assert itself */
+.code-pop .cl.sc {
+  background: color-mix(in srgb, var(--accent-soft) 18%, transparent);
+}
+/* a proof's record: what it said in the head, where it was written at the foot */
+.code-pop .cp-ev {
+  flex: none;
+  display: inline-flex;
+  color: var(--text-2);
+  font-weight: 600;
+}
+.code-pop .cp-ev.ok {
+  color: var(--ok);
+}
+.code-pop .cp-ev.bad {
+  color: var(--fail);
+}
+.code-pop .cp-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.code-pop .cp-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px 6px 12px;
+  background: var(--panel-2);
+  border-top: 1px solid var(--line);
+}
+.code-pop .cp-foot .linkish {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 50%;
+}
+.code-pop .cp-foot .linkish svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+}
+.code-pop.ev-pop pre.code {
+  margin: 0;
+  padding: 10px 14px;
+}
 .code-pop .ln {
   color: var(--text-3);
   text-align: right;

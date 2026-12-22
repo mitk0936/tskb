@@ -122,6 +122,14 @@ export default (
       <Step node={OmListModule} label="shows the list and the highlighted om's details" />
     </Flow>
 
+    <H2>Old runs</H2>
+    <P>
+      Every run leaves a folder in <code>logs/</code>, and they pile up. Before the picker, the app
+      counts the runs older than a week, without deleting anything. If there are any, it first asks
+      in the dock whether to prune them, prune them but keep each om's newest run, or leave them. A
+      prune says what it removed in the scrollback; then the picker comes up.
+    </P>
+
     <H2>Rerun</H2>
     <P>
       Each run is a new child process that loads the om from source, so a rerun always runs the
