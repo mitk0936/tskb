@@ -60,6 +60,23 @@ async function readResult(): Promise<Result> {
 const flat = (n: ResultNode): ResultNode[] => [n, ...n.children.flatMap(flat)];
 
 describe("maps in a run", () => {
+  test("each assert and snapshot of a proof records the line it was written at", async () => {
+    await om("maps-proof-sites").run(async (ctx) => {
+      const held = ctx.assert(true, "order placed"); // SITE:assert
+      const shot = await ctx.snapshot("order", { id: 1 }); // SITE:snapshot
+      Checkout.proof("card accepted", [held, shot]);
+    });
+    const here = new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
+    const text = await readFile(here, "utf8");
+    const lineOf = (mark: string) =>
+      text.split("\n").findIndex((l) => l.includes(`// SITE:${mark}`) && !l.includes("lineOf")) + 1;
+    const result = await readResult();
+    const proofNode = flat(result.root).find((c) => c.kind === "proof")!;
+    const [a, s] = proofNode.proof!.evidence as { site?: string }[];
+    expect(a!.site).toMatch(new RegExp(`maps-run\\.test\\.ts:${lineOf("assert")}$`));
+    expect(s!.site).toMatch(new RegExp(`maps-run\\.test\\.ts:${lineOf("snapshot")}$`));
+  });
+
   test("records a proof as a node under the node that proved it", async () => {
     await om("maps-proof").run(async (ctx) => {
       Checkout.proof("card accepted", [ctx.assert(true, "order placed")]);

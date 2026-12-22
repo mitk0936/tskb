@@ -3,6 +3,7 @@ import path from "node:path";
 import { action, launchedFrom } from "../core/action.ts";
 import { callerSite } from "../foundation/callsite.ts";
 import { debuggerFreeEnv, killTree, streamLines } from "../system/proc.ts";
+import { pathTag } from "./tags.ts";
 
 /** Tunes an action built with {@link command}. */
 export interface CommandOptions {
@@ -65,19 +66,25 @@ export function command(cmdOrFile: string, options: CommandOptions = {}) {
       ...(options.inheritDebugger && { inheritDebugger: true }),
     },
   ];
+  // The command is the node's name; the folder it runs in, when given, is what tells
+  // `npm run dev` in api apart from `npm run dev` in web.
+  const where = (ctx: { tag(name: string): void }): void => {
+    if (options.cwd) ctx.tag(`in ${pathTag(cwd)}`);
+  };
 
   // Shell command — the command string is the action (and proc) name.
   if (options.args === undefined) {
     return launchedFrom(site, () =>
-      commandAction(name).run((ctx, ..._shown: unknown[]) =>
-        ctx.proc(cmdOrFile, {
+      commandAction(name).run((ctx, ..._shown: unknown[]) => {
+        where(ctx);
+        return ctx.proc(cmdOrFile, {
           cwd,
           ...(options.env && { env: options.env }),
           ...(options.inheritDebugger && {
             inheritDebugger: true,
           }),
-        })(verbatim(cmdOrFile))
-      )(...shown)
+        })(verbatim(cmdOrFile));
+      })(...shown)
     );
   }
 
@@ -85,6 +92,7 @@ export function command(cmdOrFile: string, options: CommandOptions = {}) {
   const args = options.args;
   return launchedFrom(site, () =>
     commandAction(name).run(async (ctx, ..._shown: unknown[]) => {
+      where(ctx);
       const inherit = options.inheritDebugger;
 
       const env = inherit

@@ -3,7 +3,8 @@ import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { checkArgs } from "./validate.ts";
 import { readVerdict, readVerdictAt } from "./verdict.ts";
-import { resolveRunFolder, runFileLinks } from "./resources.ts";
+import { latestRun, resolveRunFolder, runFileLinks } from "./resources.ts";
+import { describePrune, parseAge, pruneRuns } from "../output/folder/prune.ts";
 import { hostFile, hostFolderName } from "./action-identity.ts";
 import { publicEntry, tailFile, tailLive } from "./tail.ts";
 import { attachElicitation, attachProgress } from "./progress.ts";
@@ -536,6 +537,62 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
       }
       const tail = tailFile(folder, cursor, limit);
       return both({ ...tail, entries: tail.entries.map(publicEntry), status: "settled" as const });
+    }
+  );
+
+  server.registerTool(
+    "prune_runs",
+    {
+      title: "Delete old run folders from logs/",
+      description:
+        "Deletes run folders under logs/. With no options it removes runs older than a week. " +
+        "`olderThan` takes an age like 7d, 12h or 2w; `all` removes every run; `keepLatest` " +
+        "never removes an om's newest run (on its own: remove all but those). Runs still in " +
+        "progress are skipped. Pass `dryRun: true` to see what would go first.",
+      inputSchema: {
+        olderThan: z.string().optional().describe("An age: 7d, 12h, 2w, 30m. Default 7d."),
+        all: z.boolean().optional().describe("Remove every run."),
+        keepLatest: z.boolean().optional().describe("Keep each om's newest run."),
+        dryRun: z.boolean().optional().describe("List what would be removed; delete nothing."),
+      },
+      outputSchema: {
+        summary: z.string(),
+        dryRun: z.boolean(),
+        removed: z.array(z.object({ om: z.string(), dir: z.string(), bytes: z.number() })),
+        skipped: z.array(z.object({ dir: z.string(), reason: z.string() })),
+        kept: z.number(),
+        bytes: z.number(),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+    },
+    async ({ olderThan, all, keepLatest, dryRun }) => {
+      let olderThanMs: number | undefined;
+      if (olderThan !== undefined) {
+        olderThanMs = parseAge(olderThan);
+        if (olderThanMs === undefined)
+          return toolError(`olderThan takes an age like 7d, 12h, 2w or 30m, not "${olderThan}".`);
+      }
+      // a run this server started and is still going: its newest folder is the one it writes
+      const protect = ctx.runs
+        .all()
+        .filter((r) => r.status === "running")
+        .map((r) => latestRun(ctx.root, r.folderName))
+        .filter((d): d is string => d !== undefined);
+      const result = pruneRuns(ctx.root, {
+        ...(olderThanMs === undefined ? {} : { olderThanMs }),
+        all: all ?? false,
+        keepLatest: keepLatest ?? false,
+        dryRun: dryRun ?? false,
+        protect,
+      });
+      return both({
+        summary: describePrune(result),
+        dryRun: result.dryRun,
+        removed: [...result.removed],
+        skipped: [...result.skipped],
+        kept: result.kept,
+        bytes: result.bytes,
+      });
     }
   );
 }

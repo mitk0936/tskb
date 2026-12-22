@@ -394,6 +394,8 @@ Ready-made actions built on the same engine. For anything else, write your own w
 | `chromePage(label, source, { url?, match? })`                                     | Opens or attaches to a page. `source` is a CDP address, a `Browser`, a `BrowserContext` or a `Page` (an Electron window works too).            | `navigated`, `console`, `pageerror`              | `.ref`: the live `Page`.                     |
 | `drivePage({ target \| match \| url, js, screenshot? })`                          | Evaluates `js` in a page and optionally saves a screenshot as an artifact.                                                                     | —                                                | Result `{ value, title, url, screenshot? }`. |
 
+Batteries tag their own runs with what tells one call from another, so two of them never look alike in the logs and the report: `healthcheck` and `chromePage` the address (`localhost:3000`), `portFree` the port, `watch`, `watchDir` and `tailLog` the path, `command` the folder it runs in (`in api`), `browser` the browser, `headless` and its CDP port. Your own `.tag(...)` comes first; theirs follows it.
+
 ## Recipes
 
 **Skip work that's already done.** `withCache` fingerprints the inputs and skips the body when nothing changed since the last success:
@@ -479,8 +481,11 @@ The `omkit` bin works on a project described by a `tsconfig.omkit.json` that inc
 | `omkit check`         | Typecheck the project (`tsc --noEmit`).                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `omkit init`          | Scaffold `tsconfig.omkit.json` (resolving imports from the repo root), `oms/dev.ts` and `actions/hello.ts`. Never overwrites existing files.                                                                                                                                                                                                                                                                                                  |
 | `omkit skill`         | Generate `.claude/skills/omkit-runs/SKILL.md`; see [Skill file](#skill-file). `--check` fails when it is out of date.                                                                                                                                                                                                                                                                                                                         |
+| `omkit prune`         | Delete old run folders from `logs/`: older than a week by default, `--older-than 12h`/`2w` for another age, `--all` for every run, `--keep-latest` to spare each om's newest, `--dry-run` to only list. Runs still going are never touched.                                                                                                                                                                                                   |
 | `omkit mcp`           | Serve the project over MCP on stdio.                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `omkit help`          | Print the command overview (also `--help` / `-h`).                                                                                                                                                                                                                                                                                                                                                                                            |
+
+When `logs/` holds runs older than a week, the interactive shell first asks whether to prune them (or prune them but keep each om's newest run) before showing the picker.
 
 Both run paths start the om in its own child process. The picker **supervises** it, piping its output into the live view and answering its prompts. `omkit run <om>` runs it **bare**, handing it your terminal.
 
@@ -524,8 +529,9 @@ If the project sits in a subfolder, name its config: `["--no", "--", "omkit", "m
 | `get_run(run)`          | Status, verdict once settled, and links to the files the run produced.          |
 | `tail_run(run, cursor)` | Log lines since `cursor`: live while running, from `raw.jsonl` once settled.    |
 | `cancel_run(runId)`     | Tear a run down; it still writes its run folder.                                |
+| `prune_runs(...)`       | Delete old run folders, with the same choices as `omkit prune`.                 |
 
-The tool list stays at six however many oms you have, so call `list_oms` first to get each entry's argument schema.
+The tool list stays at seven however many oms you have, so call `list_oms` first to get each entry's argument schema.
 
 - **Run folders are resources.** `omkit://runs/{run}/latest/{file}` reads from an om's newest run, and `omkit://runs/{run}/{date}/{time}/{file}` from a specific one. Reads are confined to the project's `logs/`, size-capped and read-only.
 - **While a run is going,** milestones arrive as progress notifications, cancelling the request tears the run down, and a `prompt` raised mid-run reaches the client as an elicitation.
@@ -620,7 +626,7 @@ The report's **Map** tab draws the map and lists every trajectory and path as pr
 
 - **Walk a path:** press **Start**, then **Next** (or the arrow keys). Each step zooms in on its two ends and says what they are. The walk stays inside the path; **Choose a path**, beside the arrows, lists the others to pick from.
 - **Click a part** on the map to read what it is. A code part's `<>` opens its declaration; a concept's ⓘ shows an info box with its props and the paths that pass through it.
-- **Below the map**, the picked path's numbered steps and the asserts and snapshots that proved it.
+- **Below the map**, the picked path's numbered steps and the asserts and snapshots that proved it. Click an assert to see it in its code: its line marked, the `intent(…)` or action around it shaded. Click a snapshot to see the state it recorded, with the code that took it a tab away.
 
 ![The Map tab: one path picked, its numbered steps traced across the processes on the map, with the steps and their proofs listed below](https://raw.githubusercontent.com/mitk0936/tskb/main/references/omkit/report-map.png)
 

@@ -2,6 +2,7 @@ import { existsSync, watch as fsWatch, type FSWatcher, type WatchEventType } fro
 import { readdir, stat } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { action } from "../core/action.ts";
+import { pathTag } from "./tags.ts";
 
 export interface WatchDirOptions {
   /** Coalesce rapid events within this window. Default 50ms. */
@@ -31,7 +32,8 @@ export const watchDir = action("watchDir")
       "Keeps an eye on a folder, and notes every file that appears, changes or goes away in it.",
   })
   .emits<WatchDirEvents>()
-  .run(({ signal, emit }, target: string, opts: WatchDirOptions = {}) => {
+  .run(({ signal, emit, tag }, target: string, opts: WatchDirOptions = {}) => {
+    tag(pathTag(target)); // which folder, so two watchDirs read apart in the report
     const { debounceMs = 50 } = opts;
     const root = resolve(target);
     const targetName = basename(root);

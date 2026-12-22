@@ -200,7 +200,7 @@ export default (
 
     <H2>The tool surface</H2>
     <P>
-      {ToolsModule} registers six tools, and the count does not change as a project grows — adding
+      {ToolsModule} registers seven tools, and the count does not change as a project grows — adding
       an om changes what the listing <em>returns</em>, never what tools exist. That is the trade the
       design makes: a client must ask what is available before it can call anything, and in exchange
       its tool list never churns because someone edited a file.
@@ -222,6 +222,11 @@ export default (
       <Li>
         Check on a run, page through its log from a cursor, or cancel it. A running run reports{" "}
         <code>up</code> and, once up, its dated folder.
+      </Li>
+      <Li>
+        Prune old run folders from <code>logs/</code>, with the same choices as{" "}
+        <code>omkit prune</code>. The newest folder of each run this server still has going is
+        protected, on top of the prune's own check for runs that look live.
       </Li>
     </List>
     <P>

@@ -1,7 +1,9 @@
+import path from "node:path";
 import { render } from "ink";
 import { App } from "../ui/app.tsx";
 import { renderDiagnostics, withSpinner } from "../ui/Report.tsx";
 import { reportNoOms } from "./run.ts";
+import { pruneRuns, WEEK_MS } from "../../output/folder/prune.ts";
 import type { OmkitClient, Verdict } from "../../client/index.ts";
 
 /**
@@ -30,12 +32,20 @@ export async function launchUi(client: OmkitClient): Promise<void> {
     });
   }
 
+  // Runs pile up in logs/: before the picker, offer to clear out the ones over a week old.
+  // A dry run only counts them; nothing is deleted unless the user picks it.
+  const root = path.dirname(path.resolve(client.tsconfig));
+  const old = pruneRuns(root, { olderThanMs: WEEK_MS, dryRun: true });
+
   let finalVerdict: Verdict | undefined;
   const app = render(
     <App
       client={client}
       oms={registry.oms}
       warnings={registry.warnings}
+      {...(old.removed.length
+        ? { stale: { root, runs: old.removed.length, bytes: old.bytes } }
+        : {})}
       onExit={(v) => (finalVerdict = v)}
     />,
     {

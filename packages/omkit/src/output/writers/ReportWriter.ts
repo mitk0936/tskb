@@ -344,13 +344,23 @@ function definitionSources(
   return out;
 }
 
-/** Every site the report shows code for: actions, their links and events, and the map's nodes. */
+/**
+ * The sites a node's own records were written at: its links and events, and the asserts and
+ * snapshots a proof it ran was made of.
+ */
+const ownSites = (n: NodeView): (string | undefined)[] =>
+  [...(n.links ?? []), ...(n.events ?? []), ...(n.proof?.evidence ?? [])].map((x) => x.site);
+
+/**
+ * Every site the report shows code for: actions, their links, events and proof evidence, and the
+ * map's nodes.
+ */
 function allSites(root: NodeView, mapSites: readonly string[]): Set<string> {
   const sites = new Set<string>(mapSites);
   const visit = (n: NodeView): void => {
     if (n.definedAt) sites.add(n.definedAt);
     if (n.calledAt) sites.add(n.calledAt);
-    for (const x of [...(n.links ?? []), ...(n.events ?? [])]) if (x.site) sites.add(x.site);
+    for (const site of ownSites(n)) if (site) sites.add(site);
     n.children.forEach(visit);
   };
   visit(root);
@@ -384,6 +394,39 @@ function innermostStatement(
   };
   ts.forEachChild(sf, visit);
   return found;
+}
+
+/**
+ * The code a line runs inside: the statement holding the nearest function around it — for an
+ * assert in `await intent("x", async () => { … })`, that whole `intent(…)` call; for one in an
+ * action's body, the `action(…).run(…)` statement. None at a file's top level.
+ */
+function scopeAt(
+  ts: typeof import("typescript"),
+  sf: import("typescript").SourceFile,
+  pos: number
+): import("typescript").Node | undefined {
+  let deepest: import("typescript").Node = sf;
+  const visit = (node: import("typescript").Node): void => {
+    if (pos < node.getStart(sf) || pos >= node.getEnd()) return;
+    deepest = node;
+    ts.forEachChild(node, visit);
+  };
+  ts.forEachChild(sf, visit);
+  for (
+    let n: import("typescript").Node | undefined = deepest;
+    n && !ts.isSourceFile(n);
+    n = n.parent
+  ) {
+    if (
+      ts.isArrowFunction(n) ||
+      ts.isFunctionExpression(n) ||
+      ts.isFunctionDeclaration(n) ||
+      ts.isMethodDeclaration(n)
+    )
+      return innermostStatement(ts, sf, n.getStart(sf)) ?? n;
+  }
+  return undefined;
 }
 
 /**
@@ -455,7 +498,7 @@ function excerptRange(
   text: string,
   line: number,
   total: number
-): { from: number; to: number; binding?: string } {
+): { from: number; to: number; binding?: string; scope?: readonly [number, number] } {
   try {
     const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
     const lineStart = sf.getPositionOfLineAndCharacter(
@@ -467,10 +510,16 @@ function excerptRange(
     const stmt = innermostStatement(ts, sf, pos);
     if (stmt) {
       const binding = bindingAt(ts, sf, pos);
+      const lineOf = (at: number): number => sf.getLineAndCharacterOfPosition(at).line + 1;
+      const from = lineOf(stmt.getStart(sf, true));
+      const to = lineOf(stmt.getEnd());
+      const scope = scopeAt(ts, sf, pos);
+      const around = scope && ([lineOf(scope.getStart(sf, true)), lineOf(scope.getEnd())] as const);
       return {
-        from: sf.getLineAndCharacterOfPosition(stmt.getStart(sf, true)).line + 1,
-        to: sf.getLineAndCharacterOfPosition(stmt.getEnd()).line + 1,
+        from,
+        to,
         ...(binding ? { binding } : {}),
+        ...(around && (around[0] < from || around[1] > to) ? { scope: around } : {}),
       };
     }
   } catch {
@@ -493,8 +542,7 @@ function librarySites(root: NodeView): string[] {
     return (!rel.startsWith("..") && !path.isAbsolute(rel)) || /[\\/]node_modules[\\/]/.test(file);
   };
   const visit = (n: NodeView): void => {
-    const own = [...(n.links ?? []), ...(n.events ?? [])].map((x) => x.site);
-    for (const site of [n.definedAt, n.calledAt, ...own]) {
+    for (const site of [n.definedAt, n.calledAt, ...ownSites(n)]) {
       if (site && inside(site.replace(/:\d+(:\d+)?$/, ""))) out.add(site);
     }
     n.children.forEach(visit);
@@ -523,6 +571,8 @@ interface SiteCode {
   readonly to: number;
   /** The name the action defined here is bound to, when it is bound to one ({@link bindingAt}). */
   readonly binding?: string;
+  /** The lines of the code the site runs inside, when wider than its statement ({@link scopeAt}). */
+  readonly scope?: readonly [number, number];
 }
 
 /** Longest module embedded whole; a longer one is embedded as windows around its sites. */
@@ -558,7 +608,7 @@ export async function definitionCode(
     if (!text) continue;
     const lines = text.split(/\r?\n/);
     const lang = /\.[cm]?tsx?$/i.test(file) ? "ts" : "js";
-    // `named`: the binding, only when there is one
+    // `named`: the binding and the scope, only when there are any
     const { from, to, ...named } = excerptRange(ts, file, text, line, lines.length);
     if (lines.length <= MODULE_LINES) {
       modules[file] ??= { text: lines.join("\n"), lang };

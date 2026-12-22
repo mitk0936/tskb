@@ -4,6 +4,7 @@ import { open, stat } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { action } from "../core/action.ts";
+import { pathTag } from "./tags.ts";
 
 export interface TailLogOptions {
   /** Replay the file's existing content first. Default false (start at the end). */
@@ -38,7 +39,8 @@ export const tailLog = action("tailLog")
     summary:
       "Follows a log file that another program is writing, and copies each new line into this run's log.",
   })
-  .run(async ({ signal }, target: string, opts: TailLogOptions = {}) => {
+  .run(async ({ signal, tag }, target: string, opts: TailLogOptions = {}) => {
+    tag(pathTag(target)); // which file, so two tailLogs read apart in the report
     const file = resolve(target);
     const dir = dirname(file);
     const name = basename(file);

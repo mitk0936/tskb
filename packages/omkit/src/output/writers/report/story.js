@@ -301,13 +301,11 @@
         // its paths, under a rule: each a line that opens it
         c.rule = c.metaY + 16;
         c.pathsY = c.rule + 24;
-        c.rows = c.paths
-          .slice(0, 10)
-          .map((i, j) => ({
-            i,
-            y: c.pathsY + 21 + j * 20,
-            name: wrap(scenName(i), 12.5, c.w - 60, 500, 1)[0],
-          }));
+        c.rows = c.paths.slice(0, 10).map((i, j) => ({
+          i,
+          y: c.pathsY + 21 + j * 20,
+          name: wrap(scenName(i), 12.5, c.w - 60, 500, 1)[0],
+        }));
         c.more = c.paths.length - c.rows.length;
         c.h = c.rows[c.rows.length - 1].y + (c.more ? 20 : 0) + 16;
       }
@@ -823,11 +821,14 @@
         for (const r of e.rows) {
           r.lines = wrap(r.via, 12.5, 180, 500, 2);
           r.y = h;
-          r.h = 6 + r.lines.length * 15;
+          // a hand-off with nothing said about it still holds its number
+          r.h = 6 + Math.max(1, r.lines.length) * 15;
           h += r.h;
         }
         e.lh = h + 4;
-        e.lw = Math.max(...e.rows.map((r) => widest(r.lines, 12.5, 500))) + 42;
+        const text = Math.max(...e.rows.map((r) => widest(r.lines, 12.5, 500)));
+        // only numbers: a box just around them, not an empty pill beside them
+        e.lw = text ? text + 42 : 30;
         const sy = e.lh / 2 + 5,
           sx = e.lw / 2 + 6;
         const offs = [];

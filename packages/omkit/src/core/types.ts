@@ -421,10 +421,14 @@ export type ProofEvidence =
       readonly passed: boolean;
       readonly node: string;
       readonly sequence: number;
+      /** `file:line` of the `assert` call. */
+      readonly site?: string;
     }
   | {
       readonly snapshot: string;
       readonly file: string;
       readonly node: string;
       readonly sequence: number;
+      /** `file:line` of the `snapshot` call. */
+      readonly site?: string;
     };

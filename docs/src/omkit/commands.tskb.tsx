@@ -9,6 +9,10 @@ declare global {
         desc: "The omkit bin: parses argv, then routes to one lazily-loaded command; owns stdout and the exit code.";
         type: typeof import("packages/omkit/src/cli/index.js");
       }>;
+      "omkit.output.prune": Module<{
+        desc: "Finds the run folders under logs/, picks the ones a prune removes, and deletes them. Shared by the prune command, the MCP tool, and the interactive app.";
+        type: typeof import("packages/omkit/src/output/folder/prune.js");
+      }>;
     }
   }
 }
@@ -23,6 +27,7 @@ const ByNesting = ref as tskb.Exports["omkit.byNesting"];
 const SkillCommand = ref as tskb.Modules["omkit.cli.commands.skill"];
 const McpFolder = ref as tskb.Folders["omkit.mcp"];
 const SkillFolder = ref as tskb.Folders["omkit.skill"];
+const PruneModule = ref as tskb.Modules["omkit.output.prune"];
 
 // ─── Documentation ────────────────────────────────────────────────────────────
 
@@ -58,6 +63,14 @@ export default (
         <code>omkit skill</code> — write the runnable-workflow map an assistant reads before its
         first call, through {SkillCommand}. <code>--check</code> reports drift and exits non-zero
         instead of writing; see {SkillFolder}.
+      </Li>
+      <Li>
+        <code>omkit prune</code> — delete old run folders from <code>logs/</code>, through{" "}
+        {PruneModule}. With no flags it removes runs older than a week; <code>--older-than</code>{" "}
+        takes another age (<code>12h</code>, <code>2w</code>), <code>--all</code> removes every run,{" "}
+        <code>--keep-latest</code> spares each om's newest run, and <code>--dry-run</code> only
+        lists. It never touches a run that looks live — no <code>result.json</code> yet, written to
+        recently — nor anything under <code>logs/</code> that is not a run folder.
       </Li>
       <Li>
         <code>omkit mcp</code> — serve the project over the Model Context Protocol on stdio, so an

@@ -1,4 +1,7 @@
 import { describe, expect, test, vi } from "vitest";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { render } from "ink-testing-library";
 import { App } from "../../../../src/cli/ui/app.tsx";
 import type { OmkitClient, RunSession, RunEvents } from "../../../../src/client/types.ts";
@@ -290,5 +293,49 @@ describe("App", () => {
     settle({ ok: true, folder: "/runs/y", summary });
     await waitFor(() => onExit.mock.calls.length > 0);
     expect(onExit).toHaveBeenCalledWith({ ok: true, folder: "/runs/y", summary });
+  });
+});
+
+describe("App · the prune offer", () => {
+  const stale = { root: "/nowhere", runs: 3, bytes: 2048 };
+
+  test("asks about old runs before the picker, and 'Not now' goes on to it", async () => {
+    const { session } = fakeSession();
+    const app = render(<App client={fakeClient(session)} stale={stale} />);
+    const frame = (): string => app.lastFrame() ?? "";
+    await waitFor(() => frame().includes("3 runs in logs/ are older than a week (2.0 KB)"));
+    expect(frame()).toContain("Prune them, but keep each om's latest run");
+    app.stdin.write("\x1b[B"); // ↓
+    app.stdin.write("\x1b[B"); // ↓ to "Not now"
+    await waitFor(() => frame().includes("❯ Not now"));
+    app.stdin.write("\r");
+    await waitFor(() => frame().includes("enter run")); // the picker
+    expect(frame()).not.toContain("older than a week");
+  });
+
+  test("'Prune them' deletes the old runs and says so", async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "omkit-offer-"));
+    const run = path.join(root, "logs", "dev-1234abcd", "2020-01-01", "10-00-00");
+    fs.mkdirSync(run, { recursive: true });
+    fs.writeFileSync(path.join(run, "result.json"), "{}");
+    try {
+      const { session } = fakeSession();
+      const app = render(<App client={fakeClient(session)} stale={{ root, runs: 1, bytes: 2 }} />);
+      const frame = (): string => app.lastFrame() ?? "";
+      await waitFor(() => frame().includes("1 run in logs/ is older than a week"));
+      app.stdin.write("\r"); // the default: "Prune them"
+      await waitFor(() => frame().includes("✓ pruned logs/ · removed 1 run"));
+      expect(fs.existsSync(run)).toBe(false);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("without old runs it opens on the picker", async () => {
+    const { session } = fakeSession();
+    const app = render(<App client={fakeClient(session)} />);
+    const frame = (): string => app.lastFrame() ?? "";
+    await waitFor(() => frame().includes("enter run"));
+    expect(frame()).not.toContain("Prune them");
   });
 });

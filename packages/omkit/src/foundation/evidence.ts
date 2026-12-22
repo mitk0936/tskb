@@ -14,6 +14,8 @@ export interface AssertRecord {
   readonly path: string;
   /** The timeline entry's run-global sequence — its exact place in `raw.jsonl`. */
   readonly sequence: number;
+  /** `file:line` of the `assert` call, when the stack had one. */
+  readonly site?: string;
 }
 
 /** What `ctx.snapshot(name, value)` resolves: the snapshot as the run recorded it. */
@@ -25,6 +27,8 @@ export interface SnapshotRecord {
   readonly nodeId: string;
   readonly path: string;
   readonly sequence: number;
+  /** `file:line` of the `snapshot` call, when the stack had one. */
+  readonly site?: string;
 }
 
 /** A record a trajectory can be proven with. */

@@ -1,4 +1,5 @@
 import { action } from "../core/action.ts";
+import { urlTag } from "./tags.ts";
 
 /** How a probe's HTTP status is judged healthy: an exact code, a set, or a predicate. */
 export type StatusMatcher = number | number[] | ((status: number) => boolean);
@@ -57,7 +58,7 @@ export const healthcheck = action("healthcheck")
       "Waits until a web address answers properly, asking again and again until it does or time runs out.",
   })
   .emits<HealthcheckEvents>()
-  .run(async ({ signal, emit }, opts: HealthcheckOptions = {}) => {
+  .run(async ({ signal, emit, tag }, opts: HealthcheckOptions = {}) => {
     const {
       url: rawUrl,
       host = "localhost",
@@ -74,6 +75,8 @@ export const healthcheck = action("healthcheck")
 
     const url = rawUrl ?? (port !== undefined ? `${protocol}://${host}:${port}${path}` : undefined);
     if (!url) throw new Error("healthcheck: provide a `url` or a `port`");
+    // Which address this call waits on, so two healthchecks read apart in the report.
+    tag(urlTag(url));
 
     const statusOk = (s: number): boolean =>
       typeof status === "function"

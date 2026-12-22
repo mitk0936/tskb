@@ -4197,6 +4197,91 @@
       showPop(key, ev);
     }
 
+    /** A snapshot's gallery item — its recorded value — by the file it was written to. */
+    function snapshotItem(file) {
+      const want = String(file).toLowerCase();
+      return model.gallery.find(
+        (g) => g.type === "snapshot" && String(g.s.file).toLowerCase() === want
+      );
+    }
+
+    /**
+     * One record of a proof in the code popover: an assert as the code it is — its line marked,
+     * the action around it shaded — and a snapshot as the state it recorded, with the code that
+     * took it a tab away. A report from before records carried their line falls back to the
+     * action the record came from.
+     */
+    function toggleEvidence(proof, e, ev, want) {
+      const key = `ev:${e.sequence}`;
+      if (codeFor === key && !want) return closeCode();
+      const n = model.nodes.find((x) => x.v.path === e.node);
+      const isAssert = e.assert !== undefined;
+      const shot = isAssert ? null : snapshotItem(e.file);
+      const site = e.site && codeOf(e.site) ? e.site : null;
+      const tabs = [
+        shot ? { key: "state", label: "State" } : null,
+        site ? { key: "code", label: isAssert ? "Assertion" : "Taken at" } : null,
+      ].filter(Boolean);
+      if (!tabs.length) {
+        if (n)
+          toggleActionPop(
+            n,
+            ev,
+            proof.evidence.filter((x) => x.node === e.node)
+          );
+        return;
+      }
+      const tab = tabs.find((x) => x.key === want) || tabs[0];
+      hideTip();
+      const rel = site ? relOf(site) : "";
+      const line = site ? (/:(\d+)(?::\d+)?$/.exec(site) || [])[1] : "";
+      const mark = isAssert
+        ? `<span class="cp-ev ${e.passed ? "ok" : "bad"}">${e.passed ? "⊨" : "⊭"}</span>`
+        : `<span class="cp-ev">${svgIcon("camera", ' width="12" height="12"')}</span>`;
+      const state = () => {
+        const s = shot.s;
+        if (s.value !== undefined) return jsonHtml(s.value, "snapshot");
+        return `<pre class="code">${esc(s.text || "")}</pre>${s.truncated ? '<div class="muted cp-more">Truncated — the snapshot file holds the rest.</div>' : ""}`;
+      };
+      // where it was written, and the action it came from
+      const foot =
+        (site
+          ? `<span class="cp-path" title="${esc(site)}">${esc(rel)}<span class="muted">${line ? ":" + line : ""}</span></span><button class="icon-btn" data-a="copy" aria-label="Copy path">${svgIcon("copy")}</button>`
+          : "") +
+        (n
+          ? `<button class="linkish" data-a="action" title="The action it came from">${svgIcon("flow")}${esc(displayName(n))}</button>`
+          : "");
+      codeEl.innerHTML = `<div class="cp-head">
+          ${mark}<span class="cp-title" title="${esc(isAssert ? e.assert : e.snapshot)}">${esc(isAssert ? e.assert : e.snapshot)}</span>
+          <button class="icon-btn" data-a="close" aria-label="Close">${svgIcon("close")}</button>
+        </div>
+        ${tabs.length > 1 ? `<div class="cp-tabs">${tabs.map((x) => `<button class="tab ${x === tab ? "active" : ""}" data-tab="${x.key}">${esc(x.label)}</button>`).join("")}</div>` : ""}
+        <div class="cp-body">${tab.key === "state" ? state() : codeHtml(site, true)}</div>
+        ${foot ? `<div class="cp-foot">${foot}</div>` : ""}`;
+      codeEl.querySelector('[data-a="close"]').addEventListener("click", closeCode);
+      codeEl
+        .querySelector('[data-a="copy"]')
+        ?.addEventListener("click", () => copy(rel, `Copied ${rel}`));
+      codeEl
+        .querySelector('[data-a="copy-json"]')
+        ?.addEventListener("click", () => copy(json(shot.s.value), "Copied the snapshot"));
+      codeEl.querySelector('[data-a="action"]')?.addEventListener("click", (x) => {
+        closeCode();
+        toggleActionPop(
+          n,
+          x,
+          proof.evidence.filter((r) => r.node === e.node)
+        );
+      });
+      codeEl
+        .querySelectorAll(".cp-tabs .tab")
+        .forEach((b) =>
+          b.addEventListener("click", () => toggleEvidence(proof, e, null, b.dataset.tab))
+        );
+      wireCodeSearch(codeEl);
+      showPop(key, ev, "ev-pop");
+    }
+
     /**
      * An action a proof's evidence came from, in a small popover at the click — what the details
      * panel would say first, and what this proof recorded from it — so the map stays on screen.
@@ -4529,17 +4614,11 @@
         row.addEventListener("focus", light);
         row.addEventListener("blur", restStep);
       });
-      // an action a proof's evidence came from: a popover on it, never another tab
+      // a proof's record: its code, or a snapshot's state, in a popover — never another tab
       el.lower.querySelectorAll(".map-e").forEach((b) =>
         b.addEventListener("click", (ev) => {
-          const n = model.nodes.find((x) => x.v.path === b.dataset.node);
-          if (!n) return;
           const p = t.proofs[+b.closest(".map-proof").dataset.proof];
-          toggleActionPop(
-            n,
-            ev,
-            p.evidence.filter((e) => e.node === n.v.path)
-          );
+          toggleEvidence(p, p.evidence[+b.dataset.e], ev);
         })
       );
     }
@@ -4547,10 +4626,10 @@
     /** What proved a path in this run: each proof's records, and where both were written. */
     function proofsHtml(t) {
       // only what was checked: each assertion's or snapshot's words, a link to the action that made it
-      const evidenceHtml = (e) =>
+      const evidenceHtml = (e, j) =>
         e.assert !== undefined
-          ? `<button class="map-e ${e.passed ? "ok" : "bad"}" data-node="${esc(e.node)}"><span class="map-e-ic">${e.passed ? "⊨" : "⊭"}</span>${esc(e.assert)}</button>`
-          : `<button class="map-e" data-node="${esc(e.node)}"><span class="map-e-ic">${svgIcon("camera")}</span>${esc(e.snapshot)}</button>`;
+          ? `<button class="map-e ${e.passed ? "ok" : "bad"}" data-e="${j}" data-node="${esc(e.node)}"><span class="map-e-ic">${e.passed ? "⊨" : "⊭"}</span>${esc(e.assert)}</button>`
+          : `<button class="map-e" data-e="${j}" data-node="${esc(e.node)}"><span class="map-e-ic">${svgIcon("camera")}</span>${esc(e.snapshot)}</button>`;
       if (!t.proofs.length)
         return `<div class="map-proofs"><div class="muted">Not proven in this run.</div></div>`;
       return `<div class="map-proofs">${t.proofs
@@ -5603,7 +5682,9 @@
       const c = site && model.data.code ? model.data.code[site] : undefined;
       const mod = c && model.data.modules ? model.data.modules[c.module] : undefined;
       // a long file is embedded as a window: its text starts at line `start`
-      return mod ? { ...mod, start: mod.start || 1, from: c.from, to: c.to } : undefined;
+      return mod
+        ? { ...mod, start: mod.start || 1, from: c.from, to: c.to, scope: c.scope }
+        : undefined;
     }
     /**
      * How the user's code launched `n`, read off the source at its call site: the variable it
@@ -5883,12 +5964,24 @@
       }
       return out;
     }
-    function codeHtml(site) {
+    /**
+     * The code around `site`: its line marked, its statement shaded, and with `scoped` the code it
+     * runs inside (the `intent(…)` or action around an assert) shaded lighter.
+     */
+    function codeHtml(site, scoped) {
       const c = codeOf(site);
       const line = Number((/:(\d+)(?::\d+)?$/.exec(site) || [])[1]);
+      const sc = scoped && c.scope;
       const lines = highlight(c.text).map((html, i) => {
         const ln = c.start + i;
-        const cls = ln === line ? " at" : ln >= c.from && ln <= c.to ? " in" : "";
+        const cls =
+          ln === line
+            ? " at"
+            : ln >= c.from && ln <= c.to
+              ? " in"
+              : sc && ln >= sc[0] && ln <= sc[1]
+                ? " sc"
+                : "";
         return `<div class="cl${cls}"><span class="ln">${ln}</span><span class="lc">${html || " "}</span></div>`;
       });
       return `<div class="cp-code">${lines.join("")}</div>${c.truncated ? '<div class="muted cp-more">Cut short — open the file for the rest.</div>' : ""}`;
