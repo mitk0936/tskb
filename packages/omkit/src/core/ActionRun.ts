@@ -49,6 +49,8 @@ export interface NodeInit {
   readonly redactor: Redactor;
   /** Register a secret with the run — backs `ctx.secret`. */
   readonly registerSecret: (value: string, label: string) => Promise<void>;
+  /** A file was registered with `ctx.artifact` — the run scans it for secrets. */
+  readonly onArtifact: (file: string) => void;
   /** The run's artifact registry — backs `ctx.artifact`. */
   readonly artifacts: ArtifactStore;
   /** Absolute path to the run's output folder — backs `ctx.artifactsFolder`. */
@@ -101,6 +103,7 @@ export class ActionRun<
   private readonly snapshots: SnapshotStore;
   private readonly redactor: Redactor;
   private readonly registerSecret: (value: string, label: string) => Promise<void>;
+  private readonly onArtifact: (file: string) => void;
   private readonly artifacts: ArtifactStore;
   private readonly artifactsFolder: string;
   private readonly onAssert: (pass: boolean, path: string, message: string) => void;
@@ -137,6 +140,7 @@ export class ActionRun<
     this.snapshots = init.snapshots;
     this.redactor = init.redactor;
     this.registerSecret = init.registerSecret;
+    this.onArtifact = init.onArtifact;
     this.artifacts = init.artifacts;
     this.artifactsFolder = init.artifactsFolder;
     this.onAssert = init.onAssert;
@@ -455,6 +459,7 @@ export class ActionRun<
     opts?: { description?: string; mime?: string }
   ): string {
     const record = this.artifacts.register(name, file, this.id, opts);
+    this.onArtifact(record.file);
     this.log("artifact", "artifact", `${name} → ${record.file}`);
     this.bubble(`📎 ${name} → ${record.file}`);
     return record.file;

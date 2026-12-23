@@ -1,4 +1,5 @@
 import path from "node:path";
+import { mimeOf } from "../../foundation/mime.ts";
 
 /** One curated artifact — a file the om chose to label. */
 export interface ArtifactRecord {
@@ -10,24 +11,6 @@ export interface ArtifactRecord {
   /** The node that registered it. */
   readonly nodeId: string;
 }
-
-const MIME_BY_EXT: Record<string, string> = {
-  ".json": "application/json",
-  ".jsonl": "application/x-ndjson",
-  ".log": "text/plain",
-  ".txt": "text/plain",
-  ".md": "text/markdown",
-  ".html": "text/html",
-  ".csv": "text/csv",
-  ".png": "image/png",
-  ".jpg": "image/jpeg",
-  ".jpeg": "image/jpeg",
-  ".gif": "image/gif",
-  ".webp": "image/webp",
-  ".svg": "image/svg+xml",
-  ".pdf": "application/pdf",
-  ".zip": "application/zip",
-};
 
 /**
  * The run's curated artifacts — the files an om labelled via `ctx.artifact`, in
@@ -63,8 +46,4 @@ export class ArtifactStore {
   all(): readonly ArtifactRecord[] {
     return this.records;
   }
-}
-
-function mimeOf(file: string): string {
-  return MIME_BY_EXT[path.extname(file).toLowerCase()] ?? "application/octet-stream";
 }

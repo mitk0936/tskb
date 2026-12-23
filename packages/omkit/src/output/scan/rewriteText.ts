@@ -9,6 +9,9 @@ export type RewriteOutcome = "unchanged" | "rewritten" | "skipped";
 /** Temporary files a rewrite writes next to the file it replaces; scans skip them. */
 export const REWRITE_TMP_MARK = ".omkit-tmp-";
 
+/** A temporary file omkit writes while it replaces another (`raw.jsonl.omkit-tmp` included). */
+export const isRewriteTemp = (name: string): boolean => name.includes(".omkit-tmp");
+
 /**
  * Pass a text file through `line`, one line at a time, so a large file never has to fit in
  * memory. A changed file is written to a temporary file beside it and renamed over it; a file

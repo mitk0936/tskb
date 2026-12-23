@@ -3,7 +3,8 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { LogEntry } from "../../foundation/LogEntry.ts";
-import type { ArtifactView, NodeView, RunView } from "./views.ts";
+import { isTextMime } from "../../foundation/mime.ts";
+import type { ArtifactView, NodeView, RedactionSummary, RunView } from "./views.ts";
 
 /**
  * `report.html` — the run as one self-contained page: the run view, every log entry, the
@@ -110,14 +111,49 @@ export async function writeReport(file: string, input: ReportInput): Promise<voi
     entries: compactEntries(input.entries),
     snapshots,
     files,
+    banners: redactionBanners(input.run.redactions),
   };
-  const [d3, css, story, client] = await Promise.all([
+  const [d3, css, story, client] = await reportCode();
+  await writeFile(file, renderPage(input, payload, assets, { d3, css, story, client }), "utf8");
+}
+
+function reportCode(): Promise<[string, string, string, string]> {
+  return Promise.all([
     readFile(d3Path(), "utf8"),
     readFile(assetPath("report.css"), "utf8"),
     readFile(assetPath("story.js"), "utf8"),
     readFile(assetPath("report.js"), "utf8"),
   ]);
-  await writeFile(file, renderPage(input, payload, assets, { d3, css, story, client }), "utf8");
+}
+
+/**
+ * The code every `report.html` carries whatever the run (d3, the page's scripts and styles).
+ * A search of the page for a secret skips forms found in here: a weak secret that happens to be
+ * a word in this code says nothing about the run.
+ */
+export async function reportTemplate(): Promise<Buffer> {
+  return Buffer.from((await reportCode()).join("\n"), "utf8");
+}
+
+/**
+ * Warnings shown at the top of the report, worked out here so their text is in the page only
+ * when they apply.
+ */
+function redactionBanners(r: RedactionSummary | undefined): string[] {
+  const banners: string[] = [];
+  if (!r) return banners;
+  if (r.patterns > 0) {
+    banners.push(
+      "A value that looks like a token was masked by its format. Register it with ctx.secret() or mark the arg with secret(...), so it's masked as a known value."
+    );
+  }
+  if (r.files.flagged.length > 0) {
+    const files = r.files.flagged.map((f) => f.file).join(", ");
+    banners.push(
+      `A binary file in this run contains a registered secret and was not changed: ${files}.`
+    );
+  }
+  return banners;
 }
 
 function renderPage(
@@ -192,7 +228,7 @@ async function collectFiles(
         assets.push({ id, mime: meta.mime, data: (await readFile(abs)).toString("base64") });
         out.push({ ...base, size, asset: id });
       }
-    } else if (isText(meta.mime)) {
+    } else if (isTextMime(meta.mime)) {
       const start = await textStart(abs, size);
       const redact = input.redact;
       out.push({
@@ -711,15 +747,6 @@ function redactCode<T extends { modules: Record<string, ModuleCode> }>(
 function relTo(folder: string, abs: string): string {
   const rel = path.relative(folder, abs);
   return rel.startsWith("..") || path.isAbsolute(rel) ? abs : rel.split(path.sep).join("/");
-}
-
-function isText(mime: string): boolean {
-  return (
-    mime.startsWith("text/") ||
-    mime === "application/json" ||
-    mime === "application/x-ndjson" ||
-    mime === "image/svg+xml"
-  );
 }
 
 function mb(bytes: number): string {
