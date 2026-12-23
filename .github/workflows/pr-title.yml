@@ -36,5 +36,6 @@ jobs:
             report
             docs
             repo
+            release
             ci
           requireScope: false
