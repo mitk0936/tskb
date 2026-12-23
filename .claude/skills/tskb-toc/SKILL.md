@@ -36,6 +36,7 @@ The big-picture index of this repo. Load this whenever you start a task — it t
 - `docs/src/omkit/battery-call-site.tskb.tsx` — What must a battery that builds its action per call do?
 - `docs/src/omkit/console-attribution.tskb.tsx` — Why can a console line from an action end up in another node's log?
 - `docs/src/omkit/interactive-stop.tskb.tsx` — Why must the interactive app wait for a run's verdict before it moves on or quits?
+- `docs/src/omkit/redaction.tskb.tsx` — What must every string entering the run record pass through?
 - `docs/src/omkit/run-folder-identity.tskb.tsx` — Why is a run folder's identity keyed by the om's name and its defining file?
 - `docs/src/repo/ci.tskb.tsx` — What has to pass before a change lands on main?
 - `docs/src/repo/package-manifest.tskb.tsx` — What must a package's package.json get right to publish cleanly?
@@ -61,7 +62,7 @@ Constraint docs define architectural rules that **MUST** be followed when workin
 - `docs/src/tskb/primitives.tskb.tsx` — What primitives does tskb provide for writing documentation?
 - `docs/src/tskb/usage.tskb.tsx` — What's the typical workflow for setting up tskb in a repo?
 
-_Plus 50 supplementary docs available via `npx --no -- tskb docs --plain`._
+_Plus 52 supplementary docs available via `npx --no -- tskb docs --plain`._
 
 ## Externals
 

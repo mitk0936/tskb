@@ -62,9 +62,10 @@ Trajectories work like specs that run: you write down how a flow should go, and 
 - [Install](#install)
 - [Quick start](#quick-start)
 - [Concepts](#concepts)
-- [API reference](#api-reference): [`om`](#omname) · [`action`](#actionname) · [Activity](#activity) · [contexts](#contexts) · [`intent`](#intentname-fn) · [errors](#errors)
+- [API reference](#api-reference): [`om`](#omname) · [`action`](#actionname) · [Activity](#activity) · [contexts](#contexts) · [`intent`](#intentname-fn) · [errors](#errors) · [`secret`](#secretschema) · [`defineConfig`](#defineconfigconfig)
 - [Supervision and teardown](#supervision-and-teardown)
 - [The run record](#the-run-record)
+- [Keeping secrets out of the record](#keeping-secrets-out-of-the-record)
 - [Batteries (`omkit/actions`)](#batteries-omkitactions)
 - [Recipes](#recipes)
 - [CLI](#cli)
@@ -186,7 +187,7 @@ Each field is filled from the first source that can answer:
 3. **Prompt:** whatever is still missing, one field at a time, with a one-line type sketch (`rows (number)`). Objects and arrays are asked for as a multiline JSON block; paste it, or answer with the path to a JSON file. A blank answer re-asks rather than coercing. Resolution gives up after three rounds.
 4. **Fail:** if nobody can be asked (no supervising picker and no TTY), the run fails, naming every unresolved field.
 
-Resolution happens inside the run, so prompts and answers land on the run's timeline, and the resolved values are recorded in `result.json` and the `main.log` header.
+Resolution happens inside the run, so prompts and answers land on the run's timeline, and the resolved values are recorded in `result.json` and the `main.log` header. A field marked with [`secret(...)`](#secretschema) is recorded as `‹secret:FIELD›` and asked for with a hidden prompt.
 
 ### `action(name)`
 
@@ -260,20 +261,21 @@ The wrapper is not `===` to the original object, so code that compares it agains
 
 The action `exec` receives an `ActionContext`; the om body receives an `OmContext`.
 
-| Member                        | `ActionContext` | `OmContext` | Purpose                                                                                                                                                                                                    |
-| ----------------------------- | :-------------: | :---------: | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `signal`                      |        ✓        |      ✓      | `AbortSignal` that fires on cancel or teardown. Honor it to stop early.                                                                                                                                    |
-| `untilAborted()`              |        ✓        |      ✓      | Resolves when `signal` fires: `await ctx.untilAborted(); cleanup()`. Code after the await stays attributed to this node, unlike an `"abort"` listener. Also exported standalone as `untilAborted(signal)`. |
-| `logs`                        |        ✓        |      ✓      | The run's combined log, read-only: `logs.subscribe({ replay? })` is an async iterable of entries.                                                                                                          |
-| `tag(name)`                   |        ✓        |      ✓      | Tag this node.                                                                                                                                                                                             |
-| `assert(cond, message)`       |        ✓        |      ✓      | Record a pass or fail in the run's verdict and return its record. Never throws.                                                                                                                            |
-| `snapshot(name, value)`       |        ✓        |      ✓      | Write `value` as JSON into the run folder; resolves its record (`.file` is the path).                                                                                                                      |
-| `artifact(name, file, opts?)` |        ✓        |      ✓      | Label a file you wrote (optional `description`, MIME inferred). It appears in `result.json` and the report.                                                                                                |
-| `artifactsFolder`             |        ✓        |      ✓      | Absolute path of the run's output folder. Write artifacts here.                                                                                                                                            |
-| `emit(event, payload)`        |        ✓        |             | Emit one of the action's declared events.                                                                                                                                                                  |
-| `attach(handle)`              |        ✓        |             | Publish the action's handle and resolve its `.ref`. The first call wins.                                                                                                                                   |
-| `proc(name, opts?)`           |        ✓        |             | Spawn a child process: ``proc("tsc")`tsc -b` `` ([zx](https://github.com/google/zx) syntax). Its output goes to this action's log, and it is killed on teardown.                                           |
-| `cancel()`                    |                 |      ✓      | Tear the whole run down.                                                                                                                                                                                   |
+| Member                        | `ActionContext` | `OmContext` | Purpose                                                                                                                                                                                                             |
+| ----------------------------- | :-------------: | :---------: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `signal`                      |        ✓        |      ✓      | `AbortSignal` that fires on cancel or teardown. Honor it to stop early.                                                                                                                                             |
+| `untilAborted()`              |        ✓        |      ✓      | Resolves when `signal` fires: `await ctx.untilAborted(); cleanup()`. Code after the await stays attributed to this node, unlike an `"abort"` listener. Also exported standalone as `untilAborted(signal)`.          |
+| `logs`                        |        ✓        |      ✓      | The run's combined log, read-only: `logs.subscribe({ replay? })` is an async iterable of entries.                                                                                                                   |
+| `tag(name)`                   |        ✓        |      ✓      | Tag this node.                                                                                                                                                                                                      |
+| `assert(cond, message)`       |        ✓        |      ✓      | Record a pass or fail in the run's verdict and return its record. Never throws.                                                                                                                                     |
+| `snapshot(name, value)`       |        ✓        |      ✓      | Write `value` as JSON into the run folder; resolves its record (`.file` is the path).                                                                                                                               |
+| `artifact(name, file, opts?)` |        ✓        |      ✓      | Label a file you wrote (optional `description`, MIME inferred). It appears in `result.json` and the report.                                                                                                         |
+| `artifactsFolder`             |        ✓        |      ✓      | Absolute path of the run's output folder. Write artifacts here.                                                                                                                                                     |
+| `secret(value, label?)`       |        ✓        |      ✓      | Register a secret: from now on it is masked as `‹secret:LABEL›`, and lines already recorded are rewritten before the promise resolves. See [Keeping secrets out of the record](#keeping-secrets-out-of-the-record). |
+| `emit(event, payload)`        |        ✓        |             | Emit one of the action's declared events.                                                                                                                                                                           |
+| `attach(handle)`              |        ✓        |             | Publish the action's handle and resolve its `.ref`. The first call wins.                                                                                                                                            |
+| `proc(name, opts?)`           |        ✓        |             | Spawn a child process: ``proc("tsc")`tsc -b` `` ([zx](https://github.com/google/zx) syntax). Its output goes to this action's log, and it is killed on teardown.                                                    |
+| `cancel()`                    |                 |      ✓      | Tear the whole run down.                                                                                                                                                                                            |
 
 `console.*` inside an action or the om body is captured and attributed to that node's log.
 
@@ -300,6 +302,26 @@ import { CancelledError, isCancelled } from "omkit";
 
 A cancelled activity rejects `.result`, `.ref` and `.once` with `CancelledError`. `isCancelled(err)` tells an intentional stop apart from a real fault.
 
+### `secret(schema)`
+
+```ts
+import { secret } from "omkit";
+
+om("deploy").args(z.object({ deployKey: secret(z.string().describe("The deploy key")) }));
+```
+
+Marks a zod schema as secret and returns it, keeping any description it has. An args field marked this way is registered as a secret before the run records its args, is asked for with a secret prompt, and is listed in the skill file as one an assistant must not pass. Only string values can be registered; for any other value the run logs a warning. The JSON schema of the field carries `"x-omkit-secret": true`.
+
+### `defineConfig(config)`
+
+```ts
+import { defineConfig } from "omkit";
+
+export default defineConfig({ redaction: { keys: ["sessionId"] }, plugins: [] });
+```
+
+Types the default export of `omkit.config.ts` (`OmkitProjectConfig`) and returns it unchanged. See [`omkit.config.ts`](#omkitconfigts) for what goes in it.
+
 ## Supervision and teardown
 
 A failure that **nobody is watching** tears the whole run down and marks it failed. An activity is "watched" if, before it fails, you awaited its `.result`, `.ref` or `.once`, attached `.result.catch(...)`, or added an `on("error")` listener.
@@ -325,7 +347,7 @@ flakyJob().result.catch((err) => console.warn("job failed, carrying on", err));
 
 ## The run record
 
-Every run writes a folder under the project that owns the config: `logs/<name>-<hash8>/<date>/<time>/`.
+Every run writes a folder under the project that owns the config: `logs/<name>-<hash8>/<date>/<time>/`. Everything in it is masked for secrets before it is written; see [Keeping secrets out of the record](#keeping-secrets-out-of-the-record).
 
 | File                                                          | Contents                                                                                                                                                                                                                                               |
 | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -375,24 +397,133 @@ New readers aren't left guessing. The line over the title says what the page is 
 
 It works on a phone too. The tabs shrink to icons, the panels fold, and the Story and Map keep their Back and Next buttons along the bottom edge. Colours tell actions apart and stay in cool hues, so red, amber and green only ever mean failed, cancelled and ok. The report stays small: the viewer is minified, and text files over 64 KB are included up to their first 64 KB, with a note pointing at the full file in the run folder.
 
+## Keeping secrets out of the record
+
+The run record is written to disk and often travels: a report attached to a pull request, a folder an assistant reads. So omkit masks secrets on their way in. Every log line, arg, return value, snapshot, failure, and file in the run folder goes through the same redactor before it is written, and a masked value shows as a placeholder that says why: `‹secret:NPM_TOKEN›`, `‹redacted:key›`, `‹redacted:pattern:github-token›`.
+
+Runnable examples of everything below are in [`examples/redaction`](https://github.com/mitk0936/tskb/tree/main/packages/omkit/examples/redaction).
+
+### What's automatic
+
+- **Env vars with secret-looking names.** At run start, every env var whose name ends in `_TOKEN`, `_SECRET`, `_PASSWORD`, `_PASSWD`, `_SECRET_KEY`, `_ACCESS_KEY`, `_PRIVATE_KEY`, `_API_KEY`, `_APIKEY`, `_CREDENTIALS` or `_CONNECTION_STRING`, or is named `GITHUB_TOKEN`, `NPM_TOKEN`, `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`, is a secret. Its value becomes `‹secret:NAME›` wherever it shows up.
+- **Key names.** In snapshots, args, return values, and JSON and HAR files in the run folder, the value under a key such as `authorization`, `cookie`, `set-cookie`, `password`, `secret`, `token`, `api_key`, `access_token` or `private_key` becomes `‹redacted:key›`, at any depth. Case, `-` and `_` don't matter. A HAR file's `authorization` header and its cookies are covered.
+- **Token formats.** A value nobody registered, but shaped like a GitHub, npm, Anthropic, OpenAI, AWS, Slack, Google or Stripe live key, a JWT, a PEM private key, or a password in a URL (`://user:pass@`), becomes `‹redacted:pattern:RULE›`. The report shows a banner saying so: register the value instead, so it is masked by name.
+
+A known value is masked in its base64, URL-encoded and JSON-escaped forms too. A value shorter than 6 characters is not registered, because it would mask ordinary text; the run logs a warning that names it, never the value.
+
+### Marking your own secrets
+
+```ts
+import { z } from "zod";
+import { action, om, secret } from "omkit";
+import { prompt } from "omkit/actions";
+
+const login = action("login").run(async (ctx, user: string) => {
+  const { token } = await api.login(user);
+  await ctx.secret(token, "session"); // masked from here on, and taken out of what came before
+  return token;
+});
+
+om("deploy")
+  .args(z.object({ deployKey: secret(z.string()), target: z.string() }))
+  .run(async (ctx, { deployKey, target }) => {
+    const password = await prompt({ message: "Database password?", secret: true }).result;
+    const session = await login("ci").result;
+    // …
+  });
+```
+
+- **`secret(schema)`** marks an arg. Its value is registered before the args are recorded, so the `main.log` header and `result.json` show `‹secret:deployKey›`. When it has to be asked for, the prompt is a secret one. The [skill file](#skill-file) tells an assistant not to pass it.
+- **`prompt({ secret: true })`** registers the answer before anything is logged, and logs `‹secret:prompt› (input)` instead. A bare terminal doesn't echo what is typed, the interactive picker shows a dot per character, and the default isn't shown. An assistant is never asked: over MCP the prompt takes its default and the log says why.
+- **`ctx.secret(value, label?)`**, on both the action and the om context, registers a value at runtime. It is for the common case where a value is printed before anyone knows it is secret, like a login step that logs its response. Before it resolves, the value is taken back out of everything already recorded: the run's history, `raw.jsonl` on disk, earlier snapshots, text files in the run folder, and the lines the terminal app and the MCP server already hold. Call it inside the action that gets the value, before you log or return it, and await it.
+
+### Files in the run folder
+
+The run folder is the record, so every file in it is in scope, whether you registered it with `ctx.artifact` or not.
+
+- **Text files** are redacted in place, line by line, so a big log doesn't have to fit in memory. JSON and HAR files also get the key-name layer.
+- **Binary files** are searched for every registered value and its encoded forms. A hit is flagged in the summary and the report, and the file is not changed. Compressed archives (`.zip`, `.gz`, a Playwright `trace.zip`) are listed as unscanned, because a byte search can't see inside them.
+- Files are scanned when registered with `ctx.artifact`, after a `ctx.secret`, and at the end of the run.
+- **Files outside the run folder** are never changed. When one is a registered artifact, its copy in the report is masked, and the summary lists it as outside.
+- **omkit's own files** (`raw.jsonl`, the node logs, the rollups, `result.json`, `report.html`, snapshots) are written already masked, and searched once more at the end of every run. A hit means omkit missed a path: the run fails with `redaction missed a registered secret in FILE (LABEL)` and the value is taken out.
+
+### `omkit.config.ts`
+
+Put the file next to `tsconfig.omkit.json`. omkit looks for `omkit.config.ts`, `.mts`, `.js` or `.mjs` there (the project root, `OMKIT_ROOT`), or in the working directory for a bare run with no root. Without one, every built-in layer is on and there are no plugins.
+
+```ts
+import { defineConfig } from "omkit";
+
+export default defineConfig({
+  redaction: {
+    env: { match: [/^ACME_/], allow: ["PUBLIC_KEY_ID"] }, // more env names, and exceptions
+    keys: ["sessionId"], // more key names
+    patterns: true, // false turns token formats off; a list of { name, pattern } replaces them
+    strict: false,
+  },
+  plugins: [{ name: "acme-ids", redact: (text) => text.replace(/ACME-\d{6}/g, "‹acme-id›") }],
+});
+```
+
+- **It fails closed.** A config that doesn't load, or has an unknown key, a wrong type, a plugin without a name, two plugins with one name, or an unknown hook, stops the run before its body starts, with a message naming the file and the problem.
+- **Add it to `tsconfig.omkit.json`'s `include`** so `omkit check` type-checks it. The `include` only covers the folders it names.
+
+### Plugins
+
+A plugin is a name and a `redact(text, info)` function. It runs on every string after the built-in layers, in the order listed, and returns the text with anything it recognizes masked. `info.where` says what the string is part of (`log`, `args`, `value`, `snapshot`, `file`, `source` or `failure`), and `info.nodeId` which node it belongs to. For args, return values and snapshots it is called on every string inside; keys are not passed to it.
+
+A plugin that throws, or returns something that isn't a string, fails closed: the whole string becomes `‹redaction-failed:NAME›`, and the run fails. The error is recorded without the input.
+
+### Strict mode
+
+With `strict: true` in the config, or `OMKIT_REDACT=strict` in the environment, a token format that matched or a binary file holding a secret fails the run. Use it in CI: it turns "masked by luck" into "fix it".
+
+### The `redactions` summary
+
+`result.json` gets a summary of what was masked. It holds counts and places, never values:
+
+```json
+"redactions": {
+  "known": 14, "keys": 2, "patterns": 1, "plugins": { "acme-ids": 3 },
+  "patternHits": [{ "rule": "github-token", "node": "login_3f1a9c2e", "sequence": 88 }],
+  "files": {
+    "redacted": ["response.json"],
+    "flagged": [{ "file": "screen.bin", "label": "GITHUB_TOKEN" }],
+    "unscanned": ["trace.zip"],
+    "outside": ["D:/project/out/report.txt"]
+  }
+}
+```
+
+### Limits
+
+- A secret split across two chunks of output can be missed. Output is captured line by line, and a multi-line value registers each line.
+- Hashed, sliced or otherwise transformed secrets can't be caught.
+- Lines already sent live before a `ctx.secret` stay out there: MCP progress notifications, and a bare run's terminal. Everything on disk and in the terminal app is rewritten.
+- A node started before its secret was registered keeps its id, and its log file is named after its id. A node named after a command line that held the secret can carry part of it in a file name.
+- Files outside the run folder are not changed; only the report's copy of a registered one is masked.
+- Binary files are flagged, not redacted, and archives are not looked inside.
+- A file still being written when it is scanned is scanned again at the end of the run; one written after the run ends is not scanned at all.
+- The person at the terminal may see a secret in the raw output of a crash: the supervisor keeps a child's last 8 KB of output for crash messages. That text is shown, not recorded.
+
 ## Batteries (`omkit/actions`)
 
 Ready-made actions built on the same engine. For anything else, write your own with `action(...)`.
 
-| Battery                                                                           | Does                                                                                                                                           | Events                                           | `.ref` / result                              |
-| --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ | -------------------------------------------- |
-| `command(cmd, { args?, cwd?, env? })`                                             | Runs a shell command, or an executable when `args` is given, as an action named after it. Output goes to its log; killed on teardown.          | —                                                | Rejects on a non-zero exit.                  |
-| `healthcheck({ url \| host+port+path, status?, body?, intervalMs?, timeoutMs? })` | Polls until the endpoint answers with a matching status (and body).                                                                            | `healthy`                                        | Result `{ url, status, attempts }`.          |
-| `portFree(port, { host?, intervalMs?, timeoutMs? })`                              | Polls until nothing listens on the port, so a restart can rebind.                                                                              | `free`                                           | Result `{ port, host, attempts }`.           |
-| `pollUntil(description, predicate, { intervalMs?, timeoutMs? })`                  | Calls `predicate(signal)` until it returns something other than `false`, `null` or `undefined`. The node is named after `description`.         | —                                                | Result: the predicate's value.               |
-| `untilLog(matcher, { timeoutMs?, replay? })`                                      | Waits for the first run-log entry matching `matcher(entry)`.                                                                                   | `match`                                          | The matching entry.                          |
-| `tailLog(file, { fromStart?, encoding?, debounceMs?, pollMs?, diagnostics? })`    | Tails a file another process writes and folds its lines into the run log.                                                                      | —                                                | —                                            |
-| `watch(file, { onCreate?, onUpdate?, onDelete?, onMissing? })`                    | Watches one file and survives it being deleted and recreated.                                                                                  | —                                                | —                                            |
-| `watchDir(dir, { debounceMs? })`                                                  | Watches a directory tree and survives it being wiped and recreated.                                                                            | `ready`, `create`, `update`, `delete`, `removed` | —                                            |
-| `prompt({ kind?, message, choices?, default?, timeoutMs?, until? })`              | Asks in the terminal (or the picker, or the MCP client). `kind` is `"input"`, `"choice"` or `"multiline"`. Falls back to `default` on timeout. | —                                                | Result: the answer.                          |
-| `browser({ headless?, channel?, executablePath?, args? })`                        | Launches Chromium with Playwright (defaults to the installed Chrome); closed on teardown.                                                      | —                                                | `.ref`: the live `Browser`.                  |
-| `chromePage(label, source, { url?, match? })`                                     | Opens or attaches to a page. `source` is a CDP address, a `Browser`, a `BrowserContext` or a `Page` (an Electron window works too).            | `navigated`, `console`, `pageerror`              | `.ref`: the live `Page`.                     |
-| `drivePage({ target \| match \| url, js, screenshot? })`                          | Evaluates `js` in a page and optionally saves a screenshot as an artifact.                                                                     | —                                                | Result `{ value, title, url, screenshot? }`. |
+| Battery                                                                           | Does                                                                                                                                                                                                                              | Events                                           | `.ref` / result                              |
+| --------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ | -------------------------------------------- |
+| `command(cmd, { args?, cwd?, env? })`                                             | Runs a shell command, or an executable when `args` is given, as an action named after it. Output goes to its log; killed on teardown.                                                                                             | —                                                | Rejects on a non-zero exit.                  |
+| `healthcheck({ url \| host+port+path, status?, body?, intervalMs?, timeoutMs? })` | Polls until the endpoint answers with a matching status (and body).                                                                                                                                                               | `healthy`                                        | Result `{ url, status, attempts }`.          |
+| `portFree(port, { host?, intervalMs?, timeoutMs? })`                              | Polls until nothing listens on the port, so a restart can rebind.                                                                                                                                                                 | `free`                                           | Result `{ port, host, attempts }`.           |
+| `pollUntil(description, predicate, { intervalMs?, timeoutMs? })`                  | Calls `predicate(signal)` until it returns something other than `false`, `null` or `undefined`. The node is named after `description`.                                                                                            | —                                                | Result: the predicate's value.               |
+| `untilLog(matcher, { timeoutMs?, replay? })`                                      | Waits for the first run-log entry matching `matcher(entry)`.                                                                                                                                                                      | `match`                                          | The matching entry.                          |
+| `tailLog(file, { fromStart?, encoding?, debounceMs?, pollMs?, diagnostics? })`    | Tails a file another process writes and folds its lines into the run log.                                                                                                                                                         | —                                                | —                                            |
+| `watch(file, { onCreate?, onUpdate?, onDelete?, onMissing? })`                    | Watches one file and survives it being deleted and recreated.                                                                                                                                                                     | —                                                | —                                            |
+| `watchDir(dir, { debounceMs? })`                                                  | Watches a directory tree and survives it being wiped and recreated.                                                                                                                                                               | `ready`, `create`, `update`, `delete`, `removed` | —                                            |
+| `prompt({ kind?, message, choices?, default?, timeoutMs?, until?, secret? })`     | Asks in the terminal (or the picker, or the MCP client). `kind` is `"input"`, `"choice"` or `"multiline"`. Falls back to `default` on timeout. `secret: true` hides the answer and keeps it out of the record (not for `choice`). | —                                                | Result: the answer.                          |
+| `browser({ headless?, channel?, executablePath?, args? })`                        | Launches Chromium with Playwright (defaults to the installed Chrome); closed on teardown.                                                                                                                                         | —                                                | `.ref`: the live `Browser`.                  |
+| `chromePage(label, source, { url?, match? })`                                     | Opens or attaches to a page. `source` is a CDP address, a `Browser`, a `BrowserContext` or a `Page` (an Electron window works too).                                                                                               | `navigated`, `console`, `pageerror`              | `.ref`: the live `Page`.                     |
+| `drivePage({ target \| match \| url, js, screenshot? })`                          | Evaluates `js` in a page and optionally saves a screenshot as an artifact.                                                                                                                                                        | —                                                | Result `{ value, title, url, screenshot? }`. |
 
 Batteries tag their own runs with what tells one call from another, so two of them never look alike in the logs and the report: `healthcheck` and `chromePage` the address (`localhost:3000`), `portFree` the port, `watch`, `watchDir` and `tailLog` the path, `command` the folder it runs in (`in api`), `browser` the browser, `headless` and its CDP port. Your own `.tag(...)` comes first; theirs follows it.
 

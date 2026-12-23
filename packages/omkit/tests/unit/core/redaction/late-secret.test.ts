@@ -155,6 +155,11 @@ describe("ctx.secret", () => {
   });
 });
 
+/** Whether a `logs` message carried a line with exactly this text. */
+function sentLine(sent: readonly ChildMessage[], message: string): boolean {
+  return sent.some((m) => m.kind === "logs" && m.entries.some((e) => e.message === message));
+}
+
 describe("ctx.secret under a supervisor", () => {
   function recording(): ChildMessage[] {
     const sent: ChildMessage[] = [];
@@ -195,6 +200,10 @@ describe("ctx.secret under a supervisor", () => {
     await om("late-batched").run(async (ctx) => {
       console.log(`queued ${queued}`);
       await ctx.secret(queued, "q"); // the line is still in the subscription queue
+      // The batch holding the lines so far goes up first, so the next line starts a batch of its
+      // own: its 25 ms timer then can't fall due before the 2 ms sleep below, however loaded the
+      // event loop is. A batch started earlier could, and send the line before ctx.secret runs.
+      while (!sentLine(sent, "queued ‹secret:q›")) await sleep(5);
       console.log(`batched ${batched}`);
       await sleep(2); // forwarded into the batch, which goes up after 25 ms
       await ctx.secret(batched, "b");
