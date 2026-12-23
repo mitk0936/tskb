@@ -1,0 +1,44 @@
+# Checks the commit message's first line follows Conventional Commits: type(scope): summary.
+# The allowed types and scopes are read from the PR title check, so the two can't drift apart.
+
+workflow=.github/workflows/pr-title.yml
+
+# Print the items of a `key: |` block in the workflow, joined with "|".
+read_list() {
+  awk -v key="$1:" '
+    $1 == key && $2 == "|" { indent = match($0, /[^ ]/); inside = 1; next }
+    inside {
+      if ($0 ~ /^[[:space:]]*$/ || match($0, /[^ ]/) <= indent) exit
+      print $1
+    }
+  ' "$workflow" | paste -sd'|' -
+}
+
+types=$(read_list types)
+scopes=$(read_list scopes)
+if [ -z "$types" ] || [ -z "$scopes" ]; then
+  echo "commit-msg: could not read the allowed types and scopes from $workflow" >&2
+  exit 1
+fi
+
+subject=$(head -n 1 "$1" | tr -d '\r')
+
+# Messages git writes itself, and fixups that will be squashed away.
+if printf '%s' "$subject" | grep -Eq '^(Merge|Revert|fixup!|squash!|amend!) '; then
+  exit 0
+fi
+
+if printf '%s' "$subject" | grep -Eq "^($types)(\(($scopes)\))?!?: .+"; then
+  exit 0
+fi
+
+{
+  echo "commit-msg: the first line must follow Conventional Commits: type(scope): summary"
+  echo ""
+  echo "  got:     $subject"
+  echo "  types:   $(echo "$types" | tr '|' ' ')"
+  echo "  scopes:  $(echo "$scopes" | tr '|' ' ')  (optional)"
+  echo ""
+  echo "  feat, fix and perf cause a release; the other types don't. See CONTRIBUTING.md."
+} >&2
+exit 1

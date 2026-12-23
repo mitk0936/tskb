@@ -54,6 +54,11 @@ declare global {
     }
 
     interface Modules {
+      "omkit.package.json": Module<{
+        desc: "omkit's package.json: the name, version, bin and published files npm sees.";
+        type: typeof import("packages/omkit/package.json");
+      }>;
+
       "omkit.index": Module<{
         desc: "The curated public surface: om, action, step, CancelledError. The ExecutionTree engine is deliberately not exported.";
         type: typeof import("packages/omkit/src/index.js");

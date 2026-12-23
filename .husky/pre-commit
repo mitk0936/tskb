@@ -1,8 +1,17 @@
+# Runs the same checks as CI (.github/workflows/ci.yml), so a commit that passes here passes there.
+# In an emergency, `git commit --no-verify` skips it; CI still checks the pull request.
+
 # Remember what the developer staged, so only those files (plus generated outputs) are re-staged.
 staged=$(git diff --cached --name-only --diff-filter=ACMR)
+
 npm run format
+npm run lint
+# Builds both packages, which type-checks them, then regenerates the docs map and skills from that
+# fresh build, the same way `npm ci` does in CI. Rebuilding only the docs would use whatever
+# happens to be in dist/.
+npm run build
 npm run test
-npm run build:docs
+
 printf '%s\n' "$staged" | while IFS= read -r file; do
   if [ -n "$file" ] && [ -e "$file" ]; then git add -- "$file"; fi
 done

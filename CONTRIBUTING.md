@@ -27,9 +27,16 @@ Requires Node 20 or newer.
 - [`docs/`](./docs): this repo documented with tskb itself.
 - [`om/`](./om): this repo's own dev workflows, written with omkit.
 
-The pre-commit hook formats, runs the tests and rebuilds the docs map, then re-stages the files
-you staged plus the generated skill files. It re-adds whole files, so a commit made with
-`git add -p` includes the rest of each file's changes.
+Two git hooks run on every commit:
+
+- **pre-commit** runs what CI runs: format, lint, the full build (which type-checks and regenerates
+  the docs map and skills), then the tests. A commit that passes it passes CI. It then re-stages
+  the files you staged plus the generated skill files. It re-adds whole files, so a commit made
+  with `git add -p` includes the rest of each file's changes.
+- **commit-msg** checks the message follows the format below, with the same types and scopes as
+  the PR title check.
+
+`git commit --no-verify` skips both in an emergency; CI still checks your pull request.
 
 ## Pull requests
 
@@ -41,7 +48,7 @@ follow [Conventional Commits](https://www.conventionalcommits.org/), checked by 
 ```
 
 - **Types:** `feat`, `fix`, `docs`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`
-- **Scopes:** `tskb`, `omkit`, `explorer`, `report`, `docs`, `repo`, `ci`
+- **Scopes:** `tskb`, `omkit`, `explorer`, `report`, `docs`, `repo`, `release`, `ci`
 - Add `!` after the type or scope for a breaking change, e.g. `feat(omkit)!: rename run()`.
 
 `feat` and `fix` titles end up in the changelog and decide the next version.
