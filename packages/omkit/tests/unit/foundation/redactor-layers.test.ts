@@ -42,10 +42,10 @@ describe("Redactor — key names", () => {
     ]);
   });
 
-  test("masks a HAR-style cookies array", () => {
+  test("masks a HAR-style cookies array, and keeps it a list", () => {
     const r = new Redactor();
     expect(r.value({ cookies: [{ name: "sid", value: "abc" }] }, log)).toEqual({
-      cookies: "‹redacted:key›",
+      cookies: [{ name: "‹redacted:key›", value: "‹redacted:key›" }],
     });
   });
 
@@ -206,5 +206,47 @@ describe("Redactor — token formats", () => {
     const t0 = performance.now();
     for (const line of lines) r.text(line, log);
     expect(performance.now() - t0).toBeLessThan(3000);
+  });
+});
+
+describe("Redactor — the key layer keeps a value's shape", () => {
+  test("a list or object under a key name keeps its shape; its strings and numbers are masked", () => {
+    const r = new Redactor();
+    expect(
+      r.value(
+        {
+          cookies: [{ name: "sid", value: "abc123", httpOnly: true }],
+          password: 4242,
+          secret: false,
+          token: null,
+        },
+        log
+      )
+    ).toEqual({
+      cookies: [{ name: "‹redacted:key›", value: "‹redacted:key›", httpOnly: true }],
+      password: "‹redacted:key›",
+      secret: false,
+      token: null,
+    });
+  });
+
+  test("API key headers are key names by default, as keys and as HAR header pairs", () => {
+    const r = new Redactor();
+    expect(
+      r.value(
+        {
+          "X-Api-Key": "k-1",
+          "Proxy-Authorization": "k-2",
+          "x-auth-token": "k-3",
+          headers: [{ name: "X-API-Key", value: "k-4" }],
+        },
+        log
+      )
+    ).toEqual({
+      "X-Api-Key": "‹redacted:key›",
+      "Proxy-Authorization": "‹redacted:key›",
+      "x-auth-token": "‹redacted:key›",
+      headers: [{ name: "X-API-Key", value: "‹redacted:key›" }],
+    });
   });
 });

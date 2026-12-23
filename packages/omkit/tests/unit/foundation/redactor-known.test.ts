@@ -139,3 +139,23 @@ describe("Redactor — placeholders and keys", () => {
     });
   });
 });
+
+describe("Redactor — multi-line keys", () => {
+  const pem = (body: string): string =>
+    ["-----BEGIN ", "PRIVATE KEY-----\n", body, "\n-----END ", "PRIVATE KEY-----"].join("");
+
+  test("registering one PEM key leaves another key whole for the PEM pattern", () => {
+    const r = new Redactor();
+    r.register(pem("QUFB".repeat(16)), "DEPLOY_PRIVATE_KEY");
+    const other = pem("QkJC".repeat(16));
+    expect(r.text(other, log)).toBe("‹redacted:pattern:pem-private-key›");
+  });
+
+  test("the registered key is still masked whole, and line by line", () => {
+    const r = new Redactor();
+    const key = pem("QUFB".repeat(16));
+    r.register(key, "DEPLOY_PRIVATE_KEY");
+    expect(r.text(key, log)).toBe("‹secret:DEPLOY_PRIVATE_KEY›");
+    expect(r.text(`line ${"QUFB".repeat(16)}`, log)).toBe("line ‹secret:DEPLOY_PRIVATE_KEY›");
+  });
+});

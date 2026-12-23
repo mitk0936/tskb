@@ -24,6 +24,9 @@ export const DEFAULT_KEYS: readonly string[] = [
   "refresh_token",
   "client_secret",
   "private_key",
+  "x-api-key",
+  "x-auth-token",
+  "proxy-authorization",
 ];
 
 /**

@@ -69,7 +69,8 @@ describe("scanFiles", () => {
     const request = back.log.entries[0]!.request;
     expect(request.headers[0]!.value).toBe("‹redacted:key›");
     expect(request.headers[1]!.value).toBe("application/json");
-    expect(request.cookies).toBe("‹redacted:key›");
+    // Still a list of cookies, as a HAR viewer expects: only what is in them is masked.
+    expect(request.cookies).toEqual([{ name: "‹redacted:key›", value: "‹redacted:key›" }]);
     expect(request.url).toBe("https://example.test/api");
   });
 

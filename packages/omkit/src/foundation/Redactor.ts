@@ -195,7 +195,8 @@ export class Redactor {
 
   /**
    * A JSON-like value with every secret out: values under a matching key (or the `value` of a
-   * `{ name, value }` pair whose name matches, the shape HAR headers use) are masked whole, and
+   * `{ name, value }` pair whose name matches, the shape HAR headers use) are masked — every
+   * string and number in them, keeping the shape, so a HAR's `cookies` list stays a list — and
    * every other string goes through {@link text}. Keys go through the known-values layer only, so
    * a secret used as a key is masked too. Returns a new value.
    */
@@ -240,7 +241,7 @@ export class Redactor {
     const pair = keys && typeof record.name === "string" && this.isKey(record.name);
     for (const [key, item] of Object.entries(record)) {
       const masked = keys && (this.isKey(key) || (pair && key === "value"));
-      out[this.scrub(key)] = masked ? this.maskKey(item) : this.walk(item, info, keys, seen);
+      out[this.scrub(key)] = masked ? this.maskKey(item, seen) : this.walk(item, info, keys, seen);
     }
     return out;
   }
@@ -249,9 +250,30 @@ export class Redactor {
     return this.keys.has(normalizeKey(name));
   }
 
-  private maskKey(value: unknown): string {
-    if (value !== KEY_PLACEHOLDER) this.keyCount++;
-    return KEY_PLACEHOLDER;
+  /**
+   * A value under a matching key: each string and number becomes the placeholder; lists and
+   * plain objects keep their shape; `true`, `false` and `null` hold nothing to hide and stay.
+   */
+  private maskKey(value: unknown, seen: Map<object, unknown>): unknown {
+    if (value === null || typeof value === "boolean" || value === undefined) return value;
+    if (typeof value !== "object") {
+      if (value !== KEY_PLACEHOLDER) this.keyCount++;
+      return KEY_PLACEHOLDER;
+    }
+    if (seen.has(value)) return seen.get(value);
+    const proto = Object.getPrototypeOf(value) as object | null;
+    if (Array.isArray(value)) {
+      const out: unknown[] = [];
+      seen.set(value, out);
+      for (const item of value) out.push(this.maskKey(item, seen));
+      return out;
+    }
+    if (proto !== null && proto !== Object.prototype) return this.maskKey("", seen); // a Buffer, a Date
+    const out: Record<string, unknown> = {};
+    seen.set(value, out);
+    for (const [key, item] of Object.entries(value))
+      out[this.scrub(key)] = this.maskKey(item, seen);
+    return out;
   }
 
   /** Every registered value and encoded form as UTF-8 bytes, with its label, longest first. */
@@ -285,12 +307,17 @@ function withoutInput(e: unknown, input: string): Error {
   return error;
 }
 
+/** A PEM block's first or last line: `-----BEGIN RSA PRIVATE KEY-----`, `-----END CERTIFICATE-----`. */
+const PEM_ARMOR = /^-----(?:BEGIN|END) [A-Z0-9 ]+-----$/;
+
 const normalizeKey = (key: string): string => key.toLowerCase().replace(/[-_]/g, "");
 
 /**
  * The forms a secret travels in: itself, base64 and base64url (an `Authorization: Basic`
  * header, a data URL), URL-encoded (a query string), JSON-escaped (inside a JSON string),
- * and each line of a multi-line value (output is captured line by line).
+ * and each line of a multi-line value (output is captured line by line) — except PEM armor
+ * lines (`-----BEGIN … KEY-----`), which every key shares: masking them in another, unregistered
+ * key would break the block the PEM pattern needs, and leave that key's body readable.
  */
 function formsOf(value: string): string[] {
   const bytes = Buffer.from(value, "utf8");
@@ -300,6 +327,6 @@ function formsOf(value: string): string[] {
     bytes.toString("base64url"),
     encodeURIComponent(value),
     JSON.stringify(value).slice(1, -1),
-    ...value.split(/\r?\n/),
+    ...value.split(/\r?\n/).filter((line) => !PEM_ARMOR.test(line.trim())),
   ];
 }
