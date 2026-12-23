@@ -9,6 +9,6 @@
     "allowImportingTsExtensions": true,
     "paths": { "*": ["../*"] }
   },
-  "include": ["oms/**/*.ts", "actions/**/*.ts", "models/**/*.ts"],
+  "include": ["oms/**/*.ts", "actions/**/*.ts", "models/**/*.ts", "omkit.config.ts"],
   "exclude": ["models/**/subjects/**"]
 }
