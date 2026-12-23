@@ -310,7 +310,12 @@ import { secret } from "omkit";
 om("deploy").args(z.object({ deployKey: secret(z.string().describe("The deploy key")) }));
 ```
 
-Marks a zod schema as secret and returns it, keeping any description it has. An args field marked this way is registered as a secret before the run records its args, is asked for with a secret prompt, and is listed in the skill file as one an assistant must not pass. Only string values can be registered; for any other value the run logs a warning. The JSON schema of the field carries `"x-omkit-secret": true`.
+Marks a zod schema as secret and returns it, keeping any description it has. It works at any depth: a top-level field, a field of a nested object, the items of an array or the values of a record, and through `.optional()`, `.nullable()` and `.default()`. Each value is masked as `‹secret:PATH›`, where the path names where it sits: `deployKey`, `creds.deployKey`, `keys.*`.
+
+- **In an om's args,** the values are registered before the run records its args. A field holding a secret, anywhere inside it, is asked for with a secret prompt, and the skill file lists it as one an assistant must not pass.
+- **In an action's args,** the values are registered when the action launches, before anything about the launch is recorded. An action can't ask for them.
+
+Only string values can be registered; for any other value the run logs a warning. The JSON schema carries `"x-omkit-secret": true` where it is marked.
 
 ### `defineConfig(config)`
 
@@ -433,7 +438,7 @@ om("deploy")
   });
 ```
 
-- **`secret(schema)`** marks an arg. Its value is registered before the args are recorded, so the `main.log` header and `result.json` show `‹secret:deployKey›`. When it has to be asked for, the prompt is a secret one. The [skill file](#skill-file) tells an assistant not to pass it.
+- **`secret(schema)`** marks an arg, at any depth, in an om's or an action's args. Its value is registered before the args are recorded, so the `main.log` header and `result.json` show `‹secret:deployKey›`. When an om has to ask for it, the prompt is a secret one, and the [skill file](#skill-file) tells an assistant not to pass it.
 - **`prompt({ secret: true })`** registers the answer before anything is logged, and logs `‹secret:prompt› (input)` instead. A bare terminal doesn't echo what is typed, the interactive picker shows a dot per character, and the default isn't shown. An assistant is never asked: over MCP the prompt takes its default and the log says why.
 - **`ctx.secret(value, label?)`**, on both the action and the om context, registers a value at runtime. It is for the common case where a value is printed before anyone knows it is secret, like a login step that logs its response. Before it resolves, the value is taken back out of everything already recorded: the run's history, `raw.jsonl` on disk, earlier snapshots, text files in the run folder, and the lines the terminal app and the MCP server already hold. Call it inside the action that gets the value, before you log or return it, and await it.
 

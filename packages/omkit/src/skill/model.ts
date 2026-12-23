@@ -1,7 +1,7 @@
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { shapeHint } from "../core/schema-hint.ts";
-import { secretFields } from "../core/secretArg.ts";
+import { pathLabel, secretPaths } from "../core/secretArg.ts";
 import { DEFAULT_TSCONFIG } from "../client/types.ts";
 import { byNesting } from "../client/order.ts";
 import type { McpMode } from "../core/types.ts";
@@ -184,9 +184,14 @@ type ArgFields = Pick<SkillEntry, "argHint" | "argSchema" | "argExample" | "secr
 function describeArgs(schema: JsonSchema | undefined): ArgFields {
   if (!schema) return {};
   const hint = shapeHint(schema);
-  const secrets = secretFields(schema);
-  // A secret has no example value: showing one would teach an assistant to pass it.
-  const example = argExample(withoutFields(schema, secrets));
+  const paths = secretPaths(schema);
+  const secrets = paths.map(pathLabel);
+  // A secret has no example value: showing one would teach an assistant to pass it. A field that
+  // holds one anywhere inside is left out whole, rather than shown with a hole in it.
+  const holding = [...new Set(paths.flatMap((p) => (p.length > 0 ? [p[0]!] : [])))];
+  const example = paths.some((p) => p.length === 0)
+    ? undefined
+    : argExample(withoutFields(schema, holding));
   return {
     ...(hint === undefined ? { argSchema: schema } : { argHint: hint }),
     ...(example ? { argExample: example } : {}),

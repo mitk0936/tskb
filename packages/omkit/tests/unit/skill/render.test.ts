@@ -29,6 +29,25 @@ describe("renderSkill — secrets", () => {
     );
   });
 
+  it("doesn't tell an assistant to leave out an action's secret args: an action can't ask", () => {
+    const out = render(
+      model({
+        actions: [
+          {
+            kind: "action",
+            name: "deploy",
+            file: "om/actions/deploy.ts",
+            secretArgs: ["deployKey"],
+          },
+        ],
+      })
+    );
+    expect(out).toContain(
+      "Secret args (`deployKey`): masked in the run's record. An action can't ask for them: pass one only if the person gave it to you."
+    );
+    expect(out).not.toContain("Don't pass them");
+  });
+
   it("says in How to run that a secret prompt takes its default", () => {
     const out = render(model({ oms: [om()] }));
     expect(out).toContain(

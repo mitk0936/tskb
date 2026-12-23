@@ -3,8 +3,15 @@ import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { om, secret as exported } from "../../../../src/index.ts";
-import { SECRET_FLAG, secret, secretFields } from "../../../../src/core/secretArg.ts";
+import { action, om, secret as exported } from "../../../../src/index.ts";
+import {
+  SECRET_FLAG,
+  schemaSecretPaths,
+  secret,
+  secretFields,
+  secretPaths,
+  secretValues,
+} from "../../../../src/core/secretArg.ts";
 import { toJsonSchema, type JsonSchema } from "../../../../src/core/schema-json.ts";
 import { resolveArgs, type AskSpec } from "../../../../src/core/args.ts";
 import { ExecutionTree } from "../../../../src/core/ExecutionTree.ts";
@@ -62,6 +69,44 @@ describe("secret()", () => {
   });
 });
 
+describe("secret paths", () => {
+  test("are found at any depth, in arrays, records and union branches", () => {
+    const schema = z.object({
+      creds: z.object({ deployKey: secret(z.string()), user: z.string() }),
+      keys: z.array(secret(z.string())),
+      byHost: z.record(z.string(), secret(z.string())),
+      maybe: secret(z.string()).nullable(),
+      withDefault: secret(z.string()).default("dev-default-key"),
+      later: secret(z.string()).optional(),
+      region: z.string(),
+    });
+    expect(schemaSecretPaths(schema)).toEqual([
+      ["creds", "deployKey"],
+      ["keys", "*"],
+      ["byHost", "*"],
+      ["maybe"],
+      ["withDefault"],
+      ["later"],
+    ]);
+    expect(secretPaths(undefined)).toEqual([]);
+  });
+
+  test("secretValues reads every value a path points at, labelled by the path", () => {
+    const values = secretValues([["creds", "deployKey"], ["keys", "*"], ["whole"], ["missing"]], {
+      creds: { deployKey: "k-1" },
+      keys: ["k-2", "k-3"],
+      whole: { a: "k-4", b: { c: "k-5" } },
+    });
+    expect(values).toEqual([
+      { label: "creds.deployKey", value: "k-1" },
+      { label: "keys.*", value: "k-2" },
+      { label: "keys.*", value: "k-3" },
+      { label: "whole", value: "k-4" },
+      { label: "whole", value: "k-5" },
+    ]);
+  });
+});
+
 describe("secret args in a run", () => {
   test("a supplied secret arg is masked in main.log and result.json, and in no file", async () => {
     const v = `arg-secret-${randomUUID()}`;
@@ -83,6 +128,54 @@ describe("secret args in a run", () => {
     );
     expect(JSON.stringify(readResult().root.args)).toContain("‹secret:deployKey›");
     expect(JSON.stringify(readResult().root.args)).toContain('"region":"eu"');
+  });
+
+  test("nested, nullable and array secrets are masked in every file", async () => {
+    const [nested, nullable, first, second] = [1, 2, 3, 4].map((i) => `deep-${i}-${randomUUID()}`);
+    restore = withEnv({
+      OMKIT_ARGS: JSON.stringify({
+        creds: { deployKey: nested, user: "ada" },
+        maybe: nullable,
+        keys: [first, second],
+      }),
+    });
+    await om("secret-args-deep")
+      .args(
+        z.object({
+          creds: z.object({ deployKey: secret(z.string()), user: z.string() }),
+          maybe: secret(z.string()).nullable(),
+          keys: z.array(secret(z.string())),
+        })
+      )
+      .run(async (_ctx, args) => {
+        console.log(`using ${args.creds.deployKey} ${args.maybe} ${args.keys.join(" ")}`);
+      });
+    const folder = lastFolder();
+    for (const v of [nested, nullable, first, second])
+      expect(filesContaining(folder, v)).toEqual([]);
+    expect(readResult().root.args).toEqual([
+      {
+        creds: { deployKey: "‹secret:creds.deployKey›", user: "ada" },
+        maybe: "‹secret:maybe›",
+        keys: ["‹secret:keys.*›", "‹secret:keys.*›"],
+      },
+    ]);
+  });
+
+  test("an action's secret arg is masked in every file", async () => {
+    const v = `action-secret-${randomUUID()}`;
+    const deploy = action("deploy")
+      .args(z.object({ deployKey: secret(z.string()), target: z.string() }))
+      .run(async (_ctx, { deployKey, target }) => {
+        console.log(`deploying to ${target} with ${deployKey}`);
+        return target;
+      });
+    await om("secret-action-arg").run(async () => {
+      await deploy({ deployKey: v, target: "eu" }).result;
+    });
+    expect(filesContaining(lastFolder(), v)).toEqual([]);
+    const node = readResult().root.children.find((c) => c.name === "deploy")!;
+    expect(node.args).toEqual([{ deployKey: "‹secret:deployKey›", target: "eu" }]);
   });
 
   test("a secret field that isn't a string adds a warning and nothing else", async () => {
@@ -125,6 +218,25 @@ describe("secret args in a run", () => {
 });
 
 describe("resolveArgs", () => {
+  test("asks for a field holding a secret anywhere inside it with a secret prompt", async () => {
+    const specs: AskSpec[] = [];
+    await resolveArgs(
+      z.object({ creds: z.object({ deployKey: secret(z.string()) }), region: z.string() }),
+      {
+        supplied: {},
+        interactive: true,
+        ask: async (spec) => {
+          specs.push(spec);
+          return spec.path === "creds" ? '{"deployKey":"some-key-1"}' : "eu";
+        },
+      }
+    );
+    expect(specs.map((s) => [s.path, s.secret])).toEqual([
+      ["creds", true],
+      ["region", false],
+    ]);
+  });
+
   test("tells the asker which fields are secret", async () => {
     const specs: AskSpec[] = [];
     await resolveArgs(z.object({ apiKey: secret(z.string()), region: z.string() }), {

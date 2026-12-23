@@ -1,5 +1,6 @@
 import type { z } from "zod";
 import type { JsonSchema } from "./schema-json.ts";
+import type { SecretPath } from "./secretArg.ts";
 import type { Emitter, EventHandler } from "../foundation/events.ts";
 import type { ReadableLog } from "../foundation/LogEntry.ts";
 import type { AssertRecord, SnapshotRecord } from "../foundation/evidence.ts";
@@ -412,6 +413,8 @@ export interface ActionMeta {
   readonly mcp?: ResolvedMcpExposure;
   /** Converts the declared args schema; called once, at finalize. */
   readonly describeArgs?: () => DescribedArgs;
+  /** Where the args schema marks a secret, with `secret()`; read at each launch. */
+  readonly secretPaths?: () => readonly SecretPath[];
   /** Launched by `intent(…)` (or its deprecated alias `step`) — an inline action with no reusable definition. */
   readonly inline?: boolean;
   /** Launched by a trajectory's `.proof(...)`: the path it proved, and whether it held. */

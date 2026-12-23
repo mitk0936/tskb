@@ -8,6 +8,7 @@ import { Redactor } from "../foundation/Redactor.ts";
 import { secretEnv } from "../foundation/secretEnv.ts";
 import { rewriteTextFile } from "../output/scan/rewriteText.ts";
 import { RunFiles, type SecretHit } from "../output/scan/RunFiles.ts";
+import { secretValues, type SecretPath } from "./secretArg.ts";
 import type { OmkitProjectConfig } from "../foundation/projectConfig.ts";
 import { RunFolder } from "../output/folder/RunFolder.ts";
 import { RawStream } from "../output/log/RawStream.ts";
@@ -251,6 +252,23 @@ export class ExecutionTree {
     return this.queueDisk(() => this.rewriteDisk());
   }
 
+  /**
+   * Register the values `paths` point at in `args`: an om's resolved args, or an action's at
+   * launch. Only a string can be a secret value; any other is named in a warning, once per path.
+   */
+  registerSecretArgs(paths: readonly SecretPath[], args: unknown): Promise<void> {
+    const warned = new Set<string>();
+    const pending: Array<Promise<void>> = [];
+    for (const { label, value } of secretValues(paths, args)) {
+      if (typeof value === "string") pending.push(this.registerSecret(value, label));
+      else if (!warned.has(label)) {
+        warned.add(label);
+        this.redactionWarning(`secret arg "${label}" is not a string and was not registered`);
+      }
+    }
+    return Promise.all(pending).then(() => {});
+  }
+
   /** Run `task` after the disk work already queued (see {@link rewriting}). */
   private queueDisk(task: () => Promise<void>): Promise<void> {
     const work = this.rewriting.then(task);
@@ -290,6 +308,9 @@ export class ExecutionTree {
       throw new Error(`cannot launch ${spec.name}: the run is "${this.phase}", not "open"`);
     }
     const parent = currentNode.getStore() ?? this.root;
+    // An action's `secret()` args, before anything about this launch is recorded.
+    const secrets = spec.meta?.secretPaths?.() ?? [];
+    if (secrets.length > 0) void this.registerSecretArgs(secrets, spec.args[0]).catch(() => {});
     const uuid = newUuid();
     // Masked before the id is made: a node's id names its log file, and a command's name is
     // its whole command line.

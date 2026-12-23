@@ -139,7 +139,9 @@ function entry(e: SkillEntry, heading: string): string[] {
   if (e.secretArgs?.length) {
     const names = e.secretArgs.map((n) => `\`${n}\``).join(", ");
     lines.push(
-      `- Secret args (${names}): the person running it supplies these when asked. Don't pass them.`
+      e.kind === "action"
+        ? `- Secret args (${names}): masked in the run's record. An action can't ask for them: pass one only if the person gave it to you.`
+        : `- Secret args (${names}): the person running it supplies these when asked. Don't pass them.`
     );
   }
   if (e.calls?.length) lines.push(`- **Calls:** ${e.calls.map(renderCall).join(" → ")}`);

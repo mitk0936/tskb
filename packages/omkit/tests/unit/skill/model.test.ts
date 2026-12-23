@@ -119,6 +119,26 @@ describe("buildSkillModel", () => {
       expect(m.oms[0]!.argExample).toEqual({ region: "…" });
     });
 
+    it("lists a nested secret by its path, and leaves its field out of the example", () => {
+      const nested: JsonSchema = {
+        type: "object",
+        properties: {
+          creds: {
+            type: "object",
+            properties: { deployKey: { type: "string", "x-omkit-secret": true } },
+            required: ["deployKey"],
+          },
+          region: { type: "string" },
+        },
+        required: ["creds", "region"],
+      };
+      const m = buildSkillModel(set({ oms: [om("a", { inputSchema: nested })] }), reg(), {
+        root: ROOT,
+      });
+      expect(m.oms[0]!.secretArgs).toEqual(["creds.deployKey"]);
+      expect(m.oms[0]!.argExample).toEqual({ region: "…" });
+    });
+
     it("has no secretArgs when nothing is secret", () => {
       const m = buildSkillModel(
         set({

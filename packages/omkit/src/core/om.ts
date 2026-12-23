@@ -3,7 +3,7 @@ import { callerSite, siteFile } from "../foundation/callsite.ts";
 import { describeSchema, isDiscovering, reportOm } from "./discovery-mode.ts";
 import { activeSupervisor } from "./interaction.ts";
 import { jsonAnswerComplete, resolveArgs, type AskSpec } from "./args.ts";
-import { schemaSecretFields } from "./secretArg.ts";
+import { schemaSecretPaths } from "./secretArg.ts";
 import { OPAQUE } from "./schema-hint.ts";
 import { normalizeDescription } from "./description.ts";
 import { loadProjectConfig } from "./loadProjectConfig.ts";
@@ -254,19 +254,9 @@ class ArgsBuilder<S extends ZodTypeLike> implements OmBuilderArgs<S> {
   }
 }
 
-/**
- * Register every `secret()` field's value before the args are recorded or the body sees them.
- * Only a string can be a secret value; any other value is named in a warning and left as is.
- */
+/** Register every value a `secret()` marks, at any depth, before the args are recorded. */
 async function registerSecretArgs(schema: ZodTypeLike, args: unknown): Promise<void> {
-  const tree = ExecutionTree.current;
-  if (!tree || typeof args !== "object" || args === null) return;
-  for (const field of schemaSecretFields(schema)) {
-    const value = (args as Record<string, unknown>)[field];
-    if (value === undefined) continue;
-    if (typeof value === "string") await tree.registerSecret(value, field);
-    else tree.redactionWarning(`secret arg "${field}" is not a string and was not registered`);
-  }
+  await ExecutionTree.current?.registerSecretArgs(schemaSecretPaths(schema), args);
 }
 
 /** `OMKIT_ARGS` carries JSON — the only channel readable synchronously at `.run()`. */
