@@ -13,7 +13,7 @@ The big-picture index of this repo. Load this whenever you start a task — it t
 ## Folder Structure
 
 - **__TSKB.ROOT__** (`.`) — The root directory (automatically added by tskb)
-  - **docs** (`docs`) — All the repo's docs (.tskb.tsx files), with their own tsconfig. [2 folders, 2 files]
+  - **docs** (`docs`) — All the repo's docs (.tskb.tsx files), with their own tsconfig. [1 folder, 2 files]
   - **packages** (`packages`) — The independent npm packages of this repo. [2 folders]
     - **omkit** (`packages/omkit`) — The operational-model kit: a Node runtime for the workflows around your code (start servers, wait, watch, drive a browser, tear down) that narrates each run to disk. [3 folders, 7 files]
     - **TSKB.Package.Root** (`packages/tskb`) — The root folder of the package, with its package.json and main npm README.md [3 folders, 6 files]
