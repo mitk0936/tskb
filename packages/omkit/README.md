@@ -501,6 +501,8 @@ With `strict: true` in the config, or `OMKIT_REDACT=strict` in the environment, 
 - Hashed, sliced or otherwise transformed secrets can't be caught.
 - Lines already sent live before a `ctx.secret` stay out there: MCP progress notifications, and a bare run's terminal. Everything on disk and in the terminal app is rewritten.
 - A node started before its secret was registered keeps its id, and its log file is named after its id. A node named after a command line that held the secret can carry part of it in a file name.
+- File and folder names are not masked. A file named after a secret keeps its name, on disk and in the paths the record lists.
+- The end-of-run search skips a value that also appears in what omkit writes about the run itself: its paths, the om's name, node ids, descriptions and schemas. A common word such as `postgres` can be all of these; it is still masked in the run's data.
 - Files outside the run folder are not changed; only the report's copy of a registered one is masked.
 - Binary files are flagged, not redacted, and archives are not looked inside.
 - A file still being written when it is scanned is scanned again at the end of the run; one written after the run ends is not scanned at all.

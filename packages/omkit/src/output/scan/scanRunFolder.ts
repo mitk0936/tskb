@@ -1,9 +1,10 @@
 import { createReadStream } from "node:fs";
 import { readFile, readdir, rename as fsRename, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { createInterface } from "node:readline";
 import { newUuid, shortId } from "../../foundation/ids.ts";
 import { isArchive, isTextMime, mimeOf } from "../../foundation/mime.ts";
-import type { Redactor } from "../../foundation/Redactor.ts";
+import { PLACEHOLDER, type Redactor } from "../../foundation/Redactor.ts";
 import {
   isRewriteTemp,
   REWRITE_TMP_MARK,
@@ -131,6 +132,31 @@ export async function searchFile(
     tail = window.subarray(Math.max(0, window.length - keep));
   }
   return undefined;
+}
+
+/**
+ * Search a text file, line by line, for any of `forms`, with omkit's placeholders blanked out
+ * first: a value that is a word in a placeholder (`secret`, `redacted`) is not found in one.
+ * Returns the label of the first form found.
+ */
+export async function searchText(
+  file: string,
+  forms: ReadonlyArray<{ label: string; text: string }>
+): Promise<string | undefined> {
+  if (forms.length === 0) return undefined;
+  const placeholders = new RegExp(PLACEHOLDER.source, "g");
+  const input = createReadStream(file, { encoding: "utf8" });
+  const lines = createInterface({ input, crlfDelay: Infinity });
+  try {
+    for await (const line of lines) {
+      const bare = line.replace(placeholders, "\u0000");
+      for (const form of forms) if (bare.includes(form.text)) return form.label;
+    }
+    return undefined;
+  } finally {
+    lines.close();
+    input.destroy(); // let go of the file now: on Windows an open handle blocks its rewrite
+  }
 }
 
 /**

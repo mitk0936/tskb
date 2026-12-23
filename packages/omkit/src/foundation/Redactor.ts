@@ -56,6 +56,15 @@ const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\
 const cleanLabel = (label: string): string => label.replace(/[‹›]/g, "");
 
 /**
+ * omkit's own placeholders: `‹secret:LABEL›`, `‹redacted:key›`, `‹redacted:pattern:NAME›` and
+ * `‹redaction-failed:NAME›`. The known-values layer leaves them as they are, so a value that is
+ * a word in one (`secret`, `redacted`) can't mask the placeholder it was just replaced with.
+ * Narrow on purpose: only these shapes, on one line, so text that merely uses the brackets is
+ * still masked.
+ */
+export const PLACEHOLDER = /‹(?:secret|redacted|redaction-failed):[^‹›\r\n]{1,200}›/;
+
+/**
  * Keeps secrets out of the run record. A pure string transformer: callers decide what passes
  * through it. Known values — registered from env vars, secret args and prompts, and
  * `ctx.secret` — are replaced with `‹secret:LABEL›`, in their plain and encoded forms. The
@@ -116,7 +125,11 @@ export class Redactor {
       }
     }
     const alternatives = [...this.formLabels.keys()].sort((a, b) => b.length - a.length);
-    this.matcher = new RegExp(alternatives.map(escapeRegExp).join("|"), "g");
+    // Placeholders come first, so one is matched whole and kept rather than searched inside.
+    this.matcher = new RegExp(
+      [PLACEHOLDER.source, ...alternatives.map(escapeRegExp)].join("|"),
+      "g"
+    );
     this.formBytes = undefined;
     return "registered";
   }
@@ -126,8 +139,10 @@ export class Redactor {
     const matcher = this.matcher;
     if (!matcher || text === "") return text;
     return text.replace(matcher, (form) => {
+      const label = this.formLabels.get(form);
+      if (label === undefined) return form; // a placeholder, kept as it is
       this.known++;
-      return `‹secret:${this.formLabels.get(form)}›`;
+      return `‹secret:${label}›`;
     });
   }
 
@@ -181,7 +196,8 @@ export class Redactor {
   /**
    * A JSON-like value with every secret out: values under a matching key (or the `value` of a
    * `{ name, value }` pair whose name matches, the shape HAR headers use) are masked whole, and
-   * every other string goes through {@link text}. Keys are never rewritten. Returns a new value.
+   * every other string goes through {@link text}. Keys go through the known-values layer only, so
+   * a secret used as a key is masked too. Returns a new value.
    */
   value<T>(value: T, info: RedactInfo): T {
     return this.walk(value, info, true, new Map()) as T;
@@ -224,7 +240,7 @@ export class Redactor {
     const pair = keys && typeof record.name === "string" && this.isKey(record.name);
     for (const [key, item] of Object.entries(record)) {
       const masked = keys && (this.isKey(key) || (pair && key === "value"));
-      out[key] = masked ? this.maskKey(item) : this.walk(item, info, keys, seen);
+      out[this.scrub(key)] = masked ? this.maskKey(item) : this.walk(item, info, keys, seen);
     }
     return out;
   }

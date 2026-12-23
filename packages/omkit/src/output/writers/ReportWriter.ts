@@ -139,7 +139,7 @@ export async function reportTemplate(): Promise<Buffer> {
  * Warnings shown at the top of the report, worked out here so their text is in the page only
  * when they apply.
  */
-function redactionBanners(r: RedactionSummary | undefined): string[] {
+export function redactionBanners(r: RedactionSummary | undefined): string[] {
   const banners: string[] = [];
   if (!r) return banners;
   if (r.patterns > 0) {

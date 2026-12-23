@@ -57,10 +57,14 @@ describe("Redactor — key names", () => {
     });
   });
 
-  test("keys are never passed through text()", () => {
-    const r = new Redactor();
+  test("keys get the known-values layer only: no token formats, no plugins", () => {
+    const shaped = ["gh", "p_", "k1".repeat(18)].join(""); // a GitHub token's shape, built here
+    const r = new Redactor({ plugins: [{ name: "upper", redact: (t) => t.toUpperCase() }] });
     r.register("registered-key-1", "K");
-    expect(r.value({ "registered-key-1": "v" }, log)).toEqual({ "registered-key-1": "v" });
+    expect(r.value({ "registered-key-1": "v", [shaped]: "w" }, log)).toEqual({
+      "‹secret:K›": "V",
+      [shaped]: "W",
+    });
   });
 
   test("leaves() skips the key layer but redacts leaves", () => {

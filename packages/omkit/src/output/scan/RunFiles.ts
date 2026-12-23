@@ -4,7 +4,7 @@ import { isArchive, isTextMime, mimeOf } from "../../foundation/mime.ts";
 import type { Redactor } from "../../foundation/Redactor.ts";
 import type { RedactionSummary } from "../writers/views.ts";
 import { rewriteTextFile } from "./rewriteText.ts";
-import { listFiles, scanFiles, searchFile, type FileScan } from "./scanRunFolder.ts";
+import { listFiles, scanFiles, searchFile, searchText, type FileScan } from "./scanRunFolder.ts";
 
 /** A registered secret found in a file: the file (relative to the run folder) and its label. */
 export interface SecretHit {
@@ -73,22 +73,30 @@ export class RunFiles {
   }
 
   /**
-   * The canary: search omkit's own files — everything but `omFiles` — for every registered
-   * value and its encoded forms. Each hit is taken out (known values only) and returned.
+   * The canary: search omkit's own files — everything but `omFiles` — for `forms`, every
+   * registered value and its encoded forms unless the caller narrowed them. Each hit is taken
+   * out (known values only) and returned.
    */
-  async canary(omFiles: ReadonlySet<string>): Promise<SecretHit[]> {
+  async canary(
+    omFiles: ReadonlySet<string>,
+    forms: ReturnType<Redactor["forms"]> = this.redactor.forms()
+  ): Promise<SecretHit[]> {
     const own = await listFiles(this.folder, (abs) => omFiles.has(abs));
-    return this.search(own, this.redactor.forms());
+    return this.search(own, forms);
   }
 
-  /** Search the given files (absolute) for `forms`; take each hit out and return them all. */
+  /**
+   * Search the given text files (absolute) for `forms`, outside omkit's placeholders; take each
+   * hit out and return them all.
+   */
   async search(
     files: readonly string[],
     forms: ReturnType<Redactor["forms"]>
   ): Promise<SecretHit[]> {
     const hits: SecretHit[] = [];
+    const texts = forms.map(({ label, bytes }) => ({ label, text: bytes.toString("utf8") }));
     for (const file of files) {
-      const label = await searchFile(file, forms).catch(() => undefined);
+      const label = await searchText(file, texts).catch(() => undefined);
       if (label === undefined) continue;
       hits.push({ file: this.rel(file), label });
       await rewriteTextFile(file, (line) => this.redactor.scrub(line));

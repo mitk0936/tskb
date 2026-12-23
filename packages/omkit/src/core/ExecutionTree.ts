@@ -18,7 +18,7 @@ import { LiveRenderer } from "../output/LiveRenderer.ts";
 import { writeNodeLogs } from "../output/writers/NodeLogWriter.ts";
 import { writeRollup } from "../output/writers/RollupWriter.ts";
 import { writeResult } from "../output/writers/ResultWriter.ts";
-import { reportTemplate, writeReport } from "../output/writers/ReportWriter.ts";
+import { redactionBanners, reportTemplate, writeReport } from "../output/writers/ReportWriter.ts";
 import { nodeRecords, type NodeRecord } from "../output/writers/nodeRecord.ts";
 import { mapCodeFailure, withMapCode } from "../output/writers/mapCode.ts";
 import type {
@@ -627,7 +627,9 @@ export class ExecutionTree {
       await writeRollup(at("proofs.log"), flat, entries, (e) => e.level === "proof");
     }
     // The canary: omkit writes its own files redacted, so a secret in one is a path it missed.
-    for (const hit of await this.runFiles.canary(omFiles)) this.recordMissed(hit);
+    for (const hit of await this.runFiles.canary(omFiles, this.canaryForms())) {
+      this.recordMissed(hit);
+    }
     // Every projection is made (and any token format in it counted) before strict mode reads
     // the hits; projections are cached, so the next call only picks up the new faults.
     this.runView();
@@ -692,7 +694,7 @@ export class ExecutionTree {
    * scripts); a form found in that code is not looked for in the page.
    */
   private async searchVerdict(at: (name: string) => string): Promise<SecretHit[]> {
-    const forms = this.redactor.forms();
+    const forms = this.canaryForms();
     if (forms.length === 0) return [];
     const code = await reportTemplate().catch(() => Buffer.alloc(0));
     return [
@@ -702,6 +704,30 @@ export class ExecutionTree {
         forms.filter((f) => !code.includes(f.bytes))
       )),
     ];
+  }
+
+  /**
+   * What the canary looks for: every registered form, minus those that also appear in text
+   * omkit writes without recording it — where the run lives (its folder, the om's name, the
+   * files that define its nodes, the ids made from their names), what the code says about
+   * itself (descriptions, schemas, trajectories, the map), file names, and the report's fixed
+   * copy. A form found there can't be told apart from it in omkit's files, so it isn't a miss.
+   * It is still masked wherever the run's data carries it.
+   */
+  private canaryForms(): ReturnType<Redactor["forms"]> {
+    const parts: string[] = [this.folder.path(), this.name, process.cwd()];
+    for (const node of this.registry) {
+      parts.push(node.id, node.path, node.definedAt ?? "", node.calledAt ?? "");
+      const { description, mcp, inputSchema } = this.metaView(node);
+      parts.push(JSON.stringify({ description, mcp, inputSchema }));
+    }
+    parts.push(JSON.stringify([...this.trajectories.values()]));
+    parts.push(JSON.stringify(this.runMap() ?? null));
+    parts.push(JSON.stringify(this.runFiles.summary()));
+    for (const { file } of this.artifactStore.all()) parts.push(file);
+    parts.push(...redactionBanners(this.redactionSummary()));
+    const unrecorded = parts.join("\n");
+    return this.redactor.forms().filter((f) => !unrecorded.includes(f.bytes.toString("utf8")));
   }
 
   /** A registered secret in one of omkit's own files: named by file and label, never value. */
@@ -952,7 +978,9 @@ export class ExecutionTree {
         `${nodeId}\0${name}`,
         this.once(`artifact:${i}`, () => ({
           name: clean(name),
-          file: clean(file),
+          // A path is where the file is: masking it would point the record (and the report,
+          // which reads the file to show it) at a file that doesn't exist.
+          file,
           mime,
           ...(description === undefined ? {} : { description: clean(description) }),
           nodeId,

@@ -103,3 +103,39 @@ describe("Redactor — known values", () => {
     expect([...lengths].sort((a, b) => b - a)).toEqual(lengths);
   });
 });
+
+describe("Redactor — placeholders and keys", () => {
+  test("a value that is a word in its own placeholder is not masked again", () => {
+    // `secret` is a real, common value (a dev database password), and the word in `‹secret:…›`.
+    const r = new Redactor();
+    r.register("secret", "DB_PASSWORD");
+    const once = r.text("the secret is secret", log);
+    expect(once).toBe("the ‹secret:DB_PASSWORD› is ‹secret:DB_PASSWORD›");
+    expect(r.text(once, log)).toBe(once);
+    expect(r.scrub(once)).toBe(once);
+  });
+
+  test("only omkit's own placeholder shapes are left alone", () => {
+    const r = new Redactor();
+    r.register("s3cr3t-value", "S");
+    expect(r.text("‹ s3cr3t-value ›", log)).toBe("‹ ‹secret:S› ›");
+    expect(r.text("‹note:s3cr3t-value›", log)).toBe("‹note:‹secret:S››");
+  });
+
+  test("a registered value used as an object key is masked, in values and in leaves", () => {
+    const r = new Redactor();
+    r.register("s3cr3t-value", "S");
+    expect(r.value({ "s3cr3t-value": true }, log)).toEqual({ "‹secret:S›": true });
+    expect(r.leaves({ nested: { "s3cr3t-value": 1 } }, log)).toEqual({
+      nested: { "‹secret:S›": 1 },
+    });
+  });
+
+  test("a key that is both a registered value and a key name is masked both ways", () => {
+    const r = new Redactor();
+    r.register("password", "LOGIN_PASSWORD");
+    expect(r.value({ password: "hunter22" }, log)).toEqual({
+      "‹secret:LOGIN_PASSWORD›": "‹redacted:key›",
+    });
+  });
+});
