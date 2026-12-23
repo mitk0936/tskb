@@ -69,9 +69,11 @@ export default (
     <P>
       The default token is read-only, and each workflow asks for only what it needs. {CiWorkflow}{" "}
       reads the code, and {PrTitleWorkflow} reads the PR. The release-please job writes tags,
-      releases and the release PR. The publish job reads the code and asks for the identity token.
-      No workflow uses <code>pull_request_target</code>, so code from a fork never runs with a token
-      that can write.
+      releases and the release PR. The pack job installs, builds and packs the packages with a
+      read-only token. The publish job gets only the identity token and runs nothing but npm on the
+      packed tarballs, so no dependency's install script runs where it could publish. No workflow
+      uses <code>pull_request_target</code>, so code from a fork never runs with a token that can
+      write.
     </P>
 
     <H2>Rules</H2>
@@ -80,7 +82,13 @@ export default (
         Never add an npm token as a repo or environment secret. Fix trusted publishing instead.
       </Li>
       <Li>
-        Keep the identity-token permission (<code>id-token: write</code>) on the publish job only.
+        Keep the identity-token permission (<code>id-token: write</code>) on the publish job only,
+        and keep installs and builds out of that job.
+      </Li>
+      <Li>
+        Pin every action to a full commit SHA, with its version in a comment. A tag can be moved to
+        other code, and the release-please job can write to the release PR, which is merged without
+        checks. Dependabot updates the pins.
       </Li>
       <Li>
         Don't remove the required reviewer or the main-only rule from the {NpmEnvironment}, and
@@ -122,7 +130,10 @@ export default (
         <Li>No npm token exists anywhere, and every package on npm has provenance.</Li>
         <Li>Versions and changelogs follow the commits, with no manual step.</Li>
         <Li>PR titles must follow the convention, so a check enforces it.</Li>
-        <Li>The release PR runs no checks, and is merged with the admin bypass.</Li>
+        <Li>
+          The release PR runs no checks, and is merged with the admin bypass. {ReleaseOm} checks its
+          files first.
+        </Li>
         <Li>
           A brand-new package needs one publish by hand before trusted publishing can be set up.
         </Li>

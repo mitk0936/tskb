@@ -62,9 +62,14 @@ export default (
           Give the package a <code>build</code> script that produces everything in{" "}
           <code>{FilesField}</code>.
         </b>{" "}
-        The publish job doesn't run a separate build: the root <code>{BuildScript}</code> script in{" "}
-        {RootPackage} builds each workspace during <code>npm ci</code>. A package without a{" "}
-        <code>build</code> script would publish whatever its folder happens to contain.
+        The release workflow doesn't run a separate build: the root <code>{BuildScript}</code>{" "}
+        script in {RootPackage} builds each workspace during <code>npm ci</code>, and the pack job
+        packs the folder as it is. A package without a <code>build</code> script would publish
+        whatever its folder happens to contain.
+      </Li>
+      <Li>
+        <b>Keep the package's folder name the same as its npm name.</b> The publish job finds each
+        package's tarball by its folder name.
       </Li>
       <Li>
         <b>

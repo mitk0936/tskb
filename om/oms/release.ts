@@ -70,6 +70,40 @@ const findReleasePr = action("find the release PR")
     return pr;
   });
 
+/**
+ * The only files a release PR may change: each package's package.json and CHANGELOG.md, the
+ * release-please manifest, and the lockfile's copy of the versions.
+ */
+const RELEASE_FILES = [
+  /^packages\/[^/]+\/(package\.json|CHANGELOG\.md)$/,
+  /^\.release-please-manifest\.json$/,
+  /^package-lock\.json$/,
+];
+
+const checkReleaseFiles = action("check the release PR's files")
+  .describe({
+    summary:
+      "Fails if the release PR changes anything but versions and changelogs. The release PR is merged without checks, so this is what keeps code out of it.",
+  })
+  .run((_ctx, pr: number): string => {
+    const { files, headRefOid } = gh<{ files: { path: string }[]; headRefOid: string }>([
+      "pr",
+      "view",
+      String(pr),
+      "--json",
+      "files,headRefOid",
+    ]);
+    const unexpected = files
+      .map((f) => f.path)
+      .filter((p) => !RELEASE_FILES.some((r) => r.test(p)));
+    if (unexpected.length) {
+      throw new Error(
+        `Release PR #${pr} changes files a release never touches, so it was not merged: ${unexpected.join(", ")}`
+      );
+    }
+    return headRefOid;
+  });
+
 const mergeCommitOf = action("read the merge commit")
   .describe({ summary: "Asks GitHub which commit a merged PR became on main." })
   .run((_ctx, pr: number): string => {
@@ -134,7 +168,7 @@ om("release:publish")
     local:
       "Nothing local is used: any branch or working tree is fine, and nothing is built or published from your machine. Pull main afterwards to get the version bumps.",
     byHand:
-      "Merge the PR labelled 'autorelease: pending' on GitHub, ticking bypass rules, then approve the npm environment on the release run in the Actions tab.",
+      "Check that the PR labelled 'autorelease: pending' changes only package.json and CHANGELOG.md files, the manifest and package-lock.json, merge it on GitHub ticking bypass rules, then approve the npm environment on the release run in the Actions tab.",
     docs: "docs/src/repo/release.tskb.tsx",
   })
   // Deliberately no .mcp(): releasing is for a person at the terminal, not an assistant.
@@ -147,6 +181,9 @@ om("release:publish")
       );
       return;
     }
+
+    const checkedHead = await checkReleaseFiles(pr.number).tag("Check the release PR's files")
+      .result;
 
     const summary = `${pr.title} (#${pr.number})\n${pr.url}\n\n${pr.body}`;
     if (dryRun) {
@@ -172,7 +209,16 @@ om("release:publish")
 
     const mergedAt = new Date().toISOString();
     await command("gh", {
-      args: ["pr", "merge", String(pr.number), "--squash", "--admin"],
+      // Merge only the commit whose files were checked, in case the branch moved since.
+      args: [
+        "pr",
+        "merge",
+        String(pr.number),
+        "--squash",
+        "--admin",
+        "--match-head-commit",
+        checkedHead,
+      ],
       cwd: repoRoot,
     }).tag(`Merge release PR #${pr.number}`).result;
     const sha = await mergeCommitOf(pr.number).tag("Read the merge commit").result;
