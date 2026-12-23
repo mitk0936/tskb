@@ -149,6 +149,10 @@ export default (
         {SquashMerge}, the title becomes the commit message on main, and that message is what the
         release tooling reads.
       </Li>
+      <Li>
+        GitHub's code scanning (CodeQL, in its default setup) also scans the code and the workflows.
+        It isn't a required check; its findings show up in the Security tab.
+      </Li>
     </List>
 
     <H2>Rules</H2>
@@ -191,6 +195,10 @@ export default (
       of the updated packages disagree on a peer dependency, and that PR needs a manual fix before
       it can merge. Don't close a Dependabot PR to retrigger it, because Dependabot then skips that
       update. Comment <code>@dependabot rebase</code> instead.
+    </P>
+    <P>
+      Dependabot alerts and security updates are on too. When a dependency has a known
+      vulnerability, Dependabot opens a PR for it straight away, outside the monthly schedule.
     </P>
 
     <Flow

@@ -119,25 +119,28 @@ export default (
         packages and the extra files to bump.
       </Li>
       <Li>
-        The owner runs <code>npm run {ReleaseScript}</code>. {ReleaseOm} shows what the release PR
-        contains, asks for confirmation, merges it, and follows the workflow run until it finishes.
-        It needs the GitHub CLI signed in as the owner, because it merges with the admin bypass.
-        Everything happens on GitHub: the local branch and working tree don't matter, and nothing
-        local is built or published. Pull main afterwards to get the version bumps.
+        The owner runs <code>npm run {ReleaseScript}</code>. {ReleaseOm} checks that the release PR
+        changes only versions and changelogs, shows what it contains, asks for confirmation, merges
+        it, and follows the workflow run until it finishes. It needs the GitHub CLI signed in as the
+        owner, because it merges with the admin bypass. Everything happens on GitHub: the local
+        branch and working tree don't matter, and nothing local is built or published. Pull main
+        afterwards to get the version bumps.
       </Li>
       <Li>
         The merge starts {ReleaseWorkflow} again. This time {ReleasePlease} creates the tags and
         GitHub Releases and tells the next job which packages to publish.
       </Li>
       <Li>
-        The publish job waits in the {NpmEnvironment} until the owner approves it on the run's page.
-        It runs once for each package.
+        The pack job checks out the merge commit and installs with <code>npm ci</code>, and the root{" "}
+        <code>{PostinstallScript}</code> script builds everything. Then it packs each released
+        package into a tarball and keeps the tarballs on the run.
       </Li>
       <Li>
-        Each run checks out the merge commit and installs with <code>npm ci</code>, and the root{" "}
-        <code>{PostinstallScript}</code> script builds everything. Then it publishes the package
-        with {TrustedPublishing}. What lands on npm is built from the tagged commit, never from a
-        local folder, and npm shows a provenance badge that links it back to the run.
+        The publish job waits in the {NpmEnvironment} until the owner approves it on the run's page.
+        It runs once for each package, and publishes that package's tarball with {TrustedPublishing}
+        . It installs and builds nothing, so no dependency's code runs where it could publish. What
+        lands on npm is built from the tagged commit, never from a local folder, and npm shows a
+        provenance badge that links it back to the run.
       </Li>
     </List>
     <P>
@@ -153,7 +156,10 @@ export default (
     </P>
     <List>
       <Li>
-        Open the PR labelled <code>autorelease: pending</code> and read what it releases.
+        Open the PR labelled <code>autorelease: pending</code> and read what it releases. Its Files
+        tab must show only <code>package.json</code> and <code>CHANGELOG.md</code> files, the
+        manifest and <code>package-lock.json</code>. Anything else means something else wrote to the
+        release branch: don't merge it.
       </Li>
       <Li>
         Merge it, ticking the option to bypass the rules. Its required checks never run, so a normal
@@ -163,9 +169,10 @@ export default (
       <Li>Watch the run to the end, then check the new tags and GitHub Releases.</Li>
     </List>
     <P>
-      What the script saves is the bypass, finding the right run, and watching it: it waits for the
-      run, shows the approval link, fails loudly if publishing failed, and lists the new releases at
-      the end. It has no <code>.mcp()</code> on purpose, so an assistant can't release.
+      What the script saves is checking the files, the bypass, finding the right run, and watching
+      it. It merges only the commit whose files it checked, waits for the run, shows the approval
+      link, fails loudly if publishing failed, and lists the new releases at the end. It has no{" "}
+      <code>.mcp()</code> on purpose, so an assistant can't release.
     </P>
 
     <H2>When something goes wrong</H2>
@@ -177,7 +184,12 @@ export default (
       <Li>
         <b>The release PR shows no checks.</b> This is expected. A PR opened with a workflow's
         built-in token doesn't start other workflows, so CI and the title check never run there.{" "}
-        {ReleaseOm} merges it with the admin bypass.
+        {ReleaseOm} merges it with the admin bypass, after checking its files.
+      </Li>
+      <Li>
+        <b>The script refuses to merge because the PR changes other files.</b> Something other than
+        release-please pushed to the release branch. Don't merge it. Find out what wrote the extra
+        files, then close the PR; release-please opens a fresh one on the next push to main.
       </Li>
       <Li>
         <b>
@@ -199,7 +211,8 @@ export default (
       <Li>
         <b>After any failed publish</b>, the tags and GitHub Releases already exist, so don't make a
         new release. Fix the cause and use Re-run failed jobs on the run. The rerun waits for
-        approval again. One package failing doesn't stop the other from publishing.
+        approval again and reuses the packed tarballs, which the run keeps for 7 days; after that,
+        rerun all jobs. One package failing doesn't stop the other from publishing.
       </Li>
     </List>
 

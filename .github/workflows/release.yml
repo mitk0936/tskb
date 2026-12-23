@@ -7,6 +7,9 @@ on:
 permissions:
   contents: read
 
+# Third-party actions are pinned to a commit, not a tag, because a tag can be moved to other code.
+# Dependabot keeps the pins and the version comments up to date.
+
 jobs:
   # Keeps one release PR open with version bumps and changelogs read from the commit titles.
   # Merging that PR creates the tags and GitHub Releases, and reports which packages to publish.
@@ -19,30 +22,74 @@ jobs:
       paths: ${{ steps.release.outputs.paths_released }}
     steps:
       - id: release
-        uses: googleapis/release-please-action@v4
+        uses: googleapis/release-please-action@5c625bfb5d1ff62eadeeb3772007f7f66fdcf071 # v4.4.1
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 
-  publish:
+  # Builds the released packages and packs each into a tarball. This job runs every dependency's
+  # install scripts and the whole build, so it gets no right to publish: only the publish job
+  # below can, and it runs nothing but npm itself.
+  pack:
     needs: release-please
     if: needs.release-please.outputs.paths != '' && needs.release-please.outputs.paths != '[]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      # postinstall builds every package
+      - run: npm ci
+      - name: Pack the released packages
+        env:
+          PATHS: ${{ needs.release-please.outputs.paths }}
+        run: |
+          mkdir tarballs
+          for path in $(echo "$PATHS" | jq -r '.[]'); do
+            npm pack --workspace "$path" --pack-destination tarballs
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: tarballs
+          path: tarballs/*.tgz
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: [release-please, pack]
     runs-on: ubuntu-latest
     # The npm environment only runs from main and waits for the maintainer's approval.
     environment: npm
     permissions:
-      contents: read
       id-token: write # npm trusted publishing (OIDC); no npm token is stored anywhere
     strategy:
       fail-fast: false
       matrix:
         path: ${{ fromJSON(needs.release-please.outputs.paths) }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: tarballs
+          path: tarballs
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
-      - run: npm install -g npm@latest # trusted publishing needs npm 11.5.1 or newer
-      - run: npm ci
-      - run: npm publish --workspace ${{ matrix.path }}
+      - run: npm install -g npm@11 # trusted publishing needs npm 11.5.1 or newer
+      - name: Publish the package's tarball
+        env:
+          PKG_PATH: ${{ matrix.path }}
+        run: |
+          # Each package's folder name is its npm name, and npm pack names the tarball NAME-VERSION.tgz.
+          # The ./ matters: without it npm reads tarballs/NAME as a GitHub repo.
+          set -- ./tarballs/"$(basename "$PKG_PATH")"-[0-9]*.tgz
+          if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then
+            echo "::error::Expected one tarball for $PKG_PATH, found: $*"
+            exit 1
+          fi
+          npm publish "$1"
