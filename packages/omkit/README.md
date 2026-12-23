@@ -481,7 +481,7 @@ A plugin that throws, or returns something that isn't a string, fails closed: th
 
 ### Strict mode
 
-With `strict: true` in the config, or `OMKIT_REDACT=strict` in the environment, a token format that matched or a binary file holding a secret fails the run. Use it in CI: it turns "masked by luck" into "fix it".
+With `strict: true` in the config, or `OMKIT_REDACT=strict` in the environment, a token format that matched or a binary file holding a secret fails the run. Use it in CI: it turns "masked by luck" into "fix it". Any other value of `OMKIT_REDACT` stops the run before it starts, like a typo in the config file, so a CI job that meant strict mode can't pass without it.
 
 ### The `redactions` summary
 

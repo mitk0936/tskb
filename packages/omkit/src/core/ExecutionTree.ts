@@ -9,6 +9,7 @@ import { secretEnv } from "../foundation/secretEnv.ts";
 import { rewriteTextFile } from "../output/scan/rewriteText.ts";
 import { RunFiles, type SecretHit } from "../output/scan/RunFiles.ts";
 import { redactJsonText } from "../output/scan/scanRunFolder.ts";
+import { isStrictEnv } from "./loadProjectConfig.ts";
 import { secretValues, type SecretPath } from "./secretArg.ts";
 import type { OmkitProjectConfig } from "../foundation/projectConfig.ts";
 import { RunFolder } from "../output/folder/RunFolder.ts";
@@ -183,7 +184,7 @@ export class ExecutionTree {
         this.recordFault("redaction", `redaction plugin "${plugin}" threw: ${error.message}`);
       },
     });
-    this.strict = redaction.strict === true || process.env.OMKIT_REDACT === "strict";
+    this.strict = redaction.strict === true || isStrictEnv(process.env.OMKIT_REDACT);
     this.store = new LogStore(this.redactor);
     for (const { name: envName, value } of secretEnv(process.env, redaction.env)) {
       this.registerQuietly(value, envName);

@@ -55,3 +55,35 @@ describe("a config file that fails", () => {
     await first;
   });
 });
+
+describe("OMKIT_REDACT", () => {
+  test("a value that isn't a setting stops the run before its body, naming the value", async () => {
+    const dir = root();
+    restore = withEnv({ OMKIT_ROOT: dir, OMKIT_REDACT: "on" });
+    const written: string[] = [];
+    vi.spyOn(process.stderr, "write").mockImplementation((chunk: unknown) => {
+      written.push(String(chunk));
+      return true;
+    });
+    let ran = false;
+    await om("redact-env-typo").run(async () => {
+      ran = true;
+    });
+    expect(ran).toBe(false);
+    expect(process.exitCode).toBe(1);
+    expect(written.join("")).toContain('OMKIT_REDACT: "on" is not a setting');
+    expect(fs.existsSync(path.join(dir, "logs"))).toBe(false);
+  });
+
+  test("STRICT in capitals turns strict mode on", async () => {
+    const dir = root();
+    restore = withEnv({ OMKIT_ROOT: dir, OMKIT_REDACT: "STRICT" });
+    await om("redact-env-caps").run(async () => {
+      console.log(["gh", "p_", "c4".repeat(18)].join("")); // a GitHub token's shape, built here
+    });
+    const result = JSON.parse(
+      fs.readFileSync(path.join(ExecutionTree.last!.folder.path(), "result.json"), "utf8")
+    ) as { ok: boolean };
+    expect(result.ok).toBe(false);
+  });
+});

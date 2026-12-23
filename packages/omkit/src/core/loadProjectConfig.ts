@@ -31,6 +31,20 @@ export function findProjectConfig(dir: string): string | undefined {
 }
 
 /**
+ * `OMKIT_REDACT=strict` turns strict mode on, in any case. Any other value is refused like a
+ * config file's typo would be: a CI job that meant strict mode must not pass without it.
+ */
+function checkRedactEnv(): void {
+  const value = process.env.OMKIT_REDACT;
+  if (value === undefined || value.trim() === "" || isStrictEnv(value)) return;
+  throw new ConfigError(`OMKIT_REDACT: "${value}" is not a setting — the only one is "strict"`);
+}
+
+/** Whether an `OMKIT_REDACT` value asks for strict mode. */
+export const isStrictEnv = (value: string | undefined): boolean =>
+  value?.trim().toLowerCase() === "strict";
+
+/**
  * Load and check the project's config. No file means the defaults. A file that fails to import
  * or to validate rejects with a {@link ConfigError} naming it: a run must not start on a config
  * it could not read, since that could leave a secret unmasked.
@@ -41,6 +55,7 @@ export function findProjectConfig(dir: string): string | undefined {
 export async function loadProjectConfig(
   dir: string = configRoot()
 ): Promise<{ file?: string; config: OmkitProjectConfig }> {
+  checkRedactEnv();
   const file = findProjectConfig(dir);
   if (!file) return { config: {} };
   let mod: { default?: unknown };
