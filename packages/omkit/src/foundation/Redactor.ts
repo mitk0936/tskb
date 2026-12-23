@@ -1,13 +1,7 @@
 import { DEFAULT_KEYS, DEFAULT_PATTERNS, type PatternRule } from "./redactionRules.ts";
+import type { OmkitPlugin, RedactInfo } from "./projectConfig.ts";
 
-/**
- * What a string being redacted is part of, and the node it belongs to when there is one.
- * Handed to plugins, so they can treat a log line differently from a file.
- */
-export interface RedactInfo {
-  where: "log" | "args" | "value" | "snapshot" | "file" | "source" | "failure";
-  nodeId?: string;
-}
+export type { RedactInfo } from "./projectConfig.ts";
 
 /** Where a string sits on the timeline — recorded with a pattern hit, so it can be found. */
 export interface RedactAt {
@@ -39,6 +33,13 @@ export interface RedactorOptions {
   keys?: readonly string[];
   /** `false` turns the token-format layer off; a list replaces {@link DEFAULT_PATTERNS}. */
   patterns?: boolean | readonly PatternRule[];
+  /** Run after the built-in layers, in order, on every string. */
+  plugins?: readonly OmkitPlugin[];
+  /**
+   * A plugin threw or returned something that is not a string. The string it was given has
+   * already been replaced with `‹redaction-failed:NAME›`, and is not in `error`.
+   */
+  onPluginFailure?: (plugin: string, error: Error) => void;
 }
 
 /** Pattern hits kept for the summary; past this they are still counted, not listed. */
@@ -73,8 +74,19 @@ export class Redactor {
   private readonly hits: PatternHit[] = [];
   private readonly keys: ReadonlySet<string>;
   private readonly patterns: readonly PatternRule[];
+  private readonly plugins: ReadonlyArray<{
+    name: string;
+    redact: NonNullable<OmkitPlugin["redact"]>;
+  }>;
+  private readonly pluginCounts: Record<string, number> = {};
+  private readonly onPluginFailure: NonNullable<RedactorOptions["onPluginFailure"]>;
 
   constructor(opts: RedactorOptions = {}) {
+    this.plugins = (opts.plugins ?? []).flatMap((p) =>
+      p.redact ? [{ name: p.name, redact: p.redact }] : []
+    );
+    for (const p of opts.plugins ?? []) this.pluginCounts[p.name] = 0;
+    this.onPluginFailure = opts.onPluginFailure ?? (() => {});
     this.keys = new Set([...DEFAULT_KEYS, ...(opts.keys ?? [])].map(normalizeKey));
     const rules =
       opts.patterns === false
@@ -119,8 +131,12 @@ export class Redactor {
     });
   }
 
-  /** Every layer, for one string: known values, then token formats. */
-  text(text: string, _info: RedactInfo, at: RedactAt = {}): string {
+  /** Every layer, for one string: known values, then token formats, then the plugins. */
+  text(text: string, info: RedactInfo, at: RedactAt = {}): string {
+    return this.runPlugins(this.builtIn(text, at), info);
+  }
+
+  private builtIn(text: string, at: RedactAt): string {
     let out = this.scrub(text);
     for (const { name, pattern } of this.patterns) {
       out = out.replace(pattern, () => {
@@ -134,6 +150,30 @@ export class Redactor {
         }
         return `‹redacted:pattern:${name}›`;
       });
+    }
+    return out;
+  }
+
+  /**
+   * Each plugin in turn. One that throws, or returns anything but a string, fails closed: the
+   * whole string becomes `‹redaction-failed:NAME›`, and the failure is reported without it.
+   */
+  private runPlugins(text: string, info: RedactInfo): string {
+    let out = text;
+    for (const { name, redact } of this.plugins) {
+      let next: unknown;
+      try {
+        next = redact(out, info);
+      } catch (e) {
+        this.onPluginFailure(name, withoutInput(e, out));
+        return `‹redaction-failed:${name}›`;
+      }
+      if (typeof next !== "string") {
+        this.onPluginFailure(name, new TypeError(`returned ${typeof next}, not a string`));
+        return `‹redaction-failed:${name}›`;
+      }
+      if (next !== out) this.pluginCounts[name] = (this.pluginCounts[name] ?? 0) + 1;
+      out = next;
     }
     return out;
   }
@@ -169,15 +209,22 @@ export class Redactor {
     }
     const proto = Object.getPrototypeOf(value) as object | null;
     if (proto !== null && proto !== Object.prototype) return value; // not plain data: left as is
-    const record = value as Record<string, unknown>;
+    return this.walkRecord(value as Record<string, unknown>, info, keys, seen);
+  }
+
+  private walkRecord(
+    record: Record<string, unknown>,
+    info: RedactInfo,
+    keys: boolean,
+    seen: Map<object, unknown>
+  ): Record<string, unknown> {
     const out: Record<string, unknown> = {};
-    seen.set(value, out);
+    seen.set(record, out);
+    // `{ name: "authorization", value: "…" }` — how HAR files and cookie lists carry headers.
     const pair = keys && typeof record.name === "string" && this.isKey(record.name);
     for (const [key, item] of Object.entries(record)) {
-      out[key] =
-        keys && (this.isKey(key) || (pair && key === "value"))
-          ? this.maskKey(item)
-          : this.walk(item, info, keys, seen);
+      const masked = keys && (this.isKey(key) || (pair && key === "value"));
+      out[key] = masked ? this.maskKey(item) : this.walk(item, info, keys, seen);
     }
     return out;
   }
@@ -204,10 +251,22 @@ export class Redactor {
       known: this.known,
       keys: this.keyCount,
       patterns: this.patternCount,
-      plugins: {},
+      plugins: { ...this.pluginCounts },
       patternHits: [...this.hits],
     };
   }
+}
+
+/**
+ * A plugin's error, minus the string the plugin was given — the message (and so the stack,
+ * which repeats it) could quote a secret the plugin was meant to mask.
+ */
+function withoutInput(e: unknown, input: string): Error {
+  const message = e instanceof Error ? e.message : String(e);
+  const error = new Error(input ? message.split(input).join("‹input›") : message);
+  error.name = e instanceof Error ? e.name : "Error";
+  error.stack = `${error.name}: ${error.message}`;
+  return error;
 }
 
 const normalizeKey = (key: string): string => key.toLowerCase().replace(/[-_]/g, "");
