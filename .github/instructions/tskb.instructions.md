@@ -62,7 +62,7 @@ All paths are relative to project root and can be used directly to read files.
   - **docs** (`docs`) — All the repo's docs (.tskb.tsx files), with their own tsconfig. [2 folders, 2 files]
   - **packages** (`packages`) — The independent npm packages of this repo. [2 folders]
     - **omkit** (`packages/omkit`) — The operational-model kit: a Node runtime for the workflows around your code (start servers, wait, watch, drive a browser, tear down) that narrates each run to disk. [3 folders, 7 files]
-    - **TSKB.Package.Root** (`packages/tskb`) — The root folder of the package, with its package.json and main npm README.md [3 folders, 5 files]
+    - **TSKB.Package.Root** (`packages/tskb`) — The root folder of the package, with its package.json and main npm README.md [3 folders, 6 files]
   - **references** (`references`) — Images the READMEs show. [1 folder, 5 files]
   - **tests** (`tests`) — End-to-end tests for the tskb CLI. [1 folder]
     - **tests.e2e** (`tests/e2e`) — E2E test files that run the CLI and check its output. [1 folder, 9 files]
@@ -83,6 +83,9 @@ All paths are relative to project root and can be used directly to read files.
 - `docs/src/omkit/console-attribution.tskb.tsx` — Why can a console line from an action end up in another node's log?
 - `docs/src/omkit/interactive-stop.tskb.tsx` — Why must the interactive app wait for a run's verdict before it moves on or quits?
 - `docs/src/omkit/run-folder-identity.tskb.tsx` — Why is a run folder's identity keyed by the om's name and its defining file?
+- `docs/src/repo/ci.tskb.tsx` — What has to pass before a change lands on main?
+- `docs/src/repo/package-manifest.tskb.tsx` — What must a package's package.json get right to publish cleanly?
+- `docs/src/repo/release-access.tskb.tsx` — Why can only the owner publish, and why does the repo hold no npm token?
 - `docs/src/tskb/constraints/constraint-graph-write-order.tskb.tsx` — Why must the graph writer write meta.json last and atomically?
 - `docs/src/tskb/constraints/constraint-panel-views.tskb.tsx` — How are explorer panel views structured?
 - `docs/src/tskb/constraints/constraint-readme-sync.tskb.tsx` — When must the npm README.md be updated?
@@ -98,20 +101,23 @@ Constraint docs define architectural rules that **MUST** be followed when workin
 - `docs/src/omkit/main.tskb.tsx` — What does omkit provide?
 - `docs/src/omkit/mcp.tskb.tsx` — What can an assistant do with a project through omkit's MCP server?
 - `docs/src/omkit/skill.tskb.tsx` — How does omkit generate the skill file an assistant reads first?
+- `docs/src/repo/release.tskb.tsx` — How does a change become a published npm release?
 - `docs/src/tskb/explorer/explorer.tskb.tsx` — How does the graph get from the CLI to the explorer in the browser?
 - `docs/src/tskb/main.tskb.tsx` — What does the tskb package contain?
 - `docs/src/tskb/primitives.tskb.tsx` — What primitives does tskb provide for writing documentation?
 - `docs/src/tskb/usage.tskb.tsx` — What's the typical workflow for setting up tskb in a repo?
 
-_Plus 47 supplementary docs available via `npx --no -- tskb docs --plain`._
+_Plus 50 supplementary docs available via `npx --no -- tskb docs --plain`._
 
 ## Externals
 
 - **d3** — Data-visualisation library used for zoom and SVG drawing. (url: https://d3js.org, kind: npm-package)
 - **debug** — Tiny namespaced logging library. Off by default, enabled per-namespace via the DEBUG env var (Node) or localStorage.debug (browser). (url: https://www.npmjs.com/package/debug, kind: package)
+- **github-actions** — GitHub's CI service. Runs this repo's workflows on pull requests and pushes. (url: https://docs.github.com/actions, kind: ci-service)
 - **modelcontextprotocol-sdk** — The official Model Context Protocol SDK. Provides the server, the stdio transport, and the request plumbing. Imported only under the mcp folder. (url: https://github.com/modelcontextprotocol/typescript-sdk, kind: npm-package)
 - **npm** — npm package registry where tskb is published. The package includes the CLI binary, library entry point, JSX runtime, and pre-built explorer SPA assets. (url: https://www.npmjs.com/package/tskb, kind: package-registry)
 - **playwright-core** — Browser automation library. The chromePage battery attaches to Chrome over CDP and hands downstream steps a live Page. (url: https://playwright.dev, kind: npm-package)
+- **release-please** — Google's release tool. Turns Conventional Commits on main into a release PR with version bumps and changelogs, and tags the release when that PR is merged. (url: https://github.com/googleapis/release-please, kind: github-action)
 - **typescript** — TypeScript compiler API (the 'typescript' npm package). Provides the AST, type checker, and symbol resolution used throughout registry extraction and documentation parsing. (url: https://www.typescriptlang.org, kind: npm-package)
 - **vite** — Build tool that bundles the explorer SPA. (url: https://vitejs.dev, kind: npm-package)
 - **vitest** — The test runner. (url: https://vitest.dev, kind: npm-package)
@@ -123,7 +129,9 @@ _Plus 47 supplementary docs available via `npx --no -- tskb docs --plain`._
   cli.build → ts.createProgram → extractRegistry → extractDocs → buildGraph → writeSplitGraph → cli.utils.skill-generator
 - **explorer-serve-flow** [essential] — Developer opens the explorer: the CLI serves the graph in pieces, and the browser loads and draws them
   explorer.explore → explorer.serveExplorer → explorer.transformGraph → explorer.spa.main → explorer.spa.lane-engine → explorer.spa.node-base
+- **repo-release** [essential] — A releasable commit lands on main; release-please prepares the release PR, the owner merges it, and GitHub publishes the packages to npm
+  repo.release-workflow → release-please → release-pr → repo.release-om → release-please → npm-environment → npm
 - **omkit-run** [essential] — A script starts an om: its actions run under supervision, and the run leaves a record on disk
   omkit.om → omkit.action → omkit.core.execution-tree → omkit.output.run-folder
 
-_Plus 29 supplementary flows available via `npx --no -- tskb flows --plain`._
+_Plus 30 supplementary flows available via `npx --no -- tskb flows --plain`._
