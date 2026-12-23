@@ -1,0 +1,105 @@
+import { describe, expect, test } from "vitest";
+import { Redactor } from "../../../src/foundation/Redactor.ts";
+
+const log = { where: "log" } as const;
+
+describe("Redactor — known values", () => {
+  test("masks a registered value with its label", () => {
+    const r = new Redactor();
+    expect(r.register("s3cr3t-value", "API_TOKEN")).toBe("registered");
+    expect(r.text("x s3cr3t-value y", log)).toBe("x ‹secret:API_TOKEN› y");
+  });
+
+  test("masks base64, base64url, URL-encoded and JSON-escaped forms", () => {
+    // Chosen so that every encoding differs from the value and from each other.
+    const v = 'a+b/c?d"e\\f=gh>>?';
+    const r = new Redactor();
+    r.register(v, "S");
+    const forms = [
+      Buffer.from(v).toString("base64"),
+      Buffer.from(v).toString("base64url"),
+      encodeURIComponent(v),
+      JSON.stringify(v).slice(1, -1),
+    ];
+    expect(new Set(forms).size).toBe(4);
+    for (const form of forms) expect(r.text(`[${form}]`, log)).toBe("[‹secret:S›]");
+  });
+
+  test("masks each line of a multi-line value", () => {
+    const r = new Redactor();
+    r.register("line-one-abc\nline-two-def", "S");
+    expect(r.text("first: line-one-abc", log)).toBe("first: ‹secret:S›");
+    expect(r.text("second: line-two-def", log)).toBe("second: ‹secret:S›");
+    expect(r.text("both: line-one-abc\nline-two-def", log)).toBe("both: ‹secret:S›");
+  });
+
+  test("masks the longest value first when one contains another", () => {
+    const r = new Redactor();
+    r.register("abcdef", "A");
+    r.register("abcdef-123456", "B");
+    expect(r.text("abcdef-123456", log)).toBe("‹secret:B›");
+    expect(r.text("abcdef", log)).toBe("‹secret:A›");
+  });
+
+  test("refuses short and empty values", () => {
+    const r = new Redactor();
+    expect(r.register("12345", "PIN")).toBe("too-short");
+    expect(r.register("", "EMPTY")).toBe("empty");
+    expect(r.text("pin 12345", log)).toBe("pin 12345");
+  });
+
+  test("keeps the first label for a known value", () => {
+    const r = new Redactor();
+    expect(r.register("same-value-1", "FIRST")).toBe("registered");
+    expect(r.register("same-value-1", "SECOND")).toBe("known");
+    expect(r.text("same-value-1", log)).toBe("‹secret:FIRST›");
+  });
+
+  test("treats regex metacharacters and unicode literally", () => {
+    const r = new Redactor();
+    r.register("a.b*c(d)[e]$^", "META");
+    r.register("пароль-秘密-🔑", "UNI");
+    expect(r.text("a.b*c(d)[e]$^", log)).toBe("‹secret:META›");
+    expect(r.text("aXbbbc(d)[e]", log)).toBe("aXbbbc(d)[e]");
+    expect(r.text("key: пароль-秘密-🔑!", log)).toBe("key: ‹secret:UNI›!");
+  });
+
+  test("strips placeholder brackets from labels", () => {
+    const r = new Redactor();
+    r.register("value-with-label", "we‹ir›d");
+    expect(r.text("value-with-label", log)).toBe("‹secret:weird›");
+  });
+
+  test("is idempotent", () => {
+    const r = new Redactor();
+    r.register("token-value-1", "T");
+    const once = r.text("a token-value-1 b dG9rZW4tdmFsdWUtMQ== c", log);
+    expect(r.text(once, log)).toBe(once);
+  });
+
+  test("counts each replacement", () => {
+    const r = new Redactor();
+    r.register("counted-value", "C");
+    r.text("counted-value and counted-value", log);
+    expect(r.counts().known).toBe(2);
+  });
+
+  test("scrub applies only the known-values layer", () => {
+    const r = new Redactor();
+    r.register("scrub-me-now", "S");
+    expect(r.scrub("x scrub-me-now y")).toBe("x ‹secret:S› y");
+  });
+
+  test("forms() lists every form as bytes, longest first", () => {
+    const r = new Redactor();
+    r.register("form-value", "F");
+    const forms = r.forms();
+    expect(forms.map((f) => f.bytes.toString("utf8"))).toContain("form-value");
+    expect(forms.map((f) => f.bytes.toString("utf8"))).toContain(
+      Buffer.from("form-value").toString("base64")
+    );
+    expect(forms.every((f) => f.label === "F")).toBe(true);
+    const lengths = forms.map((f) => f.bytes.length);
+    expect([...lengths].sort((a, b) => b - a)).toEqual(lengths);
+  });
+});
