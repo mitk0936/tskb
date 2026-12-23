@@ -1,6 +1,7 @@
 import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
 import { action } from "../core/action.ts";
+import { ExecutionTree } from "../core/ExecutionTree.ts";
 import { activeSupervisor, type PromptSpec, type Supervisor } from "../core/interaction.ts";
 
 /** A selectable option: a bare string (its own value), or a labelled value. */
@@ -106,7 +107,42 @@ interface Answer {
   via: PromptVia;
 }
 
-/** Route the request over the supervisor channel, resolving the raw answer against the choices. */
+/**
+ * A prompt's text as the record would show it. The question goes to a frontend, an assistant or
+ * the terminal, so a secret registered before it was asked is masked in it like in a log line.
+ */
+const masked = (text: string): string =>
+  ExecutionTree.current?.redactor.text(text, { where: "log" }) ?? text;
+
+/** The spec that goes up, masked, and how to turn an answer to it back into a real value. */
+function maskedSpec(
+  opts: PromptOptions,
+  message: string,
+  defaultValue: string
+): { spec: PromptSpec; unmask: (value: string) => string } {
+  const choices = opts.kind === "choice" ? asChoices(opts.choices) : [];
+  const shown = choices.map((c) => ({ label: masked(c.label), value: masked(c.value) }));
+  const spec: PromptSpec = {
+    kind: opts.kind === "choice" ? "choice" : opts.kind === "multiline" ? "multiline" : "input",
+    message: masked(message),
+    default: masked(defaultValue),
+    ...(opts.kind === "choice" ? { choices: shown } : {}),
+    ...(opts.kind === "multiline" && opts.hint ? { hint: masked(opts.hint) } : {}),
+    ...(opts.secret ? { secret: true } : {}),
+  };
+  const unmask = (value: string): string => {
+    const picked = shown.findIndex((c) => c.value === value);
+    if (picked >= 0) return choices[picked]!.value;
+    return value === spec.default ? defaultValue : value;
+  };
+  return { spec, unmask };
+}
+
+/**
+ * Route the request over the supervisor channel, resolving the raw answer against the choices.
+ * The spec goes up masked; an answer that is a masked choice value, or the masked default, is
+ * mapped back to the real one.
+ */
 async function askSupervisor(
   supervisor: Supervisor,
   ctx: {
@@ -118,20 +154,13 @@ async function askSupervisor(
   waitSignal: AbortSignal
 ): Promise<Answer> {
   const { opts, message, defaultValue, resolveRaw } = ctx;
-  const spec: PromptSpec = {
-    kind: opts.kind === "choice" ? "choice" : opts.kind === "multiline" ? "multiline" : "input",
-    message,
-    default: defaultValue,
-    ...(opts.kind === "choice" ? { choices: asChoices(opts.choices) } : {}),
-    ...(opts.kind === "multiline" && opts.hint ? { hint: opts.hint } : {}),
-    ...(opts.secret ? { secret: true } : {}),
-  };
+  const { spec, unmask } = maskedSpec(opts, message, defaultValue);
   const answer = await supervisor.request(spec, waitSignal);
   if (answer.via === "secret-not-elicited") {
     console.log("secret prompts are not sent to an assistant — using the default");
     return { value: defaultValue, via: "default" };
   }
-  const resolved = resolveRaw(answer.value);
+  const resolved = resolveRaw(unmask(answer.value));
   if (resolved === undefined) return { value: defaultValue, via: "default" };
   return { value: resolved, via: (answer.via as PromptVia) ?? "input" };
 }
@@ -292,7 +321,14 @@ export const prompt = action("prompt")
       // silent supervisor (or nobody) can't wedge the run.
       const outcome = supervisor
         ? await askSupervisor(supervisor, { opts, message, defaultValue, resolveRaw }, waitSignal)
-        : await askTerminal(query, resolveRaw, defaultValue, waitSignal, multiline, opts.secret);
+        : await askTerminal(
+            masked(query),
+            resolveRaw,
+            defaultValue,
+            waitSignal,
+            multiline,
+            opts.secret
+          );
       value = outcome.value;
       via = outcome.via;
     } catch {

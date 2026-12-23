@@ -104,3 +104,69 @@ describe("a secret prompt", () => {
     expect(written).not.toContain("default-token-value");
   });
 });
+
+describe("a prompt's text", () => {
+  /** A supervisor that answers each prompt with `pick(spec)`, as a frontend would. */
+  function answering(pick: (spec: Extract<ChildMessage, { kind: "prompt" }>["spec"]) => string) {
+    const sent: ChildMessage[] = [];
+    let deliver: ((m: SupervisorMessage) => void) | undefined;
+    const sup = createSupervisor(
+      (m) => {
+        sent.push(m);
+        if (m.kind === "prompt")
+          deliver?.({ kind: "answer", id: m.id, value: pick(m.spec), via: "input" });
+      },
+      (cb) => void (deliver = cb)
+    );
+    return { sup, sent };
+  }
+  const late = (): string => `session-${Math.random().toString(36).slice(2)}-${Date.now()}`;
+
+  test("a registered secret in a choice prompt never goes up, and the answer maps back", async () => {
+    const v = late();
+    const { sup, sent } = answering((spec) => spec.choices![0]!.value);
+    installSupervisor(sup);
+    let got: string | undefined;
+    await om("prompt-text-choice").run(async (ctx) => {
+      await ctx.secret(v, "session");
+      got = await prompt({
+        kind: "choice",
+        message: `Session ${v} expires. Keep it?`,
+        choices: [{ label: `keep ${v}`, value: v }, "drop"],
+      }).result;
+    });
+    expect(got).toBe(v);
+    expect(JSON.stringify(sent)).not.toContain(v);
+    const request = sent.find((m) => m.kind === "prompt");
+    expect(request?.kind === "prompt" && request.spec.message).toBe(
+      "Session ‹secret:session› expires. Keep it?"
+    );
+  });
+
+  test("a registered secret in an input prompt's default and hint never goes up", async () => {
+    const v = late();
+    const { sup, sent } = answering((spec) => spec.default); // Enter: take the default
+    installSupervisor(sup);
+    let got: string | undefined;
+    await om("prompt-text-input").run(async (ctx) => {
+      await ctx.secret(v, "session");
+      got = await prompt({ message: `Reuse ${v}?`, default: `reuse ${v}` }).result;
+    });
+    expect(got).toBe(`reuse ${v}`);
+    expect(JSON.stringify(sent)).not.toContain(v);
+  });
+
+  test("bare: a registered secret is not shown in the question", async () => {
+    const v = late();
+    const written = await withFakeStdio(async (stdin) => {
+      await om("prompt-text-bare").run(async (ctx) => {
+        await ctx.secret(v, "session");
+        const asked = prompt({ message: `Reuse ${v}?`, default: `reuse ${v}`, timeoutMs: 5_000 });
+        stdin.write("\n");
+        await asked.result;
+      });
+    });
+    expect(written).toContain("Reuse ‹secret:session›?");
+    expect(written).not.toContain(v);
+  });
+});
