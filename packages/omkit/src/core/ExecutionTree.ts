@@ -8,6 +8,7 @@ import { Redactor } from "../foundation/Redactor.ts";
 import { secretEnv } from "../foundation/secretEnv.ts";
 import { rewriteTextFile } from "../output/scan/rewriteText.ts";
 import { RunFiles, type SecretHit } from "../output/scan/RunFiles.ts";
+import { redactJsonText } from "../output/scan/scanRunFolder.ts";
 import { secretValues, type SecretPath } from "./secretArg.ts";
 import type { OmkitProjectConfig } from "../foundation/projectConfig.ts";
 import { RunFolder } from "../output/folder/RunFolder.ts";
@@ -702,6 +703,7 @@ export class ExecutionTree {
         entries,
         artifacts: this.curatedArtifactsWithNode(),
         redact: (text, where) => this.redactor.text(text, { where }),
+        redactJson: (text) => redactJsonText(text, this.redactor),
       });
     } catch (e) {
       this.originalLog(

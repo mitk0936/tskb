@@ -106,6 +106,37 @@ describe("files in the run folder", () => {
     expect(readResult().redactions.files.outside).toEqual([path.resolve(file)]);
   });
 
+  test("an outside JSON artifact gets the key-name layer in the report", async () => {
+    // Never registered: only the key names (a HAR's authorization header, its cookies) mask them.
+    const bearer = `opaque-session-${randomUUID()}`;
+    const cookie = `sid-cookie-${randomUUID()}`;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "omkit-outside-har-"));
+    temps.push(dir);
+    const file = path.join(dir, "session.har");
+    const har = {
+      log: {
+        entries: [
+          {
+            request: {
+              url: "https://api.example.test/me",
+              headers: [{ name: "Authorization", value: `Bearer ${bearer}` }],
+              cookies: [{ name: "sid", value: cookie }],
+            },
+          },
+        ],
+      },
+    };
+    fs.writeFileSync(file, JSON.stringify(har, null, 2));
+    await om("files-outside-har").run(async (ctx) => {
+      ctx.artifact("session", file);
+    });
+    const report = readReport();
+    expect(report).not.toContain(bearer);
+    expect(report).not.toContain(cookie);
+    expect(report).toContain("https://api.example.test/me");
+    expect(fs.readFileSync(file, "utf8")).toContain(bearer); // the file itself is never changed
+  });
+
   test("a binary holding the secret is flagged, unchanged, and the run still passes", async () => {
     const v = secretValue();
     let before = "";

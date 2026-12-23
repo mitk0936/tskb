@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { LogEntry } from "../../foundation/LogEntry.ts";
 import { isTextMime } from "../../foundation/mime.ts";
+import { JSON_CAP } from "../scan/scanRunFolder.ts";
 import type { ArtifactView, NodeView, RedactionSummary, RunView } from "./views.ts";
 
 /**
@@ -53,6 +54,11 @@ export interface ReportInput {
    * text of artifacts. Applied line by line, so excerpt line numbers still hold.
    */
   readonly redact?: (text: string, where: "source" | "file") => string;
+  /**
+   * Masks a JSON file's text whole, so the key-name layer applies (a HAR's authorization header
+   * and cookies); `undefined` when it doesn't parse. Used before the page's preview is cut.
+   */
+  readonly redactJson?: (text: string) => string | undefined;
 }
 
 /** One file shown in the report: a curated artifact, or an image found in the run folder. */
@@ -229,7 +235,7 @@ async function collectFiles(
         out.push({ ...base, size, asset: id });
       }
     } else if (isTextMime(meta.mime)) {
-      const start = await textStart(abs, size);
+      const start = (await jsonStart(abs, size, meta.mime, input)) ?? (await textStart(abs, size));
       const redact = input.redact;
       out.push({
         ...base,
@@ -298,6 +304,27 @@ async function collectSnapshots(input: ReportInput): Promise<ReportSnapshot[]> {
 }
 
 /** A text file's content, or its first {@link TEXT_CAP} bytes (cut at a line end) when longer. */
+/**
+ * A JSON file's preview, masked whole before it is cut: a cut preview no longer parses, and
+ * only a parsed one gets the key-name layer. `undefined` for other files, files too big to
+ * parse, and JSON that doesn't parse — those are masked line by line.
+ */
+async function jsonStart(
+  abs: string,
+  size: number,
+  mime: string,
+  input: ReportInput
+): Promise<{ text: string; truncated?: boolean } | undefined> {
+  if (mime !== "application/json" || !input.redactJson || size > JSON_CAP) return undefined;
+  const clean = input.redactJson(await readFile(abs, "utf8").catch(() => ""));
+  if (clean === undefined) return undefined;
+  const bytes = Buffer.from(clean, "utf8");
+  if (bytes.length <= TEXT_CAP) return { text: clean };
+  const text = bytes.subarray(0, TEXT_CAP).toString("utf8");
+  const cut = text.lastIndexOf("\n");
+  return { text: cut > 0 ? text.slice(0, cut + 1) : text, truncated: true };
+}
+
 async function textStart(
   abs: string,
   size: number

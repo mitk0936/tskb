@@ -89,15 +89,9 @@ async function redactJson(
   try {
     if ((await stat(file)).size > JSON_CAP) return undefined;
     const text = await readFile(file, "utf8");
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(text);
-    } catch {
-      return undefined;
-    }
-    const clean = redactor.value(parsed, { where: "file" });
-    const out = redactor.scrub(JSON.stringify(clean, null, text.includes("\n") ? 2 : undefined));
-    if (out === JSON.stringify(parsed, null, text.includes("\n") ? 2 : undefined)) {
+    const out = redactJsonText(text, redactor);
+    if (out === undefined) return undefined;
+    if (out === JSON.stringify(JSON.parse(text), null, indentOf(text))) {
       return { outcome: "unchanged" };
     }
     const tmp = `${file}${REWRITE_TMP_MARK}${shortId(newUuid())}`;
@@ -113,6 +107,23 @@ async function redactJson(
     return { outcome: "skipped", reason: codeOf(e) };
   }
 }
+
+/**
+ * JSON text through the key-name layer and every other one, laid out as it came (indented when
+ * it had line breaks); keys are scrubbed of known values too. `undefined` when it doesn't parse.
+ */
+export function redactJsonText(text: string, redactor: Redactor): string | undefined {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  const clean = redactor.value(parsed, { where: "file" });
+  return redactor.scrub(JSON.stringify(clean, null, indentOf(text)));
+}
+
+const indentOf = (text: string): number | undefined => (text.includes("\n") ? 2 : undefined);
 
 /**
  * Search a file's bytes for any of `forms` (longest first, as `Redactor.forms` gives them),
