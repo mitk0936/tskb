@@ -77,16 +77,35 @@ describe("files in the run folder", () => {
     expect(fs.readFileSync(path.join(lastFolder(), "later.txt"), "utf8")).toBe("late ‹secret:tok›");
   });
 
-  test("a late ctx.secret redacts text files already in the run folder", async () => {
+  test("a late ctx.secret leaves the om's files where they are, and they are masked at the end", async () => {
     const v = secretValue();
-    let during = "";
+    let same = false;
     await om("files-late-secret").run(async (ctx) => {
       const file = path.join(ctx.artifactsFolder, "dump.log");
       fs.writeFileSync(file, `dump ${v}\n`);
+      const before = fs.statSync(file).ino;
       await ctx.secret(v, "tok");
-      during = fs.readFileSync(file, "utf8");
+      same = fs.statSync(file).ino === before; // not replaced by another file mid-run
     });
-    expect(during).toBe("dump ‹secret:tok›\n");
+    expect(same).toBe(true);
+    expect(fs.readFileSync(path.join(lastFolder(), "dump.log"), "utf8")).toBe(
+      "dump ‹secret:tok›\n"
+    );
+  });
+
+  test("a file a process still writes to keeps what it writes after a late ctx.secret", async () => {
+    // Like a server's output redirected into the run folder: the handle stays open all run.
+    const v = secretValue();
+    await om("files-held-open").run(async (ctx) => {
+      const out = fs.openSync(path.join(ctx.artifactsFolder, "server.log"), "a");
+      fs.writeSync(out, `token ${v}\n`);
+      await ctx.secret(v, "tok");
+      fs.writeSync(out, "after the secret\n");
+      fs.closeSync(out);
+    });
+    expect(fs.readFileSync(path.join(lastFolder(), "server.log"), "utf8")).toBe(
+      "token ‹secret:tok›\nafter the secret\n"
+    );
   });
 
   test("an artifact outside the run folder is left alone, masked in the report, and listed", async () => {

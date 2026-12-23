@@ -79,7 +79,9 @@ export default (
       </Li>
       <Li>
         <strong>Files the om writes.</strong> {ScanRunFolderModule} masks text files in the run
-        folder in place, and searches binary files for every registered value.
+        folder in place, and searches binary files for every registered value. It runs at the end of
+        the run, once the run's processes have stopped: replacing a file a process still writes to
+        would lose what it writes next.
       </Li>
     </List>
 
@@ -99,7 +101,7 @@ export default (
     <P>
       A secret can be registered at any time, through {SecretExport} args, secret prompts, or{" "}
       <code>ctx.secret</code>. When one comes late, the tree clears its cache, masks the history
-      again, rewrites the raw log and the text files on disk, and tells the supervisor through{" "}
+      again, rewrites the raw log and the snapshots on disk, and tells the supervisor through{" "}
       {SupervisorExport}. So anything that keeps its own copy of log entries must handle that
       rewrite and swap the old lines for the new ones, as {RunModelModule} and {McpRunsModule} do.
     </P>

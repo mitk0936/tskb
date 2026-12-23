@@ -440,7 +440,7 @@ om("deploy")
 
 - **`secret(schema)`** marks an arg, at any depth, in an om's or an action's args. Its value is registered before the args are recorded, so the `main.log` header and `result.json` show `‹secret:deployKey›`. When an om has to ask for it, the prompt is a secret one, and the [skill file](#skill-file) tells an assistant not to pass it.
 - **`prompt({ secret: true })`** registers the answer before anything is logged, and logs `‹secret:prompt› (input)` instead. A bare terminal doesn't echo what is typed, the interactive picker shows a dot per character, and the default isn't shown. An assistant is never asked: over MCP the prompt takes its default and the log says why.
-- **`ctx.secret(value, label?)`**, on both the action and the om context, registers a value at runtime. It is for the common case where a value is printed before anyone knows it is secret, like a login step that logs its response. Before it resolves, the value is taken back out of everything already recorded: the run's history, `raw.jsonl` on disk, earlier snapshots, text files in the run folder, and the lines the terminal app and the MCP server already hold. Call it inside the action that gets the value, before you log or return it, and await it.
+- **`ctx.secret(value, label?)`**, on both the action and the om context, registers a value at runtime. It is for the common case where a value is printed before anyone knows it is secret, like a login step that logs its response. Before it resolves, the value is taken back out of everything already recorded: the run's history, `raw.jsonl` on disk, earlier snapshots, and the lines the terminal app and the MCP server already hold. Files the om wrote into the run folder are masked when the run ends. Call it inside the action that gets the value, before you log or return it, and await it.
 
 ### Files in the run folder
 
@@ -448,7 +448,7 @@ The run folder is the record, so every file in it is in scope, whether you regis
 
 - **Text files** are redacted in place, line by line, so a big log doesn't have to fit in memory. JSON and HAR files also get the key-name layer.
 - **Binary files** are searched for every registered value and its encoded forms. A hit is flagged in the summary and the report, and the file is not changed. Compressed archives (`.zip`, `.gz`, a Playwright `trace.zip`) are listed as unscanned, because a byte search can't see inside them.
-- Files are scanned when registered with `ctx.artifact`, after a `ctx.secret`, and at the end of the run.
+- Files are scanned at the end of the run, after its processes have stopped. Never earlier: replacing a file that a process still writes to, such as a server's redirected output, would lose what it writes next.
 - **Files outside the run folder** are never changed. When one is a registered artifact, its copy in the report is masked, and the summary lists it as outside.
 - **omkit's own files** (`raw.jsonl`, the node logs, the rollups, `result.json`, `report.html`, snapshots) are written already masked, and searched once more at the end of every run. A hit means omkit missed a path: the run fails with `redaction missed a registered secret in FILE (LABEL)` and the value is taken out.
 
@@ -510,7 +510,7 @@ With `strict: true` in the config, or `OMKIT_REDACT=strict` in the environment, 
 - The end-of-run search skips a value that also appears in what omkit writes about the run itself: its paths, the om's name, node ids, descriptions and schemas. A common word such as `postgres` can be all of these; it is still masked in the run's data.
 - Files outside the run folder are not changed; only the report's copy of a registered one is masked.
 - Binary files are flagged, not redacted, and archives are not looked inside.
-- A file still being written when it is scanned is scanned again at the end of the run; one written after the run ends is not scanned at all.
+- Until the run ends, files the om wrote hold what was written into them. A run killed before it ends leaves them that way, and a file written after the run ends is not scanned.
 - The person at the terminal may see a secret in the raw output of a crash: the supervisor keeps a child's last 8 KB of output for crash messages. That text is shown, not recorded.
 
 ## Batteries (`omkit/actions`)

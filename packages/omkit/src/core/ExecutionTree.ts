@@ -284,13 +284,12 @@ export class ExecutionTree {
     for (const file of this.snapshotStore.files()) {
       await rewriteTextFile(file, (line) => this.redactor.scrub(line));
     }
-    await this.runFiles.rescanText();
+    // Files the om wrote wait for finalize: a process may still be writing to them.
   }
 
-  /** `ctx.artifact`: scan the file now if it is there; finalize scans it again either way. */
+  /** `ctx.artifact`: an artifact outside the run folder is listed; inside it, finalize scans it. */
   private noteArtifact(file: string): void {
-    const scan = this.runFiles.artifact(file);
-    if (scan) void this.queueDisk(scan).catch(() => {});
+    this.runFiles.artifact(file);
   }
 
   /** A redacted projection, made once per key (see {@link projected}). */

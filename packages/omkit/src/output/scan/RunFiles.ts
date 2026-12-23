@@ -1,6 +1,4 @@
-import { access } from "node:fs/promises";
 import path from "node:path";
-import { isArchive, isTextMime, mimeOf } from "../../foundation/mime.ts";
 import type { Redactor } from "../../foundation/Redactor.ts";
 import type { RedactionSummary } from "../writers/views.ts";
 import { rewriteTextFile } from "./rewriteText.ts";
@@ -14,8 +12,13 @@ export interface SecretHit {
 
 /**
  * The files of one run folder, as far as secrets go. Files an om writes (artifacts or not) are
- * redacted in place, or flagged when binary; omkit's own files are written redacted, so they
- * are only searched — the canary — and a hit there means a path omkit missed.
+ * redacted in place at finalize, once the run's processes have stopped, or flagged when binary;
+ * omkit's own files are written redacted, so they are only searched — the canary — and a hit
+ * there means a path omkit missed.
+ *
+ * Never earlier: a rewrite replaces the file with a new one, and a process still writing to it
+ * (a server's output redirected into the run folder) would go on writing to the old one, which
+ * on Linux and macOS is gone — everything it wrote afterwards would be lost.
  *
  * What it found becomes `result.json`'s `redactions.files`, relative paths with `/`.
  */
@@ -32,28 +35,10 @@ export class RunFiles {
 
   /**
    * A file registered with `ctx.artifact`. Outside the run folder it is listed and never
-   * touched; inside it, the scan to run (by the caller, in turn with its other disk work)
-   * is returned — `undefined` for omkit's own files, which the canary covers.
+   * touched; inside it, finalize scans it with every other file the om left.
    */
-  artifact(file: string): (() => Promise<void>) | undefined {
-    if (!this.inside(file)) {
-      this.outside.add(file);
-      return undefined;
-    }
-    if (this.isOwn(file)) return undefined;
-    return async () => {
-      if (await exists(file)) this.note(await scanFiles([file], this.redactor));
-    };
-  }
-
-  /**
-   * After a late `ctx.secret`: the text files already in the folder. Binary files can't be
-   * changed, so searching them waits for finalize.
-   */
-  async rescanText(): Promise<void> {
-    const files = await listFiles(this.folder, (abs) => this.isOwn(abs));
-    const text = files.filter((f) => !isArchive(f) && isTextMime(mimeOf(f)));
-    this.note(await scanFiles(text, this.redactor));
+  artifact(file: string): void {
+    if (!this.inside(file)) this.outside.add(file);
   }
 
   /**
@@ -139,9 +124,3 @@ export class RunFiles {
     return path.relative(this.folder, abs).split(path.sep).join("/");
   }
 }
-
-const exists = (file: string): Promise<boolean> =>
-  access(file).then(
-    () => true,
-    () => false
-  );
