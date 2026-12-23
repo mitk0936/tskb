@@ -82,7 +82,16 @@ function InputPrompt({
       <DockTitle>
         <Question message={spec.message} />
       </DockTitle>
-      <InputBox value={text} placeholder={spec.default ? `default: ${spec.default}` : undefined} />
+      <InputBox
+        value={spec.secret ? "•".repeat([...text].length) : text}
+        placeholder={
+          spec.default
+            ? spec.secret
+              ? "enter for the default"
+              : `default: ${spec.default}`
+            : undefined
+        }
+      />
       <DockHint>{hint}</DockHint>
     </Box>
   );

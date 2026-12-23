@@ -19,6 +19,7 @@ export const fixtureFiles = [
   "oms/waits.ts",
   "oms/stack.ts",
   "oms/asks.ts",
+  "oms/asks-secret.ts",
   "actions/seed.ts",
 ].map((f) => path.join(fixtureDir, f));
 

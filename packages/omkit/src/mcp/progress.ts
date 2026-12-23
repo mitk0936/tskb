@@ -97,6 +97,11 @@ export function attachElicitation(server: McpServer, session: RunSession): void 
   });
 
   session.on("prompt", (request: PromptRequest) => {
+    // A secret is never asked of an assistant: the run takes its default, and says why.
+    if (request.spec.secret) {
+      session.answer(request.id, request.spec.default, "secret-not-elicited");
+      return;
+    }
     const controller = new AbortController();
     pending.set(request.id, controller);
     void (async () => {

@@ -12,6 +12,11 @@ export interface PromptSpec {
   choices?: { label: string; value: string }[];
   /** A one-line type sketch shown with the message — set for `multiline` JSON prompts. */
   hint?: string;
+  /**
+   * The answer is a secret: a frontend hides what is typed (and the default), and an assistant
+   * is never asked — the MCP side answers with the default, `via: "secret-not-elicited"`.
+   */
+  secret?: boolean;
 }
 
 // child → supervisor
