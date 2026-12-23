@@ -29,7 +29,7 @@ declare global {
       }>;
 
       "omkit.client.discovery": Module<{
-        desc: "Static scan that finds runnable oms and inspectable actions from a project's tsconfig; degrades to warnings on type errors.";
+        desc: "Static scan that finds runnable oms and inspectable actions in the files a project's tsconfig lists, from their syntax alone: no program, no imports followed, no type-check.";
         type: typeof import("packages/omkit/src/client/discovery.js");
       }>;
 

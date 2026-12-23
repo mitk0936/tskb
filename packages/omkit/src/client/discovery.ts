@@ -7,7 +7,6 @@ import { fsSafe } from "../foundation/fsSafe.ts";
 import { canonicalPath } from "../foundation/canonicalPath.ts";
 import { tsxLoader } from "./runner.ts";
 import { chainRoot, detailsOf, importedNames, outlineBody, summaryOf } from "./outline.ts";
-import { checkedProgram } from "./tsCache.ts";
 import type { OmRegistrationMessage } from "../core/discovery-mode.ts";
 import type { ActionsMessage, ScanMessage } from "./discover-child.ts";
 import type {
@@ -27,31 +26,40 @@ interface OmkitNames {
 
 /**
  * Statically scan the project described by `tsconfigPath` for runnable oms and inspectable
- * actions. Type errors in the user's oms/actions degrade to `warnings` (an editor-in-progress
- * project stays useful), but a **fatal config problem** — a missing, unparseable, or invalid
- * tsconfig — throws, so the CLI crashes visibly instead of silently returning an empty project.
+ * actions, from each file's syntax alone.
+ *
+ * Reads exactly the files the config lists, in the order it lists them, and parses each one on
+ * its own: no program is built, no import is followed, nothing is type-checked. Everything this
+ * returns — `om("name")`, `action("name")`, `.describe`, `.ref`, `.emits`, the call outline — is
+ * in the syntax tree, so a project whose oms import half of another repo lists as fast as its
+ * own files parse. The flip side: an om with a type error or a missing import is listed like any
+ * other, and nothing here mentions the error. `omkit check` is the one place that reports them.
+ *
+ * A **fatal config problem** — a missing, unparseable, or invalid tsconfig — throws, so the CLI
+ * crashes visibly instead of silently returning an empty project.
  */
 export function discover(tsconfigPath: string): Registry {
   const oms: DiscoveredOm[] = [];
   const actions: DiscoveredAction[] = [];
-  const warnings: string[] = [];
+  const { parsed, warnings } = loadProject(tsconfigPath);
 
-  const { parsed, warnings: configWarnings } = loadProject(tsconfigPath);
-  warnings.push(...configWarnings);
-  const checked = checkedProgram(parsed, tsconfigPath);
-  const program = checked.program;
-  const fileSet = new Set(parsed.fileNames.map((f) => canonical(f)));
+  for (const fileName of parsed.fileNames) {
+    const text = ts.sys.readFile(fileName);
+    if (text === undefined) {
+      warnings.push(`could not read ${fileName}`);
+      continue;
+    }
+    // JSDoc carries nothing discovery reads, so skip parsing it.
+    const sf = ts.createSourceFile(fileName, text, {
+      languageVersion: ts.ScriptTarget.Latest,
+      jsDocParsingMode: ts.JSDocParsingMode.ParseNone,
+    });
 
-  for (const sf of program.getSourceFiles()) {
-    if (!fileSet.has(canonical(sf.fileName))) continue;
-
-    // TypeScript hands back its own spelling of the path — on Windows it lowercases the drive
-    // letter — and every consumer downstream keys on this string: the discovery fork imports
-    // it, `omHash` hashes it, and Node caches modules by it. Canonicalise once here so the
-    // whole chain agrees with the filesystem, and with the paths a real run reports.
-    const file = canonicalPath(sf.fileName);
-
-    for (const d of checked.semanticDiagnostics(sf)) warnings.push(formatDiagnostic(d));
+    // TypeScript hands back its own spelling of the path (forward slashes on Windows), and
+    // every consumer downstream keys on this string: the discovery fork imports it, `omHash`
+    // hashes it, and Node caches modules by it. Canonicalise once here so the whole chain
+    // agrees with the filesystem, and with the paths a real run reports.
+    const file = canonicalPath(fileName);
 
     const names = omkitImports(sf);
     const outlines = outlinesIn(sf, names.om, importedNames(sf));
@@ -99,7 +107,6 @@ export function discover(tsconfigPath: string): Registry {
     }
   }
 
-  checked.save();
   return { oms, actions, warnings };
 }
 
@@ -254,15 +261,16 @@ export async function discoverRegistrations(
  * or a config-level error (bad compilerOptions, an unresolvable `extends`). The benign "no inputs
  * found" (TS18003) is not fatal: an empty-but-valid project comes back as a warning instead.
  *
- * Parses against an absolute base dir so `parsed.fileNames` are absolute — otherwise root files
- * stay relative while imported files (an action pulled in by an om) resolve absolute, and the two
- * never match in the caller's `fileSet`.
+ * Parses against an absolute base dir so `parsed.fileNames` are absolute whatever the working
+ * directory, and so is every `file` discovery reports from them.
  */
 function loadProject(tsconfigPath: string): { parsed: ts.ParsedCommandLine; warnings: string[] } {
   const flatten = (d: ts.Diagnostic): string =>
     ts.flattenDiagnosticMessageText(d.messageText, "\n");
 
-  const configFile = ts.readConfigFile(tsconfigPath, ts.sys.readFile);
+  // TypeScript wants its own forward-slashed spelling here: given a Windows path, a syntax error
+  // in the file trips an internal assertion ("Debug Failure") instead of coming back as `error`.
+  const configFile = ts.readConfigFile(tsconfigPath.replace(/\\/g, "/"), ts.sys.readFile);
   if (configFile.error)
     throw new Error(`could not read ${tsconfigPath}: ${flatten(configFile.error)}`);
 
@@ -343,25 +351,6 @@ function isExported(stmt: ts.VariableStatement): boolean {
   return Boolean(stmt.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword));
 }
 
-/**
- * A canonical key for a file path. TypeScript resolves relative imports with a different
- * drive-letter case than the tsconfig `include` glob does on Windows, so a plain
- * `path.normalize` comparison misses files reached both ways. Fold case where the OS does.
- */
-function canonical(file: string): string {
-  const normalized = path.normalize(file);
-  return ts.sys.useCaseSensitiveFileNames ? normalized : normalized.toLowerCase();
-}
-
 function lineOf(sf: ts.SourceFile, node: ts.Node): number {
   return sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
-}
-
-function formatDiagnostic(d: ts.Diagnostic): string {
-  const message = ts.flattenDiagnosticMessageText(d.messageText, "\n");
-  if (d.file && d.start !== undefined) {
-    const { line } = d.file.getLineAndCharacterOfPosition(d.start);
-    return `${path.basename(d.file.fileName)}:${line + 1} ${message}`;
-  }
-  return message;
 }

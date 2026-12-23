@@ -6,15 +6,16 @@ import { createHash } from "node:crypto";
 import { canonicalPath } from "../foundation/canonicalPath.ts";
 
 /**
- * A type-checking view of the project that remembers the last check. Discovery and
- * `omkit check` both build a full program and ask for every om/action file's semantic
- * diagnostics; this keeps TypeScript's incremental state in a `.tsbuildinfo` file between
- * processes, so a file whose content (and dependencies) didn't change isn't checked again.
+ * A type-checking view of the project that remembers the last check, for `omkit check` (discovery
+ * reads syntax only and never comes here). It keeps TypeScript's incremental state in a
+ * `.tsbuildinfo` file between processes, so a file whose content (and dependencies) didn't change
+ * isn't checked again.
  *
- * The program itself is still rebuilt every time — the saving is the checker's work, which
- * grows with the project's own files. The cache is best-effort throughout: a missing,
- * stale, or unwritable file only costs a full check, never a wrong answer (TypeScript
- * validates the stored state against each file's content hash).
+ * Only the project's own files — the ones its tsconfig lists — are checked; the files they import
+ * are loaded for their types, never checked for errors of their own. The program itself is still
+ * rebuilt every time, so a check with nothing changed costs what loading the files costs. The
+ * cache is best-effort throughout: a missing, stale, or unwritable file only costs a full check,
+ * never a wrong answer (TypeScript validates the stored state against each file's content hash).
  */
 export interface CheckedProgram {
   readonly program: ts.Program;
@@ -22,6 +23,16 @@ export interface CheckedProgram {
   semanticDiagnostics(sf: ts.SourceFile): readonly ts.Diagnostic[];
   /** Persist what this check learned. Never throws. */
   save(): void;
+}
+
+/**
+ * A key that matches a project file however its path is spelled. TypeScript writes paths with
+ * forward slashes and its own drive-letter case, so a plain comparison misses a file reached two
+ * ways on Windows. Fold case where the OS does.
+ */
+export function fileKey(file: string): string {
+  const normalized = path.normalize(file);
+  return ts.sys.useCaseSensitiveFileNames ? normalized : normalized.toLowerCase();
 }
 
 export function checkedProgram(parsed: ts.ParsedCommandLine, tsconfigPath: string): CheckedProgram {
@@ -48,6 +59,7 @@ export function checkedProgram(parsed: ts.ParsedCommandLine, tsconfigPath: strin
     fs.rmSync(file, { force: true });
     return uncached(parsed);
   }
+  settle(builder, new Set(parsed.fileNames.map(fileKey)));
   return {
     program: builder.getProgram(),
     semanticDiagnostics: (sf) => builder.getSemanticDiagnostics(sf),
@@ -60,6 +72,28 @@ export function checkedProgram(parsed: ts.ParsedCommandLine, tsconfigPath: strin
       }
     },
   };
+}
+
+/**
+ * Work through every file TypeScript counts as affected by a change, so the build info saved
+ * afterwards lists none of them as changed.
+ *
+ * Asking for one file's diagnostics checks that file but leaves TypeScript's list of changed files
+ * as it was. Saved like that, the next check starts with every file still listed as changed and
+ * does all the work again, and it can answer from a stale cache: a project file whose import was
+ * fixed keeps the error it had. Walking the affected files is what empties the list, and it also
+ * invalidates the files that import a changed one.
+ *
+ * Files the project doesn't own are walked but not checked. Their errors are never reported, and
+ * checking them would make a first check several times slower in a project that imports another
+ * repo's sources. A project file that imports one of them is still re-checked when it changes:
+ * TypeScript marks the importer affected either way.
+ */
+function settle(builder: ts.EmitAndSemanticDiagnosticsBuilderProgram, own: Set<string>): void {
+  const notOwn = (sf: ts.SourceFile): boolean => !own.has(fileKey(sf.fileName));
+  while (builder.getSemanticDiagnosticsOfNextAffectedFile(undefined, notOwn)) {
+    // each call checks the next affected project file; the diagnostics are cached for later
+  }
 }
 
 function uncached(parsed: ts.ParsedCommandLine): CheckedProgram {

@@ -38,6 +38,18 @@ afterEach(() => {
 const write = (body: string): void => fs.writeFileSync(path.join(project, "oms", "a.ts"), body);
 const check = (): number => runCheck(path.join(project, "tsconfig.omkit.json")).length;
 
+/** Write a file outside the include: imported by the project, but not one of its own files. */
+const writeLib = (name: string, body: string): void => {
+  fs.mkdirSync(path.join(project, "lib"), { recursive: true });
+  fs.writeFileSync(path.join(project, "lib", name), body);
+};
+
+/** The files the saved build info still lists as changed: what the next check must look at again. */
+const stillChanged = (): unknown[] => {
+  const file = buildInfoFile(path.join(project, "tsconfig.omkit.json"))!;
+  return JSON.parse(fs.readFileSync(file, "utf8")).changeFileSet ?? [];
+};
+
 describe("persistent type-check cache", () => {
   test("a check leaves build info behind, keyed to the project", () => {
     write("export const n: number = 1;\n");
@@ -55,6 +67,41 @@ describe("persistent type-check cache", () => {
     expect(check()).toBe(0);
     write("export const n: number = 'again';\n");
     expect(check()).toBe(1);
+  });
+
+  test("a second check with nothing changed has nothing left to re-check", () => {
+    writeLib("shape.ts", "export const shape: number = 1;\n");
+    write('import { shape } from "../lib/shape";\nexport const n: number = shape;\n');
+    check();
+    expect(stillChanged()).toEqual([]);
+    check();
+    expect(stillChanged()).toEqual([]);
+  });
+
+  test("an imported file that changes re-checks the files that import it", () => {
+    writeLib("shape.ts", "export const shape: number = 1;\n");
+    write('import { shape } from "../lib/shape";\nexport const n: number = shape;\n');
+    expect(check()).toBe(0);
+    writeLib("shape.ts", 'export const shape: string = "now a string";\n');
+    expect(check()).toBe(1);
+    writeLib("shape.ts", "export const shape: number = 2;\n");
+    expect(check()).toBe(0);
+  });
+
+  test("a change two imports away still reaches the project's file", () => {
+    writeLib("shape.ts", "export const shape: number = 1;\n");
+    writeLib("middle.ts", 'export { shape } from "./shape";\n');
+    write('import { shape } from "../lib/middle";\nexport const n: number = shape;\n');
+    expect(check()).toBe(0);
+    writeLib("shape.ts", 'export const shape: string = "now a string";\n');
+    expect(check()).toBe(1);
+  });
+
+  test("reports only the project's own files, not the files it imports", () => {
+    writeLib("shape.ts", "export const shape: number = 'not checked here';\n");
+    write('import { shape } from "../lib/shape";\nexport const n: number = shape;\n');
+    expect(check()).toBe(0);
+    expect(check()).toBe(0);
   });
 
   test("OMKIT_NO_CACHE=1 checks without writing anything", () => {
