@@ -9,6 +9,15 @@ import { command, pollUntil, prompt } from "omkit/actions";
 const repoRoot = path.resolve(import.meta.dirname, "../../");
 
 /**
+ * Tell the person running the release what happened. omkit captures console output into the run
+ * log and shows only milestones in the terminal, so write the message to both.
+ */
+function tell(message: string): void {
+  console.log(message);
+  process.stdout.write(`\n${message}\n\n`);
+}
+
+/**
  * What a release run lets you vary from outside. Supply as JSON, e.g.
  * OMKIT_ARGS='{"dryRun":true}'.
  */
@@ -115,24 +124,33 @@ async function showLink(what: string, url: string, done: Promise<unknown>): Prom
 om("release:publish")
   .describe({
     summary:
-      "Ships the release PR that release-please keeps open: shows what it releases, merges it, then follows the GitHub workflow that publishes tskb and omkit to npm.",
-    needs:
-      "The GitHub CLI (gh), logged in as a repo admin. You approve the npm environment in the browser when the run asks.",
+      "Ships the open release PR: shows what it releases, asks you to confirm, merges it, and follows the GitHub workflow that publishes tskb and omkit to npm. A shortcut for your part of a release; the release itself runs on GitHub.",
+    needs: [
+      "The GitHub CLI (gh), signed in as the repo owner. It merges with the admin bypass, because the release PR never gets the required checks.",
+      "An open release PR. release-please opens one when a feat, fix or perf commit that changes a package lands on main; with none open, the run says so and stops.",
+    ],
     sideEffects:
-      "Merges the release PR. Its workflow then creates the git tags and GitHub Releases and publishes the packages to npm.",
+      "Merges the release PR. Its workflow then tags each package, creates the GitHub Releases and, once you approve the npm environment at the link the run shows, publishes to npm.",
+    local:
+      "Nothing local is used: any branch or working tree is fine, and nothing is built or published from your machine. Pull main afterwards to get the version bumps.",
+    byHand:
+      "Merge the PR labelled 'autorelease: pending' on GitHub, ticking bypass rules, then approve the npm environment on the release run in the Actions tab.",
+    docs: "docs/src/repo/release.tskb.tsx",
   })
   // Deliberately no .mcp(): releasing is for a person at the terminal, not an assistant.
   .args(releaseArgs)
   .run(async ({ snapshot }, { dryRun }) => {
     const pr = await findReleasePr().tag("Find the open release PR").result;
     if (!pr) {
-      console.log("No release PR is open; merge a feat or fix PR first.");
+      tell(
+        "Nothing to release: no release PR is open. release-please opens one when a feat, fix or perf commit that changes a package lands on main."
+      );
       return;
     }
 
     const summary = `${pr.title} (#${pr.number})\n${pr.url}\n\n${pr.body}`;
     if (dryRun) {
-      console.log(`Would release:\n${summary}`);
+      tell(`Would release:\n${summary}`);
       await snapshot("release-pr", pr);
       return;
     }
@@ -148,7 +166,7 @@ om("release:publish")
       timeoutMs: 0,
     }).result;
     if (go !== "yes") {
-      console.log("Left the release PR open.");
+      tell("Left the release PR open.");
       return;
     }
 
@@ -201,7 +219,7 @@ om("release:publish")
 
     const released = await releasesSince(mergedAt).tag("List the new releases").result;
     await snapshot("released", released);
-    console.log(
+    tell(
       released.length
         ? `Released ${released.map((r) => r.tag).join(", ")}.`
         : "The workflow succeeded, but no new GitHub Release was found."
