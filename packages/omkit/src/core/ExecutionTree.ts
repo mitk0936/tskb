@@ -224,13 +224,12 @@ export class ExecutionTree {
 
   /** Named in the log, never shown: the value is what must stay out. */
   private warnShort(label: string): void {
-    this.store.append({
-      nodeId: "run",
-      path: "run",
-      level: "run",
-      source: "redaction",
-      message: `secret "${label}" is shorter than 6 characters and was not registered`,
-    });
+    this.redactionWarning(`secret "${label}" is shorter than 6 characters and was not registered`);
+  }
+
+  /** A run-level line about redaction — a secret that could not be registered, and why. */
+  redactionWarning(message: string): void {
+    this.store.append({ nodeId: "run", path: "run", level: "run", source: "redaction", message });
   }
 
   /**

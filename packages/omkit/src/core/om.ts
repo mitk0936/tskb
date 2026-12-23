@@ -3,6 +3,7 @@ import { callerSite, siteFile } from "../foundation/callsite.ts";
 import { describeSchema, isDiscovering, reportOm } from "./discovery-mode.ts";
 import { activeSupervisor } from "./interaction.ts";
 import { jsonAnswerComplete, resolveArgs, type AskSpec } from "./args.ts";
+import { schemaSecretFields } from "./secretArg.ts";
 import { OPAQUE } from "./schema-hint.ts";
 import { normalizeDescription } from "./description.ts";
 import { loadProjectConfig } from "./loadProjectConfig.ts";
@@ -242,6 +243,7 @@ class ArgsBuilder<S extends ZodTypeLike> implements OmBuilderArgs<S> {
           interactive: isInteractive(),
           ask: askForArg,
         })) as InferSchema<S>;
+        await registerSecretArgs(this.schema, args);
         ExecutionTree.current?.setRootArgs(args);
         return body(ctx, args);
       },
@@ -249,6 +251,21 @@ class ArgsBuilder<S extends ZodTypeLike> implements OmBuilderArgs<S> {
       // inside the body. Discovery never reaches that body, so it converts the schema here.
       this.schema
     );
+  }
+}
+
+/**
+ * Register every `secret()` field's value before the args are recorded or the body sees them.
+ * Only a string can be a secret value; any other value is named in a warning and left as is.
+ */
+async function registerSecretArgs(schema: ZodTypeLike, args: unknown): Promise<void> {
+  const tree = ExecutionTree.current;
+  if (!tree || typeof args !== "object" || args === null) return;
+  for (const field of schemaSecretFields(schema)) {
+    const value = (args as Record<string, unknown>)[field];
+    if (value === undefined) continue;
+    if (typeof value === "string") await tree.registerSecret(value, field);
+    else tree.redactionWarning(`secret arg "${field}" is not a string and was not registered`);
   }
 }
 
@@ -292,6 +309,7 @@ async function askForArg(spec: AskSpec): Promise<string> {
     return prompt({
       kind: "multiline",
       message: `${spec.path} — JSON`,
+      secret: spec.secret,
       // No sketch means `shapeHint` could not express the shape; a placeholder would tell
       // the user nothing about what to type, so the schema itself goes in its place.
       hint: spec.hint ?? JSON.stringify(spec.jsonSchema),
@@ -304,7 +322,11 @@ async function askForArg(spec: AskSpec): Promise<string> {
     }).result;
   }
   // One line has no room for a raw schema, so an unsketchable scalar shows the placeholder.
-  return prompt({ message: `${spec.path} (${spec.hint ?? OPAQUE})`, timeoutMs: 120_000 }).result;
+  return prompt({
+    message: `${spec.path} (${spec.hint ?? OPAQUE})`,
+    secret: spec.secret,
+    timeoutMs: 120_000,
+  }).result;
 }
 
 /**

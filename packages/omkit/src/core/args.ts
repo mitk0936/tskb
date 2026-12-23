@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import type { z } from "zod";
 import { toJsonSchema, type JsonSchema } from "./schema-json.ts";
 import { shapeHint } from "./schema-hint.ts";
+import { SECRET_FLAG } from "./secretArg.ts";
 
 /** Thrown when args cannot be resolved and nobody can be asked. */
 export class MissingArgsError extends Error {
@@ -32,6 +33,8 @@ export interface AskSpec {
   readonly hint: string | undefined;
   /** The field's JSON Schema, for printing when there is no hint. */
   readonly jsonSchema: JsonSchema;
+  /** Marked with `secret()`: ask for it with a secret prompt. */
+  readonly secret: boolean;
 }
 
 export interface ResolveOptions {
@@ -91,6 +94,7 @@ export async function resolveArgs(schema: z.ZodType, opts: ResolveOptions): Prom
         kind,
         hint: shapeHint(fieldSchema),
         jsonSchema: fieldSchema,
+        secret: fieldSchema[SECRET_FLAG] === true,
       });
       // An empty answer is *no answer*, not a value. The prompt battery resolves an empty
       // line (and a timeout) to its default (""), and `Number("")` is 0 — so coercing here

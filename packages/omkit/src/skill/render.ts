@@ -71,6 +71,8 @@ function howToRun(model: SkillModel): string[] {
     "Arguments travel as one JSON object in `OMKIT_ARGS`. Anything an om declares but does not",
     "receive is filled from the schema's defaults, and only then by asking.",
     "",
+    "A run may ask for a secret, such as a password. An assistant can't answer it: the run uses its default.",
+    "",
     '**MCP — if configured:** `run_om("<name>", { …args })` runs a settling workflow to',
     "completion and returns its verdict — with what it returned as `value` (an action's result",
     "comes back this way). `start_om` starts a long-lived one and returns a run id to poll with",
@@ -134,6 +136,12 @@ function entry(e: SkillEntry, heading: string): string[] {
   lines.push(`- **Defined in:** \`${e.file}\``);
   if (e.kind === "action" && e.exportName) lines.push(`- **Exported as:** \`${e.exportName}\``);
   if (e.argHint) lines.push(`- **Args:** \`${e.argHint}\``);
+  if (e.secretArgs?.length) {
+    const names = e.secretArgs.map((n) => `\`${n}\``).join(", ");
+    lines.push(
+      `- Secret args (${names}): the person running it supplies these when asked. Don't pass them.`
+    );
+  }
   if (e.calls?.length) lines.push(`- **Calls:** ${e.calls.map(renderCall).join(" → ")}`);
   if (e.publishesCapability) {
     lines.push(

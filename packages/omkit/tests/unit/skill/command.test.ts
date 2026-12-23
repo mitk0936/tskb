@@ -72,8 +72,10 @@ describe("skillCommand", () => {
   });
 
   it("omits an om the author did not expose", async () => {
-    await skillCommand(fakeClient({ oms: [om({ name: "secret", mcp: undefined })] }), { root });
-    expect(read()).not.toContain("secret");
+    await skillCommand(fakeClient({ oms: [om({ name: "internal-only", mcp: undefined })] }), {
+      root,
+    });
+    expect(read()).not.toContain("internal-only");
   });
 
   it("gives a fresh file the fallback description", async () => {

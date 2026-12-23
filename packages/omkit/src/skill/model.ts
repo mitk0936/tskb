@@ -1,6 +1,7 @@
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { shapeHint } from "../core/schema-hint.ts";
+import { secretFields } from "../core/secretArg.ts";
 import { DEFAULT_TSCONFIG } from "../client/types.ts";
 import { byNesting } from "../client/order.ts";
 import type { McpMode } from "../core/types.ts";
@@ -32,6 +33,8 @@ export interface SkillEntry {
   readonly argSchema?: JsonSchema;
   /** A concrete, complete `OMKIT_ARGS` value. Absent when no honest one can be built. */
   readonly argExample?: Record<string, unknown>;
+  /** Args marked `secret()`: the person running it supplies them, an assistant never does. */
+  readonly secretArgs?: readonly string[];
   /** The static outline of the body. Absent when the walk found nothing recognisable. */
   readonly calls?: readonly SkillCall[];
   /** Why this entry cannot be called — carried through from discovery, rendered as a warning. */
@@ -176,16 +179,30 @@ function actionEntry(
  * be shaped like — an enum field, whose sketch is `"a" | "b"` rather than `name: type`, is
  * exactly the case that silently produced an empty example.
  */
-type ArgFields = Pick<SkillEntry, "argHint" | "argSchema" | "argExample">;
+type ArgFields = Pick<SkillEntry, "argHint" | "argSchema" | "argExample" | "secretArgs">;
 
 function describeArgs(schema: JsonSchema | undefined): ArgFields {
   if (!schema) return {};
   const hint = shapeHint(schema);
-  const example = argExample(schema);
+  const secrets = secretFields(schema);
+  // A secret has no example value: showing one would teach an assistant to pass it.
+  const example = argExample(withoutFields(schema, secrets));
   return {
     ...(hint === undefined ? { argSchema: schema } : { argHint: hint }),
     ...(example ? { argExample: example } : {}),
+    ...(secrets.length > 0 ? { secretArgs: secrets } : {}),
   };
+}
+
+/** `schema` minus the named top-level properties, required or not. */
+function withoutFields(schema: JsonSchema, names: readonly string[]): JsonSchema {
+  if (names.length === 0) return schema;
+  const properties = { ...(schema.properties as Record<string, JsonSchema>) };
+  for (const name of names) delete properties[name];
+  const required = Array.isArray(schema.required)
+    ? (schema.required as string[]).filter((r) => !names.includes(r))
+    : schema.required;
+  return { ...schema, properties, ...(required === undefined ? {} : { required }) };
 }
 
 /**
