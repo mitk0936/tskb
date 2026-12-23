@@ -4,6 +4,9 @@ import { fsSafe } from "../foundation/fsSafe.ts";
 import { siteFile } from "../foundation/callsite.ts";
 import { defer, type Deferred } from "../foundation/Deferred.ts";
 import { LogStore } from "../output/log/LogStore.ts";
+import { Redactor } from "../foundation/Redactor.ts";
+import { secretEnv } from "../foundation/secretEnv.ts";
+import type { OmkitProjectConfig } from "../foundation/projectConfig.ts";
 import { RunFolder } from "../output/folder/RunFolder.ts";
 import { RawStream } from "../output/log/RawStream.ts";
 import { SnapshotStore } from "../output/snapshot/SnapshotStore.ts";
@@ -21,6 +24,7 @@ import type {
   NodeView,
   ProofEvidenceView,
   ProofView,
+  RedactionSummary,
   RunMap,
   RunView,
 } from "../output/writers/views.ts";
@@ -69,7 +73,9 @@ export class ExecutionTree {
     ExecutionTree.current = null;
   }
 
-  readonly store = new LogStore();
+  /** Keeps secrets out of everything below: every entry and every projection pass through it. */
+  readonly redactor: Redactor;
+  readonly store: LogStore;
   readonly folder: RunFolder;
   readonly root: ActionRun;
   /** The om's name, as given to `om(name)`. */
@@ -120,6 +126,15 @@ export class ExecutionTree {
   // instead and projected onto the root by `nodeView`.
   private rootArgs: readonly unknown[] = [];
   private readonly faults: Array<{ action: string; error: string }> = [];
+  /** `redaction.strict` or `OMKIT_REDACT=strict`: a token-format hit fails the run. */
+  private readonly strict: boolean;
+  /** Plugins whose failure is already a fault — one each, however often they fail. */
+  private readonly failedPlugins = new Set<string>();
+  /**
+   * Redacted projections, made once: the same node is projected for its log header and for
+   * `result.json`, and redacting it twice would count every replacement twice.
+   */
+  private readonly projected = new Map<string, unknown>();
 
   static graceMs = 5000; // teardown waits this long for nodes to settle, then finalizes anyway
 
@@ -141,8 +156,25 @@ export class ExecutionTree {
     name: string,
     definedAt?: string,
     description?: OmDescription,
-    mcp?: ResolvedMcpExposure
+    mcp?: ResolvedMcpExposure,
+    config: OmkitProjectConfig = {}
   ) {
+    const redaction = config.redaction ?? {};
+    this.redactor = new Redactor({
+      ...(redaction.keys ? { keys: redaction.keys } : {}),
+      ...(redaction.patterns === undefined ? {} : { patterns: redaction.patterns }),
+      ...(config.plugins ? { plugins: config.plugins } : {}),
+      onPluginFailure: (plugin, error) => {
+        if (this.failedPlugins.has(plugin)) return;
+        this.failedPlugins.add(plugin);
+        this.recordFault("redaction", `redaction plugin "${plugin}" threw: ${error.message}`);
+      },
+    });
+    this.strict = redaction.strict === true || process.env.OMKIT_REDACT === "strict";
+    this.store = new LogStore(this.redactor);
+    for (const { name: envName, value } of secretEnv(process.env, redaction.env)) {
+      this.registerQuietly(value, envName);
+    }
     this.name = name;
     this.description = description;
     this.mcp = mcp;
@@ -170,6 +202,28 @@ export class ExecutionTree {
     ExecutionTree.last = this;
   }
 
+  /**
+   * Register a value known before the run has anything to scrub — an env var. A value too
+   * short to mask is named in the log, never shown.
+   */
+  private registerQuietly(value: string, label: string): void {
+    if (this.redactor.register(value, label) === "too-short") {
+      this.store.append({
+        nodeId: "run",
+        path: "run",
+        level: "run",
+        source: "redaction",
+        message: `secret "${label}" is shorter than 6 characters and was not registered`,
+      });
+    }
+  }
+
+  /** A redacted projection, made once per key (see {@link projected}). */
+  private once<T>(key: string, make: () => T): T {
+    if (!this.projected.has(key)) this.projected.set(key, make());
+    return this.projected.get(key) as T;
+  }
+
   /** Record the run's resolved args, so the root's log header reports them. */
   setRootArgs(args: unknown): void {
     this.rootArgs = [args];
@@ -182,11 +236,14 @@ export class ExecutionTree {
     }
     const parent = currentNode.getStore() ?? this.root;
     const uuid = newUuid();
-    const id = makeId(spec.name, uuid);
+    // Masked before the id is made: a node's id names its log file, and a command's name is
+    // its whole command line.
+    const name = this.redactor.text(spec.name, { where: "value" });
+    const id = makeId(name, uuid);
     const nodePath = `${parent.path}/${id}`;
     const node = new ActionRun({
       ...this.nodeDeps(),
-      name: spec.name,
+      name,
       definedAt: spec.definedAt,
       uuid,
       id,
@@ -227,6 +284,7 @@ export class ExecutionTree {
   private nodeDeps(): {
     store: LogStore;
     snapshots: SnapshotStore;
+    redactor: Redactor;
     artifacts: ArtifactStore;
     artifactsFolder: string;
     onAssert: NodeInit["onAssert"];
@@ -236,6 +294,7 @@ export class ExecutionTree {
     return {
       store: this.store,
       snapshots: this.snapshotStore,
+      redactor: this.redactor,
       artifacts: this.artifactStore,
       artifactsFolder: this.folder.path(),
       onAssert: (pass, actionPath, message) => this.recordAssert(pass, actionPath, message),
@@ -501,6 +560,10 @@ export class ExecutionTree {
       await writeRollup(at("proofs.log"), flat, entries, (e) => e.level === "proof");
     }
     // Finding the map's code is best effort — a parser failure must not cost the run its record.
+    // Every projection is made (and any token format in it counted) before strict mode reads
+    // the hits; projections are cached, so the second call only picks up the new faults.
+    this.runView();
+    this.recordStrictFaults();
     const plain = this.runView();
     const run = await withMapCode(plain, this.originalLog).catch((e: unknown) => {
       this.originalLog(mapCodeFailure(e));
@@ -516,6 +579,7 @@ export class ExecutionTree {
         run,
         entries,
         artifacts: this.curatedArtifactsWithNode(),
+        redact: (text, where) => this.redactor.text(text, { where }),
       });
     } catch (e) {
       this.originalLog(
@@ -573,28 +637,50 @@ export class ExecutionTree {
     records: ReadonlyMap<string, NodeRecord> = new Map()
   ): NodeView {
     const { links = [], events = [] } = records.get(node.id) ?? {};
+    const own = this.nodeProjection(node);
     return {
       id: node.id,
       uuid: node.uuid,
-      name: node.name,
+      name: own.name,
       definedAt: node.definedAt,
       ...(node.calledAt === undefined ? {} : { calledAt: node.calledAt }),
       path: node.path,
       parentId: node.parentId,
-      tags: [...node.tags],
-      // The root never has args passed to `run()`; its own are resolved mid-body.
-      args: (node.parentId === null ? this.rootArgs : node.args).map(argView),
+      tags: own.tags,
+      args: own.args,
       status: node.status,
       startedAt: node.startedAt,
       endedAt: node.endedAt,
       duration: node.duration,
       logFile: this.logFile(node.path),
       ...this.metaView(node),
-      ...valueView(node.value),
+      ...own.value,
       ...(links.length ? { links } : {}),
       ...(events.length ? { events } : {}),
       children: node.children.map((child) => this.nodeView(child, records)),
     };
+  }
+
+  /** What a node holds of the run's data — name, tags, args, value — redacted, once. */
+  private nodeProjection(node: ActionRun): {
+    name: string;
+    tags: string[];
+    args: unknown[];
+    value: Pick<NodeView, "value" | "valueNote">;
+  } {
+    return this.once(`node:${node.id}`, () => {
+      const info = { where: "args" as const, nodeId: node.id };
+      const value = valueView(node.value);
+      return {
+        name: this.redactor.text(node.name, { where: "value", nodeId: node.id }),
+        tags: node.tags.map((t) => this.redactor.text(t, { where: "value", nodeId: node.id })),
+        // The root never has args passed to `run()`; its own are resolved mid-body.
+        args: (node.parentId === null ? this.rootArgs : node.args).map((a) =>
+          this.redactor.value(argView(a), info)
+        ),
+        value: this.redactor.value(value, { where: "value", nodeId: node.id }),
+      };
+    });
   }
 
   /**
@@ -622,7 +708,20 @@ export class ExecutionTree {
       ...(meta.mcp === undefined ? {} : { mcp: { ...meta.mcp } }),
       ...(inputSchema === undefined ? {} : { inputSchema }),
       ...("inline" in meta && meta.inline ? { kind: "intent" as const } : {}),
-      ...("proof" in meta && meta.proof ? { kind: "proof" as const, proof: meta.proof } : {}),
+      ...("proof" in meta && meta.proof ? this.proofMeta(node, meta.proof) : {}),
+    };
+  }
+
+  /** A proof node's record — its asserts carry their messages, so it is redacted, once. */
+  private proofMeta(
+    node: ActionRun,
+    proof: NonNullable<NonNullable<ActionRun["meta"]>["proof"]>
+  ): Pick<NodeView, "kind" | "proof"> {
+    return {
+      kind: "proof",
+      proof: this.once(`proof-meta:${node.id}`, () =>
+        this.redactor.leaves(proof, { where: "value", nodeId: node.id })
+      ),
     };
   }
 
@@ -642,7 +741,9 @@ export class ExecutionTree {
   }
 
   private runView(): RunView {
-    const value = serialisable(this.root.value);
+    const value = this.once("root-value", () =>
+      this.redactor.value(serialisable(this.root.value), { where: "value", nodeId: "main" })
+    );
     const map = this.runMap();
     const records = nodeRecords(
       this.store.entries(),
@@ -650,7 +751,9 @@ export class ExecutionTree {
     );
     return {
       ok: this.faults.length === 0,
-      failures: [...this.faults],
+      failures: this.faults.map((f, i) =>
+        this.once(`fault:${i}`, () => this.redactor.leaves(f, { where: "failure" }))
+      ),
       assertions: { passed: this.assertionsPassed, failed: this.assertionsFailed },
       startedAt: this.root.startedAt,
       endedAt: this.root.endedAt,
@@ -659,10 +762,50 @@ export class ExecutionTree {
       root: this.nodeView(this.root, records),
       artifacts: this.curatedArtifacts(),
       trajectories: [...this.trajectories.values()],
-      proofs: [...this.proofs],
+      proofs: this.proofs.map((p, i) =>
+        this.once(`proof:${i}`, () => this.redactor.leaves(p, { where: "value" }))
+      ),
       ...(map === undefined ? {} : { map }),
       ...(value === undefined ? {} : { value }),
+      redactions: this.redactionSummary(),
     };
+  }
+
+  /** The `redactions` block of `result.json`: counts and sites, never values. */
+  private redactionSummary(): RedactionSummary {
+    const { known, keys, patterns, plugins, patternHits } = this.redactor.counts();
+    return {
+      known,
+      keys,
+      patterns,
+      plugins,
+      patternHits,
+      files: { redacted: [], flagged: [], unscanned: [], outside: [] },
+    };
+  }
+
+  /**
+   * In strict mode, a token format matching anywhere fails the run: something reached the
+   * record that nobody registered. One fault per rule, naming where it first matched.
+   */
+  private recordStrictFaults(): void {
+    if (!this.strict) return;
+    const byRule = new Map<string, { count: number; node?: string; sequence?: number }>();
+    for (const hit of this.redactor.counts().patternHits) {
+      const seen = byRule.get(hit.rule);
+      if (seen) seen.count++;
+      else byRule.set(hit.rule, { count: 1, node: hit.node, sequence: hit.sequence });
+    }
+    for (const [rule, { count, node, sequence }] of byRule) {
+      const where =
+        node === undefined
+          ? ""
+          : ` (first in ${node}${sequence === undefined ? "" : ` at sequence ${sequence}`})`;
+      this.recordFault(
+        "redaction",
+        `strict: pattern rule ${rule} matched ${count} time(s)${where} — register the value with ctx.secret() or mark it with secret(...)`
+      );
+    }
   }
 
   /**
@@ -687,14 +830,20 @@ export class ExecutionTree {
   /** {@link curatedArtifacts}, each still carrying the node that registered it (for the report). */
   private curatedArtifactsWithNode(): Array<ArtifactView & { nodeId: string }> {
     const byKey = new Map<string, ArtifactView & { nodeId: string }>();
-    for (const { name, file, description, mime, nodeId } of this.artifactStore.all()) {
-      byKey.set(`${nodeId}\0${name}`, {
-        name,
-        file,
-        mime,
-        ...(description === undefined ? {} : { description }),
-        nodeId,
-      });
+    const clean = (text: string): string => this.redactor.text(text, { where: "value" });
+    for (const [i, { name, file, description, mime, nodeId }] of this.artifactStore
+      .all()
+      .entries()) {
+      byKey.set(
+        `${nodeId}\0${name}`,
+        this.once(`artifact:${i}`, () => ({
+          name: clean(name),
+          file: clean(file),
+          mime,
+          ...(description === undefined ? {} : { description: clean(description) }),
+          nodeId,
+        }))
+      );
     }
     return [...byKey.values()];
   }

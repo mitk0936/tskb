@@ -47,6 +47,11 @@ export interface ReportInput {
   readonly entries: readonly LogEntry[];
   /** The curated artifacts, as in `run.artifacts`, with the node that registered each. */
   readonly artifacts: ReadonlyArray<ArtifactView & { readonly nodeId: string }>;
+  /**
+   * Masks secrets in what the page copies from outside the record: source excerpts and the
+   * text of artifacts. Applied line by line, so excerpt line numbers still hold.
+   */
+  readonly redact?: (text: string, where: "source" | "file") => string;
 }
 
 /** One file shown in the report: a curated artifact, or an image found in the run folder. */
@@ -98,7 +103,7 @@ export async function writeReport(file: string, input: ReportInput): Promise<voi
     folder: input.folder,
     projectRoot: root,
     sources: definitionSources(input.run.root, root, mapSites),
-    ...(await definitionCode(input.run.root, mapSites)),
+    ...redactCode(await definitionCode(input.run.root, mapSites), input.redact),
     library: librarySites(input.run.root),
     generatedAt: Date.now(),
     run: { ...input.run, root: compactNode(input.run.root, input.folder) },
@@ -188,7 +193,15 @@ async function collectFiles(
         out.push({ ...base, size, asset: id });
       }
     } else if (isText(meta.mime)) {
-      out.push({ ...base, size, ...(await textStart(abs, size)) });
+      const start = await textStart(abs, size);
+      const redact = input.redact;
+      out.push({
+        ...base,
+        size,
+        ...("text" in start && redact
+          ? { ...start, text: byLine(start.text, (l) => redact(l, "file")) }
+          : start),
+      });
     } else {
       out.push({ ...base, size, omitted: "binary" });
     }
@@ -672,6 +685,27 @@ async function walk(dir: string, depth = 0): Promise<string[]> {
     else if (d.isFile()) out.push(abs);
   }
   return out.sort();
+}
+
+/** `text` with `fn` applied to each line; the line count never changes. */
+function byLine(text: string, fn: (line: string) => string): string {
+  return text
+    .split("\n")
+    .map((line) => fn(line))
+    .join("\n");
+}
+
+/** The source excerpts with secrets masked, line by line so their ranges still hold. */
+function redactCode<T extends { modules: Record<string, ModuleCode> }>(
+  found: T,
+  redact: ReportInput["redact"]
+): T {
+  if (!redact) return found;
+  const modules: Record<string, ModuleCode> = {};
+  for (const [key, mod] of Object.entries(found.modules)) {
+    modules[key] = { ...mod, text: byLine(mod.text, (l) => redact(l, "source")) };
+  }
+  return { ...found, modules };
 }
 
 function relTo(folder: string, abs: string): string {

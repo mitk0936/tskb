@@ -1,5 +1,6 @@
 import { AsyncQueue } from "../../foundation/AsyncQueue.ts";
 import type { LogEntry, LogInput, ReadableLog } from "../../foundation/LogEntry.ts";
+import type { Redactor } from "../../foundation/Redactor.ts";
 
 /**
  * The run's single append-only timeline. Owns the run-global `sequence`, keeps the
@@ -13,9 +14,28 @@ export class LogStore implements ReadableLog {
   private readonly subscribers = new Set<AsyncQueue<LogEntry>>();
   private ended = false;
 
-  /** Append one entry; stamps `sequence`/`ts`, retains it, fans it out. */
+  /**
+   * @param redactor  Every entry's `message` and `source` pass through it before the entry is
+   *   stamped, so nothing downstream — history, subscribers, writers — ever sees a secret.
+   */
+  constructor(private readonly redactor?: Redactor) {}
+
+  /** Append one entry; redacts it, stamps `sequence`/`ts`, retains it, fans it out. */
   append(input: LogInput): LogEntry {
-    const entry: LogEntry = { ...input, sequence: ++this.seq, ts: Date.now() };
+    const sequence = ++this.seq;
+    const redactor = this.redactor;
+    const clean: LogInput = redactor
+      ? {
+          ...input,
+          message: redactor.text(
+            input.message,
+            { where: "log", nodeId: input.nodeId },
+            { node: input.path, sequence }
+          ),
+          source: redactor.text(input.source, { where: "log", nodeId: input.nodeId }),
+        }
+      : input;
+    const entry: LogEntry = { ...clean, sequence, ts: Date.now() };
     this.history.push(entry);
     for (const subscriber of this.subscribers) subscriber.push(entry);
     return entry;
