@@ -20,6 +20,15 @@ export function shellLine(
   node: RunNode | undefined,
   tearingDown: boolean
 ): ScrollLine | null {
+  const line = outcomeLine(e, node, tearingDown);
+  return line && { ...line, sequence: e.sequence };
+}
+
+function outcomeLine(
+  e: LogEntry,
+  node: RunNode | undefined,
+  tearingDown: boolean
+): ScrollLine | null {
   if (!node) return null;
   const label = nodeLabel(node);
   const isRoot = !node.path.includes("/");

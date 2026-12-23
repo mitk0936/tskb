@@ -77,6 +77,19 @@ describe("App", () => {
     expect(frame()).toMatch(/── dev ─+ \d\d:\d\d:\d\d/); // the run's header rule in the scrollback
   });
 
+  test("a rewrite replaces a scrollback line that showed a late secret", async () => {
+    const { session, fire } = fakeSession();
+    const { frame } = await startRun(fakeClient(session));
+    const base = { ts: 0, nodeId: "main", path: "main", level: "error", source: "error" };
+    (fire.log as (e: unknown) => void)({ ...base, sequence: 1, message: "Error: bad hunter2-xyz" });
+    await waitFor(() => frame().includes("hunter2-xyz"));
+    (fire.rewrite as (e: unknown[]) => void)([
+      { ...base, sequence: 1, message: "Error: bad ‹secret:t›" },
+    ]);
+    await waitFor(() => frame().includes("bad ‹secret:t›"));
+    expect(frame()).not.toContain("hunter2-xyz");
+  });
+
   test("a prompt that times out is cleared from the screen and the run resumes", async () => {
     // When a supervised prompt times out, the child moves on and sends `promptDone`. The app must
     // withdraw the prompt box — otherwise a stale, unanswerable prompt lingers on the console and

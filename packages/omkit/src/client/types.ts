@@ -67,6 +67,11 @@ export interface RunEvents {
   /** The root body returned — see {@link RunUp}. Fires at most once, before `settled`. */
   up: (info: RunUp) => void;
   settled: (verdict: Verdict) => void;
+  /**
+   * Entries already delivered, again, scrubbed of a secret the run registered after they were
+   * sent (`ctx.secret`). Matched by `sequence`: replace what you hold, don't append.
+   */
+  rewrite: (entries: LogEntry[]) => void;
 }
 
 /** A live handle to one supervised run. */

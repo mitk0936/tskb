@@ -6,6 +6,7 @@ import { defer, type Deferred } from "../foundation/Deferred.ts";
 import { LogStore } from "../output/log/LogStore.ts";
 import { Redactor } from "../foundation/Redactor.ts";
 import { secretEnv } from "../foundation/secretEnv.ts";
+import { rewriteTextFile } from "../output/scan/rewriteText.ts";
 import type { OmkitProjectConfig } from "../foundation/projectConfig.ts";
 import { RunFolder } from "../output/folder/RunFolder.ts";
 import { RawStream } from "../output/log/RawStream.ts";
@@ -135,6 +136,10 @@ export class ExecutionTree {
    * `result.json`, and redacting it twice would count every replacement twice.
    */
   private readonly projected = new Map<string, unknown>();
+  /** Disk rewrites for late secrets, one after another; finalize waits for the last. */
+  private rewriting: Promise<void> = Promise.resolve();
+  /** A live rewrite of `raw.jsonl` failed, so finalize rewrites it once the stream is closed. */
+  private rawDirty = false;
 
   static graceMs = 5000; // teardown waits this long for nodes to settle, then finalizes anyway
 
@@ -207,14 +212,46 @@ export class ExecutionTree {
    * short to mask is named in the log, never shown.
    */
   private registerQuietly(value: string, label: string): void {
-    if (this.redactor.register(value, label) === "too-short") {
-      this.store.append({
-        nodeId: "run",
-        path: "run",
-        level: "run",
-        source: "redaction",
-        message: `secret "${label}" is shorter than 6 characters and was not registered`,
-      });
+    if (this.redactor.register(value, label) === "too-short") this.warnShort(label);
+  }
+
+  /** Named in the log, never shown: the value is what must stay out. */
+  private warnShort(label: string): void {
+    this.store.append({
+      nodeId: "run",
+      path: "run",
+      level: "run",
+      source: "redaction",
+      message: `secret "${label}" is shorter than 6 characters and was not registered`,
+    });
+  }
+
+  /**
+   * `ctx.secret`: register a value mid-run, and take it back out of what is already recorded.
+   * Before this returns, the history is scrubbed (so every later projection is clean) and a
+   * supervisor is sent the scrubbed lines it already has; the promise resolves once
+   * `raw.jsonl` and the snapshot files on disk are rewritten. Rewrites run one at a time.
+   */
+  registerSecret(value: unknown, label: string): Promise<void> {
+    if (typeof value !== "string") {
+      return Promise.reject(new TypeError(`ctx.secret expects a string, got ${typeof value}`));
+    }
+    const outcome = this.redactor.register(value, label);
+    if (outcome === "too-short") this.warnShort(label);
+    if (outcome !== "registered") return Promise.resolve();
+    this.projected.clear(); // made before this value was known
+    const changed = this.store.scrub(this.redactor);
+    activeSupervisor()?.rewrite(changed);
+    const work = this.rewriting.then(() => this.rewriteDisk());
+    this.rewriting = work.catch(() => {});
+    return work;
+  }
+
+  /** The record already on disk, minus every value registered so far. */
+  private async rewriteDisk(): Promise<void> {
+    if (!(await this.rawStream.rewrite(this.store.entries()))) this.rawDirty = true;
+    for (const file of this.snapshotStore.files()) {
+      await rewriteTextFile(file, (line) => this.redactor.scrub(line));
     }
   }
 
@@ -285,6 +322,7 @@ export class ExecutionTree {
     store: LogStore;
     snapshots: SnapshotStore;
     redactor: Redactor;
+    registerSecret: NodeInit["registerSecret"];
     artifacts: ArtifactStore;
     artifactsFolder: string;
     onAssert: NodeInit["onAssert"];
@@ -295,6 +333,7 @@ export class ExecutionTree {
       store: this.store,
       snapshots: this.snapshotStore,
       redactor: this.redactor,
+      registerSecret: (value, label) => this.registerSecret(value, label),
       artifacts: this.artifactStore,
       artifactsFolder: this.folder.path(),
       onAssert: (pass, actionPath, message) => this.recordAssert(pass, actionPath, message),
@@ -545,6 +584,12 @@ export class ExecutionTree {
     await this.streaming;
     await this.liveRendering;
     await this.forwarding;
+    await this.rewriting;
+    // A live rewrite that could not replace the file (Windows: someone had it open) is done
+    // again now the stream is closed; if that fails too, the run says so.
+    if (this.rawDirty && !(await this.rawStream.rewrite(this.store.entries()))) {
+      this.recordFault("redaction", "raw.jsonl could not be rewritten after a late ctx.secret");
+    }
 
     const flat = this.registry.map((node) => this.nodeView(node));
     const entries = this.store.entries();

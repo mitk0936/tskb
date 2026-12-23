@@ -47,6 +47,8 @@ export interface NodeInit {
   readonly snapshots: SnapshotStore;
   /** The run's redactor — a snapshot goes through it before it is written. */
   readonly redactor: Redactor;
+  /** Register a secret with the run — backs `ctx.secret`. */
+  readonly registerSecret: (value: string, label: string) => Promise<void>;
   /** The run's artifact registry — backs `ctx.artifact`. */
   readonly artifacts: ArtifactStore;
   /** Absolute path to the run's output folder — backs `ctx.artifactsFolder`. */
@@ -98,6 +100,7 @@ export class ActionRun<
   private readonly store: LogStore;
   private readonly snapshots: SnapshotStore;
   private readonly redactor: Redactor;
+  private readonly registerSecret: (value: string, label: string) => Promise<void>;
   private readonly artifacts: ArtifactStore;
   private readonly artifactsFolder: string;
   private readonly onAssert: (pass: boolean, path: string, message: string) => void;
@@ -133,6 +136,7 @@ export class ActionRun<
     this.store = init.store;
     this.snapshots = init.snapshots;
     this.redactor = init.redactor;
+    this.registerSecret = init.registerSecret;
     this.artifacts = init.artifacts;
     this.artifactsFolder = init.artifactsFolder;
     this.onAssert = init.onAssert;
@@ -391,6 +395,7 @@ export class ActionRun<
       snapshot: (name: string, value: unknown) => this.captureSnapshot(name, value),
       artifact: (name, file, opts) => this.registerArtifact(name, file, opts),
       artifactsFolder: this.artifactsFolder,
+      secret: (value: string, label = "secret") => this.registerSecret(value, label),
       proc: createProc(
         (source, level, message) =>
           this.store.append({ nodeId: this.id, path: this.path, level, source, message }),

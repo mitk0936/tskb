@@ -72,6 +72,14 @@ export class RunRegistry {
         run.dropped = run.entries[0]!.sequence;
       }
     });
+    // A late `ctx.secret` sends scrubbed copies of lines already buffered: swap them in place.
+    session.on("rewrite", (entries) => {
+      const fresh = new Map(entries.map((e) => [e.sequence, e]));
+      for (let i = 0; i < run.entries.length; i++) {
+        const clean = fresh.get(run.entries[i]!.sequence);
+        if (clean) run.entries[i] = clean;
+      }
+    });
     void session.result.then((verdict) => {
       run.status = "settled";
       run.verdict = verdict;

@@ -79,6 +79,13 @@ export interface ActionContext<Events extends object = NoEvents, Handle = void> 
   ) => string;
   /** Absolute path to this run's output folder — write artifacts (screenshots, dumps, …) here. */
   readonly artifactsFolder: string;
+  /**
+   * Register a value as secret: from now on it is masked as `‹secret:LABEL›` everywhere in the
+   * run record, and lines already recorded are rewritten. Resolves once the record on disk is
+   * clean. Call it in the action that obtains the value, before logging, emitting or
+   * returning it. `label` defaults to `secret`.
+   */
+  readonly secret: (value: string, label?: string) => Promise<void>;
   /** Spawn child processes bound to this action (output → this node's log, killed on teardown). */
   readonly proc: Proc;
 }
@@ -244,6 +251,8 @@ export interface OmContext {
   ) => string;
   /** Absolute path to this run's output folder — write run-level artifacts here. */
   readonly artifactsFolder: string;
+  /** Register a value as secret; see {@link ActionContext.secret}. */
+  readonly secret: (value: string, label?: string) => Promise<void>;
 }
 
 /**

@@ -104,3 +104,33 @@ describe("RunModel — how a run ended", () => {
     expect(m.firstError()).toBeUndefined();
   });
 });
+
+describe("RunModel — rewrite", () => {
+  const at = (sequence: number, level: string, source: string, message: string): LogEntry =>
+    ({ sequence, ts: 0, nodeId: "main/a", path: "main/a", level, source, message }) as LogEntry;
+
+  test("replaces the latest line, recent lines, first error and milestones of that sequence", () => {
+    const m = new RunModel();
+    m.apply(at(1, "event", "lifecycle", "launched"));
+    m.apply(at(2, "event", "watch", "update · token=hunter2-xyz"));
+    m.apply(at(3, "error", "error", "Error: bad hunter2-xyz"));
+    m.rewrite(at(2, "event", "watch", "update · token=‹secret:t›"));
+    m.rewrite(at(3, "error", "error", "Error: bad ‹secret:t›"));
+    const seen = JSON.stringify([m.nodes(), m.recent(), m.firstError(), m.milestones()]);
+    expect(seen).not.toContain("hunter2");
+    expect(m.node("main/a")?.last).toBe("Error: bad ‹secret:t›");
+    expect(m.recent().map((l) => l.text)).toEqual([
+      "update · token=‹secret:t›",
+      "Error: bad ‹secret:t›",
+    ]);
+    expect(m.firstError()?.text).toBe("Error: bad ‹secret:t›");
+    expect(m.milestones().some((l) => l.includes("update · token=‹secret:t›"))).toBe(true);
+  });
+
+  test("a sequence it never kept changes nothing", () => {
+    const m = new RunModel();
+    m.apply(at(1, "info", "console", "hello"));
+    m.rewrite(at(9, "info", "console", "other"));
+    expect(m.node("main/a")?.last).toBe("hello");
+  });
+});

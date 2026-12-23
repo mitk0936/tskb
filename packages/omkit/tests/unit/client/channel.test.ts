@@ -138,3 +138,15 @@ describe("createChannel", () => {
     });
   });
 });
+
+describe("createChannel — rewrite", () => {
+  test("hands a rewrite message's entries to the rewrite handlers", () => {
+    const f = fakeTransport();
+    const session = createChannel(f.transport);
+    const got: unknown[] = [];
+    session.on("rewrite", (entries) => got.push(entries));
+    const scrubbed = { ...entry, message: "token ‹secret:t›" };
+    f.emit({ kind: "rewrite", entries: [scrubbed] });
+    expect(got).toEqual([[scrubbed]]);
+  });
+});

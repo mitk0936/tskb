@@ -12,6 +12,12 @@ export interface ScrollLine {
    * end — `── tskb:build ──────── 14:21:17`. What opens each run, so runs read as sections.
    */
   readonly rule?: { readonly right?: string };
+  /**
+   * The log entry the line came from, by `sequence`, and the run (counted per session, as
+   * sequences restart with each run) — so a rewrite after a late `ctx.secret` can replace it.
+   */
+  readonly sequence?: number;
+  readonly run?: number;
 }
 
 /** Lines the session keeps; older ones drop off the top. Every run's full log is on disk. */

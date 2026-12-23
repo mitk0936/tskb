@@ -142,6 +142,7 @@ function start(
       snapshot: ctx.snapshot,
       artifact: ctx.artifact,
       artifactsFolder: ctx.artifactsFolder,
+      secret: ctx.secret,
     });
 
   return tree.runRoot(rootBody);

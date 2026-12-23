@@ -46,6 +46,14 @@ interface MutableNode {
   startedAt: number;
   endedAt?: number;
   last?: string;
+  /** The sequence `last` came from — so a rewrite of that entry can replace it. */
+  lastSeq?: number;
+}
+
+/** A line the model keeps, with the sequence of the entry it came from. */
+interface Kept {
+  seq: number | undefined;
+  text: string;
 }
 
 /**
@@ -55,10 +63,10 @@ interface MutableNode {
  */
 export class RunModel {
   private readonly _nodes = new Map<string, MutableNode>();
-  private readonly _milestones: string[] = [];
+  private readonly _milestones: Kept[] = [];
   private seq = 0;
-  private readonly _recent: { node: MutableNode; text: string }[] = [];
-  private _firstError?: { node: MutableNode; text: string };
+  private readonly _recent: (Kept & { node: MutableNode })[] = [];
+  private _firstError?: Kept & { node: MutableNode };
 
   /** Apply one entry: update node/tag state, append its milestone line (if any), and return it. */
   apply(entry: LogEntry): Rendered | null {
@@ -68,20 +76,39 @@ export class RunModel {
       return null; // tags decorate a node's lines; they aren't a line of their own
     }
     this.transition(node, entry);
+    const seq = entry.sequence;
     if (isActivity(entry)) {
-      const line = entry.message.split("\n", 1)[0]!.trim();
+      const line = latestLine(entry);
       if (line) {
         node.last = line;
-        this._recent.push({ node, text: line });
+        node.lastSeq = seq;
+        this._recent.push({ node, text: line, seq });
         if (this._recent.length > RECENT_LINES) this._recent.shift();
         if (entry.level === "error" && entry.source === "error") {
-          this._firstError ??= { node, text: line };
+          this._firstError ??= { node, text: line, seq };
         }
       }
     }
     const rendered = format(entry, node.tags);
-    if (rendered) this.push(rendered.text);
+    if (rendered) this.push({ seq, text: rendered.text });
     return rendered;
+  }
+
+  /**
+   * An entry already applied, again, as rewritten after a late `ctx.secret`: every line kept
+   * from it — the node's latest line, a recent line, the first error, a milestone — is
+   * replaced. Node status and order stay as they are; only text changes.
+   */
+  rewrite(entry: LogEntry): void {
+    const seq = entry.sequence;
+    if (seq === undefined) return;
+    const node = this._nodes.get(entry.nodeId);
+    const line = latestLine(entry);
+    if (node?.lastSeq === seq) node.last = line;
+    replaceKept(this._recent, seq, line);
+    replaceKept(this._firstError ? [this._firstError] : [], seq, line);
+    const rendered = format(entry, node?.tags ?? []);
+    if (rendered) replaceKept(this._milestones, seq, rendered.text);
   }
 
   /** The live tree: every node touched so far, with its current status and tags. */
@@ -107,7 +134,7 @@ export class RunModel {
 
   /** The capped tail of milestone lines, oldest first. */
   milestones(): readonly string[] {
-    return [...this._milestones];
+    return this._milestones.map((m) => m.text);
   }
 
   /** A compact roll-up for a status strip: who's still running, and how many finished each way. */
@@ -156,8 +183,8 @@ export class RunModel {
     }
   }
 
-  private push(text: string): void {
-    this._milestones.push(text);
+  private push(kept: Kept): void {
+    this._milestones.push(kept);
     if (this._milestones.length > MILESTONE_CAP) this._milestones.shift();
   }
 }
@@ -170,6 +197,13 @@ function isActivity(e: LogEntry): boolean {
   if (e.level === "info" || e.level === "error") return true;
   return e.level === "event" && e.source !== "lifecycle" && e.source !== "cancel";
 }
+
+function replaceKept(kept: readonly Kept[], seq: number, text: string): void {
+  for (const k of kept) if (k.seq === seq) k.text = text;
+}
+
+/** The first line of an entry, trimmed — what a node "says" in the live tree. */
+const latestLine = (e: LogEntry): string => e.message.split("\n", 1)[0]!.trim();
 
 function view(n: MutableNode): RunNode {
   return {

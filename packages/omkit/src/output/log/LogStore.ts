@@ -48,11 +48,18 @@ export class LogStore implements ReadableLog {
     else this.subscribers.add(queue);
 
     const subscribers = this.subscribers;
+    const history = this.history;
     const inner = queue[Symbol.asyncIterator]();
     return {
       [Symbol.asyncIterator]() {
         return {
-          next: () => inner.next(),
+          // An entry is read in its latest form: one queued before a late `ctx.secret`
+          // scrubbed it must not reach a subscriber (the raw stream, the supervisor) as it was.
+          next: async () => {
+            const step = await inner.next();
+            if (step.done) return step;
+            return { done: false, value: history[step.value.sequence - 1] ?? step.value };
+          },
           return: () => {
             subscribers.delete(queue);
             queue.close();
@@ -68,6 +75,25 @@ export class LogStore implements ReadableLog {
     this.ended = true;
     for (const queue of this.subscribers) queue.close();
     this.subscribers.clear();
+  }
+
+  /**
+   * Run every entry already on the timeline through `redactor.scrub` again — after a value was
+   * registered late, so it may already be in earlier entries. A changed entry is replaced in
+   * place (same `sequence` and `ts`); the replacements are returned, oldest first.
+   */
+  scrub(redactor: Redactor): LogEntry[] {
+    const changed: LogEntry[] = [];
+    for (let i = 0; i < this.history.length; i++) {
+      const entry = this.history[i]!;
+      const message = redactor.scrub(entry.message);
+      const source = redactor.scrub(entry.source);
+      if (message === entry.message && source === entry.source) continue;
+      const clean: LogEntry = { ...entry, message, source };
+      this.history[i] = clean;
+      changed.push(clean);
+    }
+    return changed;
   }
 
   /** The complete history — the source for finalize-time projections (per-node logs, rollups). */
