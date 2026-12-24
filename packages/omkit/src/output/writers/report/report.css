@@ -2985,15 +2985,58 @@ mark.cs-hit.cur {
   fill: none;
   stroke: var(--slab-line);
 }
-.map-plabel {
-  fill: var(--text-2);
-  font: 600 12px var(--mono);
+.map-plate.on path {
+  stroke: var(--text-2);
+  stroke-width: 2.5;
 }
-.map-plate.file .map-plabel {
-  font-size: 10px;
+/* a folder's or module's name: a slab on a pole, raised off the plate it names. Modules are the
+   brightest thing on the map; no sign has a hue, as those are the paths' */
+.map-sign,
+.map-pole {
+  transition: opacity 0.18s;
 }
-/* a folder's name lies flat on it: from far off it is too small to read, so it goes */
-.map-view.farther .map-plabel {
+.map-sign {
+  --tone: color-mix(in oklab, var(--slab-line) 85%, var(--panel));
+}
+.map-sign.file {
+  --tone: var(--text);
+}
+.map-sign-face {
+  fill: var(--tone);
+}
+.map-sign-side {
+  fill: color-mix(in oklab, var(--tone) 62%, #000);
+}
+.map-sign text {
+  fill: var(--text);
+  font-family: var(--mono);
+  font-weight: 700;
+}
+.map-sign.file text {
+  fill: var(--panel);
+}
+.map-sign-way {
+  font-weight: 500;
+  opacity: 0.75;
+}
+/* lighter than the sign, to be followed down to its plate */
+.map-pole {
+  --post: color-mix(in oklab, var(--slab-line) 55%, var(--text));
+  pointer-events: none;
+}
+.map-pole line {
+  stroke: var(--post);
+  stroke-width: 2;
+}
+.map-pole ellipse {
+  fill: var(--post);
+}
+.map-sign.dim,
+.map-pole.dim {
+  opacity: 0.35;
+}
+.map-sign.off,
+.map-pole.off {
   display: none;
 }
 .map-fedge {
@@ -3140,6 +3183,8 @@ mark.cs-hit.cur {
   transition: opacity 0.15s;
 }
 .hop-hover .map-node:not(.hop-end),
+.hop-hover .map-sign,
+.hop-hover .map-pole,
 .hop-hover .map-hop:not(.on) {
   opacity: 0.15;
 }

@@ -2758,6 +2758,10 @@
       const grow = this.parentNode.classList.contains("dim") ? 1 : Math.max(1, FAR / k);
       return `translate(0,${this.dataset.y}) scale(${grow})`;
     }
+    /** Where a folder's or module's sign stands: at its foot, never smaller on screen than drawn. */
+    function signAt(p) {
+      return `translate(${p.foot}) scale(${Math.max(1, 1 / (state.mapZoom?.k || 1))})`;
+    }
     const iso = (x, y, z = 0) => [((x - y) * ISO_W) / 2, ((x + y) * ISO_H) / 2 - z];
     let mapG = null;
     let mapBounds = null;
@@ -2772,10 +2776,10 @@
         if (mapG) mapG.attr("transform", e.transform);
         const k = e.transform.k;
         el.map.classList.toggle("far", k < FAR);
-        el.map.classList.toggle("farther", k < FAR * 0.65);
         // …and the lines thicken as the map shrinks, so they never thin to a hair
         el.map.style.setProperty("--grow", Math.max(1, FAR / k));
         d3.select(el.map).selectAll(".map-label").attr("transform", labelAt);
+        d3.select(el.map).selectAll(".map-sign, .map-pole").attr("transform", signAt);
         // step numbers, their labels and boundary names keep one size on screen, whatever the zoom
         d3.select(el.map)
           .selectAll(".map-step, .map-blabel[data-at]")
@@ -2785,7 +2789,7 @@
           });
         placeEnds();
       })
-      .on("end", () => settleSteps());
+      .on("end", () => settleMap());
 
     /** One drawn copy of a node: its id and the boundary it stands in (`""` outside every one). */
     const instKey = (end) => `${end.id}@${end.boundary ?? ""}`;
@@ -2984,6 +2988,14 @@
       };
     }
 
+    /** Every node of a folder, its subfolders' included. */
+    const specsIn = (d) => [
+      ...[...d.files.values()].flatMap((f) => f.nodes),
+      ...[...d.dirs.values()].flatMap(specsIn),
+    ];
+
+    const SIGN_THICK = 3; // how thick a sign is, px
+    const SIGN_RISES = [16, 28, 42, 58, 76, 96, 118, 142, 168]; // how high its pole may be, px
     const LEVEL = 1.3; // between a folder's area and its children's column — room for the lines
 
     /**
@@ -3003,6 +3015,7 @@
         .map((c) => treeFolder(c, `${c.name}/`, out));
       // a folder with no files of its own is just its name — a tab the lines run through
       const empty = files.w === 0;
+      const specs = specsIn(d);
       const w = empty ? Math.max(2.4, label.length * 0.2 + 0.6) : files.w + PAD * 2;
       const dd = empty ? TAB + 0.5 : files.d + PAD * 2 + TAB;
       const kidsD = kids.reduce((k, c) => k + c.d, 0) + GAP * 2 * Math.max(0, kids.length - 1);
@@ -3011,7 +3024,7 @@
         w: w + (kids.length ? LEVEL + kidsW : 0),
         d: Math.max(dd, kidsD),
         place(x, y) {
-          out.plates.push({ type: "folder", name: label, x, y, w, d: dd, depth: 0 });
+          out.plates.push({ type: "folder", name: label, specs, x, y, w, d: dd, depth: 0 });
           files.place(x + PAD, y + PAD + TAB, 1);
           let cy = y;
           const from = [x + w, y + Math.min(dd, TAB + 0.5) / 2];
@@ -3043,7 +3056,8 @@
         w,
         d: dd,
         place(x, y, depth) {
-          if (plated) out.plates.push({ type: "file", name: f.name, x, y, w, d: dd, depth });
+          if (plated)
+            out.plates.push({ type: "file", name: f.name, specs: nodes, x, y, w, d: dd, depth });
           nodes.forEach((n, i) =>
             out.nodes.push({
               spec: n,
@@ -3270,11 +3284,14 @@
       // over the paths, so a line never runs through a name
       const names = scene.append("g");
       for (const g of lay.groups) if (g.platform) drawBoundaryName(names, g);
+      const poles = scene.append("g"); // behind the parts, as their signs are in front of them
       const things = scene.append("g");
       for (const n of [...lay.nodes].sort(
         (a, b) => a.x + a.y - (b.x + b.y) || a.group.z - b.group.z
       ))
         drawMapNode(things, n, trajs);
+      const signs = scene.append("g");
+      for (const p of lay.plates) drawSign(poles, signs, p);
       steps.raise();
 
       svg.call(mapZoom).on("dblclick.zoom", null);
@@ -3408,9 +3425,8 @@
     }
 
     /**
-     * A folder or a file under a boundary's code: a faint inset plate, its name along its back
-     * edge. Kept quiet on purpose — the nodes are the subject; the folders are where a reader
-     * recognises the codebase from.
+     * A folder or a file under a boundary's code: a faint inset plate. Kept quiet on purpose — the
+     * nodes are the subject; its name stands over it, on a sign (`drawSign`).
      */
     function drawPlate(parent, p) {
       const x0 = p.x;
@@ -3418,18 +3434,67 @@
       const x1 = p.x + p.w;
       const y1 = p.y + p.d;
       const z = p.group.z;
-      const c = [iso(x0, y0, z), iso(x1, y0, z), iso(x1, y1, z), iso(x0, y1, z)];
       const g = parent.append("g").attr("class", `map-plate ${p.type}`);
       g.append("path").attr("d", path(outline(x0, y0, x1, y1, z, p.type === "folder" ? 0.6 : 0.4)));
-      // along the back-left edge, reading left to right from the plate's left corner
-      const angle = (Math.atan2(c[0][1] - c[3][1], c[0][0] - c[3][0]) * 180) / Math.PI;
-      const at = iso(x0 + 0.1, y1 - 0.5, z);
-      g.append("text")
-        .attr("class", "map-plabel")
-        .attr("transform", `translate(${at}) rotate(${angle})`)
-        .attr("dy", "0.9em")
-        .text(p.name);
+      p.el = g.node();
     }
+
+    /**
+     * A folder's or module's name on an upright sign, raised on a pole off its plate so it reads
+     * over the map: the more parts it holds, the bigger, a module more so than a folder. Drawn out
+     * of sight: `settleSigns` finds each a place, by the sizes measured here.
+     */
+    function drawSign(poles, signs, p) {
+      const [most, more] = p.type === "file" ? [17, 2] : [14, 1];
+      const size = Math.min(most, 11 + more * Math.log2(p.specs.length));
+      // the last folder says which it is; the way to it is quieter, and cut when long
+      const cut = p.name.lastIndexOf("/", p.name.length - 2) + 1;
+      const way = p.name.length > 28 && cut ? "…/" : p.name.slice(0, cut);
+      p.pole = poles.append("g").datum(p).attr("class", `map-pole ${p.type}`);
+      p.pole.append("ellipse").attr("rx", 4).attr("ry", 2);
+      p.pole.append("line");
+      p.sign = signs.append("g").datum(p).attr("class", `map-sign ${p.type}`);
+      p.head = p.sign.append("g");
+      const text = p.head.append("text").attr("text-anchor", "middle").attr("font-size", size);
+      if (way) text.append("tspan").attr("class", "map-sign-way").text(way);
+      text.append("tspan").text(p.name.slice(cut));
+      const w = text.node().getBBox().width + size * 1.3;
+      const h = size * 1.75;
+      text.attr("y", -h / 2).attr("dy", "0.35em");
+      // a slab: its thickness, seen from above like everything on the map, then its face
+      const slab = (cls, by) =>
+        p.head
+          .insert("rect", "text")
+          .attr("class", cls)
+          .attr("x", -w / 2 + by)
+          .attr("y", -h - by * 0.7)
+          .attr("width", w)
+          .attr("height", h)
+          .attr("rx", 4);
+      for (let by = SIGN_THICK; by > 0; by--) slab("map-sign-side", by);
+      slab("map-sign-face", 0);
+      p.signW = w + SIGN_THICK;
+      p.signH = h + SIGN_THICK * 0.7;
+      const { x, y, d, group } = p;
+      // along the strip at the plate's back, which no part stands on; its back corner first
+      p.feet = Array.from({ length: 9 }, (_, i) =>
+        iso(x + TAB / 2, y + 0.4 + (i / 8) * (d - 0.8), group.z)
+      );
+      p.foot = p.feet[0];
+      p.sign
+        .on("mouseenter", (ev) => {
+          p.el.classList.add("on");
+          showTip(ev, signTip(p));
+        })
+        .on("mousemove", (ev) => moveTip(ev))
+        .on("mouseleave", () => {
+          p.el.classList.remove("on");
+          hideTip();
+        });
+      d3.selectAll([p.sign.node(), p.pole.node()]).classed("off", true);
+    }
+    const signTip = (p) =>
+      `<div class="tt">${esc(p.name)}</div><div class="ts">${p.type === "file" ? "module" : "folder"} · ${p.specs.length} part${p.specs.length === 1 ? "" : "s"}</div>`;
 
     /** A member drawn next to its class or interface, in the same boundary: a faint line between. */
     function drawMembership(parent, lay) {
@@ -3637,64 +3702,196 @@
       });
     }
 
+    /** What a node covers at zoom `k`, px from the map's origin: its shape and its name. */
+    function nodeBoxes(n, k) {
+      const [x, y] = [k * n.px, k * n.py];
+      const grow = Math.max(k, FAR);
+      const size = k < FAR ? n.names.far : n.names.near;
+      const top = y - k * (n.tall + 9);
+      return {
+        shape: { x0: x - k * n.wide, x1: x + k * n.wide, y0: y - k * n.tall, y1: y + k * 12 },
+        name: {
+          x0: x - grow * size.left,
+          x1: x + grow * size.right,
+          y0: top - grow * size.h,
+          y1: top,
+        },
+      };
+    }
+    /** What a slanted name's letters cover, in the same px: small boxes along it, not one around. */
+    function slantBoxes(text) {
+      const b = text.getBBox();
+      const m = text.getCTM();
+      const { x: tx, y: ty } = state.mapZoom || d3.zoomIdentity;
+      const n = Math.max(1, Math.ceil((3 * b.width) / b.height)); // thin, to follow the slant closely
+      return Array.from({ length: n }, (_, i) => {
+        const at = [i, i + 1].flatMap((j) =>
+          [b.y + b.height * 0.2, b.y + b.height * 0.9].map((y) => {
+            const x = b.x + (b.width * j) / n;
+            return [m.a * x + m.c * y + m.e - tx, m.b * x + m.d * y + m.f - ty];
+          })
+        );
+        const [xs, ys] = [0, 1].map((a) => at.map((p) => p[a]));
+        return {
+          x0: Math.min(...xs),
+          x1: Math.max(...xs),
+          y0: Math.min(...ys),
+          y1: Math.max(...ys),
+        };
+      });
+    }
+
+    const boundaryNames = () => [...el.map.querySelectorAll(".map-blabel")].flatMap(slantBoxes);
+
     /**
-     * On a small screen the names would lie on top of each other: keep those that have room, the
-     * ones in focus and on most paths first. Zooming in makes room for the rest.
+     * A place for each sign, in the order given: the lowest on its pole, nearest its plate's back
+     * corner, where it touches nothing in `taken` and no sign placed before it, inside `within`,
+     * and off the `line` (points along the picked path) when it can. `null` for a sign with no such
+     * place: a name left out reads better than two on each other.
+     */
+    function placeSigns(signs, taken, line, within, rises) {
+      const AIR = 3; // kept free around a sign
+      const full = [...taken];
+      const hits = (a) =>
+        full.some((b) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1);
+      return signs.map(({ feet, w, h }) => {
+        let best = null;
+        feet.forEach(([x, y], i) => {
+          for (const rise of rises)
+            for (const lean of [0.5, 0.3, 0.7, 0.1, 0.9]) {
+              const box = {
+                x0: x - w * lean - AIR,
+                x1: x + w * (1 - lean) + AIR,
+                y0: y - rise - h - AIR,
+                y1: y - rise + AIR,
+              };
+              if (box.x0 < within.x0 || box.x1 > within.x1 || box.y0 < within.y0) continue;
+              // a pole that runs behind a name is worse than a longer one, or one further along
+              const behind = full.filter(
+                (b) => b.x0 < x && x < b.x1 && b.y0 < y && y - rise < b.y1
+              ).length;
+              const over = line.filter(
+                ([px, py]) => box.x0 < px && px < box.x1 && box.y0 < py && py < box.y1
+              ).length;
+              const cost = rise + i * 5 + Math.abs(lean - 0.5) * 20 + behind * 45 + over * 15;
+              if ((!best || cost < best.cost) && !hits(box))
+                best = { foot: i, rise, lean, cost, box };
+            }
+        });
+        if (best) full.push(best.box);
+        return best;
+      });
+    }
+
+    /**
+     * Stand every folder's and module's sign where it covers no part, name, step or other sign.
+     * Room goes to the ones holding something in focus first, then to modules, then by how much
+     * they hold. Sizes on screen depend on the zoom, so it is done again when that ends.
+     */
+    function settleSigns() {
+      const k = state.mapZoom?.k || 1;
+      const lit = new Set(mapLay.nodes.filter((n) => !n.el.classList.contains("dim")));
+      const taken = [...lit].flatMap((n) => {
+        const { shape, name } = nodeBoxes(n, k);
+        return n.el.classList.contains("crowded") ? [shape] : [shape, name];
+      });
+      taken.push(...boundaryNames());
+      const { x: tx, y: ty } = state.mapZoom || d3.zoomIdentity;
+      const view = el.map.getBoundingClientRect();
+      const line = [];
+      d3.select(el.map)
+        .selectAll(".map-traj.focused .map-step")
+        .each(function ({ along }) {
+          const r = this.getBoundingClientRect();
+          const [x, y] = [r.left - view.left - tx, r.top - view.top - ty];
+          taken.push({ x0: x, x1: x + r.width, y0: y, y1: y + r.height });
+          for (let u = 0; u <= 1; u += 0.04) line.push(along(u).map((v) => v * k));
+        });
+      const holds = (p) =>
+        p.specs.some((s) =>
+          lit.has(mapLay.byKey.get(instKey({ id: s.id, boundary: p.group.name || undefined })))
+        );
+      const order = mapLay.plates
+        .map((p) => ({ p, lit: holds(p) }))
+        .sort(
+          (a, b) =>
+            b.lit - a.lit ||
+            (b.p.type === "file") - (a.p.type === "file") ||
+            b.p.specs.length - a.p.specs.length
+        );
+      const grow = Math.max(1, k);
+      const edge = phone.matches ? 10 : 40; // how far past the map one may reach
+      const spots = placeSigns(
+        order.map(({ p }) => ({
+          feet: p.feet.map(([x, y]) => [k * x, k * y]),
+          w: grow * p.signW,
+          h: grow * p.signH,
+        })),
+        taken,
+        line,
+        {
+          x0: k * mapBounds.x0 - edge,
+          x1: k * mapBounds.x1 + edge,
+          y0: k * mapBounds.y0 - edge,
+        },
+        SIGN_RISES.map((r) => grow * r)
+      );
+      order.forEach(({ p, lit }, i) => {
+        const at = spots[i];
+        const both = d3.selectAll([p.sign.node(), p.pole.node()]);
+        both.classed("off", !at).classed("dim", !lit);
+        if (!at) return;
+        p.foot = p.feet[at.foot];
+        both.attr("transform", signAt);
+        const rise = at.rise / grow;
+        p.head.attr("transform", `translate(${p.signW * (0.5 - at.lean)},${-rise})`);
+        p.pole.select("line").attr("y2", -rise);
+      });
+    }
+
+    /**
+     * From far off, or on a small screen, the names would lie on top of each other: keep those that
+     * have room, the ones in focus and on most paths first. Zooming in makes room for the rest. A
+     * boundary's name goes before them all, but for the parts of a picked path.
      */
     function thinLabels() {
-      if (!mapLay) return;
       const k = state.mapZoom?.k || 1;
-      const grow = Math.max(k, FAR);
       const is = (n, c) => n.el.classList.contains(c);
       const uses = (n) => trajs.filter((t) => t.steps.includes(n.key)).length;
       const trajs = trajectoriesOf();
       const rank = new Map(
         mapLay.nodes.map((n) => [n, (is(n, "hop-end") || is(n, "focus") ? 1000 : 0) + uses(n)])
       );
-      const kept = [];
+      const kept = state.trajFocus ? [] : boundaryNames();
       for (const n of [...mapLay.nodes].sort((a, b) => rank.get(b) - rank.get(a))) {
-        const size = k < FAR ? n.names.far : n.names.near;
-        const y1 = k * (n.py - n.tall - 9);
-        const b = {
-          x0: k * n.px - grow * size.left,
-          x1: k * n.px + grow * size.right,
-          y0: y1 - grow * size.h,
-          y1,
-        };
+        const b = nodeBoxes(n, k).name;
         const hit = kept.some((a) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1);
-        const crowded = narrow.matches && !is(n, "dim") && hit;
+        const crowded = !is(n, "dim") && hit;
         n.el.classList.toggle("crowded", crowded);
         if (!crowded && !is(n, "dim")) kept.push(b);
       }
     }
+    /** Give every name its room: the parts', then the picked path's numbers, then the signs. */
+    function settleMap() {
+      if (!mapLay) return;
+      thinLabels();
+      settleSteps();
+      settleSigns();
+    }
+
     /**
      * Slide each number of the picked path along its line to a spot clear of the path's parts,
      * their names and the numbers before it. It starts from the middle, and stays there when
-     * nowhere is free. Sizes on screen depend on the zoom, so it is done again when that ends.
+     * nowhere is free.
      */
     function settleSteps() {
-      thinLabels();
       const t = state.trajFocus && trajectoriesOf().find((x) => x.name === state.trajFocus);
-      if (!t || !mapLay) return;
+      if (!t) return;
       const k = state.mapZoom?.k || 1;
-      const grow = Math.max(k, FAR);
       const taken = t.steps
         .map((key) => mapLay.byKey.get(key))
         .filter(Boolean)
-        .flatMap((n) => {
-          const [x, y] = [k * n.px, k * n.py];
-          const size = k < FAR ? n.names.far : n.names.near;
-          const top = y - k * (n.tall + 9);
-          return [
-            { x0: x - k * n.wide, x1: x + k * n.wide, y0: y - k * n.tall, y1: y + k * 12 },
-            {
-              x0: x - grow * size.left,
-              x1: x + grow * size.right,
-              y0: top - grow * size.h,
-              y1: top,
-            },
-          ];
-        });
+        .flatMap((n) => Object.values(nodeBoxes(n, k)));
       // from the middle outwards, either way
       const spots = Array.from(
         { length: 17 },
@@ -4368,7 +4565,7 @@
       root.selectAll(".map-node").classed("focus", function () {
         return this.dataset.node === nf;
       });
-      settleSteps();
+      settleMap();
       restStep();
       if (!nf && state.boundaryFocus === null) mapBack();
     }
