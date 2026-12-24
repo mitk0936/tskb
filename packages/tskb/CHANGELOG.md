@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.19](https://github.com/mitk0936/tskb/compare/tskb-v0.7.18...tskb-v0.7.19) (2026-12-24)
+
+
+### Bug Fixes
+
+* **tskb:** leave ignored folders out of summaries in a git hook ([#79](https://github.com/mitk0936/tskb/issues/79)) ([7420ebd](https://github.com/mitk0936/tskb/commit/7420ebdfa8a83c024772494ef1913c4c99cb56cf))
+
 ## [0.7.18](https://github.com/mitk0936/tskb/compare/tskb-v0.7.17...tskb-v0.7.18) (2026-12-22)
 
 
