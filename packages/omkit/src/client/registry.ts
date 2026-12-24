@@ -58,7 +58,11 @@ export interface DiscoveredAction {
 export interface Registry {
   readonly oms: DiscoveredOm[];
   readonly actions: DiscoveredAction[];
-  /** Non-fatal diagnostics (type errors, unresolved config) — discovery never throws for these. */
+  /**
+   * Non-fatal problems: a config whose `include` matches nothing, a listed file that can't be
+   * read. Discovery never throws for these. Never type errors: discovery reads syntax only, and
+   * `omkit check` is what reports those.
+   */
   readonly warnings: string[];
 }
 
@@ -103,7 +107,7 @@ export interface RegistrationSet {
   /**
    * The AST scan that chose the candidate files, carried through so a caller wanting both
    * halves — the outline and capability flags from the AST, the summaries and schemas from
-   * the fork — does not pay to build a second TypeScript program.
+   * the fork — does not parse the project a second time.
    *
    * Absent when the fork was driven with an explicit file list, since there was no scan.
    */
