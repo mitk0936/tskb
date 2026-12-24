@@ -225,7 +225,8 @@ The **Map** tab draws the whole map:
 
 - **Boundaries are platforms**, and a nested one is raised inside its parent. Hover a boundary's name to read its type, `desc` and `meta`; click it to light up what it holds.
 - **Colour means a path.** Boundaries and parts are neutral, so a colour on the map is always a path; pick one and the parts it passes through take its colour. With every path drawn, hover one to see its step numbers.
-- **Code keeps the shape of the codebase.** Folders become areas and files become plates, and each landmark shows what it is: `ƒ placeOrder()`, `class OrderService`, `OrderService.place()`, or a concept's type. Its `<>` button opens the declaration.
+- **Code keeps the shape of the codebase.** Folders become areas and files become plates, each named on a sign raised above it: the more parts it holds, the bigger the sign. Each landmark shows what it is: `ƒ placeOrder()`, `class OrderService`, `OrderService.place()`, or a concept's type. Its `<>` button opens the declaration.
+- **Names never lie on top of each other.** From far off, one with no room is left out until you zoom in; hover a part or a sign to read its name.
 - **A concept's ⓘ** opens an info box instead: its type, `desc` and `meta` as a list, and the paths that pass through it (click one to pick it).
 - **The trajectory list** sits at the right of the map: each trajectory with its `desc`, and its paths beneath it. Each path shows its number and its status (✓ proven, ✗ failed, ○ not proven in this run). Clicking a path shows **only that path** on the map; clicking it again, or **All paths**, overlays every path. Paths this run didn't prove come last, greyed out in the list and on the map; you can still pick one to read its steps.
 - **The picked path** is below the map: its numbered steps, and the records that proved it.

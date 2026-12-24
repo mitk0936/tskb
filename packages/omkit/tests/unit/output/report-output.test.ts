@@ -606,6 +606,73 @@ describe("report.html", () => {
     expect(source).toMatch(/inkOn\(t\.color\)/);
   });
 
+  type Box = { x0: number; x1: number; y0: number; y1: number };
+  const touching = (a: Box, b: Box) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+  const anywhere = { x0: -1e4, x1: 1e4, y0: -1e4 };
+
+  test("a folder's or module's sign stands low on its own plate when nothing is in the way", async () => {
+    const placeSigns = await viewerFn("placeSigns", {});
+    const [at] = placeSigns([{ feet: [[0, 0]], w: 80, h: 20 }], [], [], anywhere, [16, 40]);
+    expect(at).toMatchObject({ foot: 0, rise: 16, lean: 0.5 });
+  });
+
+  test("signs never cover a name or each other, however close their plates are", async () => {
+    const placeSigns = await viewerFn("placeSigns", {});
+    const signs = Array.from({ length: 12 }, (_, i) => ({
+      feet: [
+        [i * 30, i * 10],
+        [i * 30 - 20, i * 10 + 10],
+      ],
+      w: 90,
+      h: 22,
+    }));
+    const names = [0, 1, 2, 3].map((i) => ({
+      x0: i * 80,
+      x1: i * 80 + 60,
+      y0: i * 25 - 40,
+      y1: i * 25 - 20,
+    }));
+    const placed = placeSigns(signs, names, [], anywhere, [16, 40, 70, 100, 140, 180]);
+    const boxes: Box[] = placed.filter(Boolean).map((p: any) => p.box);
+    expect(boxes.length).toBeGreaterThan(6);
+    const all = [...names, ...boxes];
+    for (const [i, a] of all.entries())
+      for (const b of all.slice(i + 1)) expect(touching(a, b)).toBe(false);
+  });
+
+  test("a sign with no free place is left out, and the first in line gets the room", async () => {
+    const placeSigns = await viewerFn("placeSigns", {});
+    const sign = { feet: [[0, 0]], w: 80, h: 20 };
+    const [first, second] = placeSigns([sign, sign], [], [], anywhere, [16]);
+    expect(first).not.toBeNull();
+    expect(second).toBeNull();
+    // past the map's edge is no place either
+    expect(placeSigns([sign], [], [], { ...anywhere, y0: -20 }, [16])).toEqual([null]);
+  });
+
+  test("a sign keeps off the picked path's line when it can stand elsewhere", async () => {
+    const placeSigns = await viewerFn("placeSigns", {});
+    const line = Array.from({ length: 10 }, (_, i) => [i * 8 - 40, -26]);
+    const [at] = placeSigns([{ feet: [[0, 0]], w: 80, h: 20 }], [], line, anywhere, [16, 40]);
+    expect(at.rise).toBe(40);
+  });
+
+  test("folder and module names stand on signs at any zoom, bigger the more parts they hold", async () => {
+    const dir = path.resolve(import.meta.dirname, "../../../src/output/writers/report");
+    const source = await readFile(path.join(dir, "report.js"), "utf8");
+    // no name lies flat on its plate, nor goes when zoomed out
+    expect(source).not.toMatch(/map-plabel|"farther"/);
+    expect(source).toMatch(/Math\.log2\(p\.specs\.length\)/);
+    // the zoom handler holds their size on screen
+    const zoom = source.slice(
+      source.indexOf("const mapZoom = d3"),
+      source.indexOf("const instKey")
+    );
+    expect(zoom).toMatch(/"\.map-sign, \.map-pole"\)\.attr\("transform", signAt\)/);
+    // each name gets its room after the ones it must not cover
+    expect(source).toMatch(/thinLabels\(\);\s*settleSteps\(\);\s*settleSigns\(\);/);
+  });
+
   test("an interface, type or enum is drawn as a declaration its members sit beside", async () => {
     const source = await readFile(
       path.resolve(import.meta.dirname, "../../../src/output/writers/report/report.js"),
