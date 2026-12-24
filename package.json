@@ -16,6 +16,7 @@
     "build:export": "npm run build:docs && tskb explore --export docs-export",
     "mcp": "omkit mcp --tsconfig om/tsconfig.omkit.json",
     "mcp:inspect": "npx -y @modelcontextprotocol/inspector node packages/omkit/dist/cli/index.js mcp --tsconfig om/tsconfig.omkit.json",
+    "prune": "omkit prune --keep-latest --tsconfig om/tsconfig.omkit.json",
     "dev": "npm run dev --workspace om",
     "release": "npm run release --workspace om",
     "clean": "npx rimraf --glob node_modules **/node_modules **/dist **/.tskb **/logs",
