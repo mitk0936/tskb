@@ -3,8 +3,11 @@ import { callerSite, siteFile } from "../foundation/callsite.ts";
 import { describeSchema, isDiscovering, reportOm } from "./discovery-mode.ts";
 import { activeSupervisor } from "./interaction.ts";
 import { jsonAnswerComplete, resolveArgs, type AskSpec } from "./args.ts";
+import { schemaSecretPaths } from "./secretArg.ts";
 import { OPAQUE } from "./schema-hint.ts";
 import { normalizeDescription } from "./description.ts";
+import { loadProjectConfig } from "./loadProjectConfig.ts";
+import type { OmkitProjectConfig } from "../foundation/projectConfig.ts";
 import { trajectoryInputOf, type TrajectoryInput } from "../foundation/evidence.ts";
 import type {
   Awaitable,
@@ -87,10 +90,43 @@ function launch(
     return Promise.resolve();
   }
 
-  if (ExecutionTree.current) {
+  if (ExecutionTree.current || starting) {
     throw new Error("an om() run is already active in this process");
   }
-  const tree = new ExecutionTree(name, site, description, exposure);
+  // The config is read before the tree exists: the tree's redactor is built from it, and the
+  // tree's constructor makes the run folder, so a config that fails leaves nothing behind.
+  starting = true;
+  return loadProjectConfig().then(
+    ({ config }) => {
+      starting = false;
+      return start(name, site, description, exposure, trajectories, body, schema, config);
+    },
+    (error: unknown) => {
+      starting = false;
+      // Fail closed, before the body: a run must not start on a config it could not read.
+      // Bare, this is the terminal; supervised, the supervisor keeps the child's last output
+      // and shows it as the reason the run ended without reporting.
+      process.stderr.write(`omkit: ${error instanceof Error ? error.message : String(error)}\n`);
+      process.exitCode = 1;
+    }
+  );
+}
+
+/** Set while a run's config loads, so a second run can't start in that window. */
+let starting = false;
+
+/** Build the tree with the loaded config and drive the body as its root. */
+function start(
+  name: string,
+  site: string | undefined,
+  description: OmDescription | undefined,
+  exposure: ResolvedMcpExposure | undefined,
+  trajectories: readonly TrajectoryInput[],
+  body: (ctx: OmContext) => Awaitable<unknown>,
+  schema: unknown,
+  config: OmkitProjectConfig
+): Promise<void> {
+  const tree = new ExecutionTree(name, site, description, exposure, config);
   ExecutionTree.current = tree;
   for (const t of trajectories) tree.addTrajectory(t);
   // The root's description and exposure live on the tree; its schema rides on the node.
@@ -107,6 +143,7 @@ function launch(
       snapshot: ctx.snapshot,
       artifact: ctx.artifact,
       artifactsFolder: ctx.artifactsFolder,
+      secret: ctx.secret,
     });
 
   return tree.runRoot(rootBody);
@@ -206,6 +243,7 @@ class ArgsBuilder<S extends ZodTypeLike> implements OmBuilderArgs<S> {
           interactive: isInteractive(),
           ask: askForArg,
         })) as InferSchema<S>;
+        await registerSecretArgs(this.schema, args);
         ExecutionTree.current?.setRootArgs(args);
         return body(ctx, args);
       },
@@ -214,6 +252,11 @@ class ArgsBuilder<S extends ZodTypeLike> implements OmBuilderArgs<S> {
       this.schema
     );
   }
+}
+
+/** Register every value a `secret()` marks, at any depth, before the args are recorded. */
+async function registerSecretArgs(schema: ZodTypeLike, args: unknown): Promise<void> {
+  await ExecutionTree.current?.registerSecretArgs(schemaSecretPaths(schema), args);
 }
 
 /** `OMKIT_ARGS` carries JSON — the only channel readable synchronously at `.run()`. */
@@ -256,6 +299,7 @@ async function askForArg(spec: AskSpec): Promise<string> {
     return prompt({
       kind: "multiline",
       message: `${spec.path} — JSON`,
+      secret: spec.secret,
       // No sketch means `shapeHint` could not express the shape; a placeholder would tell
       // the user nothing about what to type, so the schema itself goes in its place.
       hint: spec.hint ?? JSON.stringify(spec.jsonSchema),
@@ -268,7 +312,11 @@ async function askForArg(spec: AskSpec): Promise<string> {
     }).result;
   }
   // One line has no room for a raw schema, so an unsketchable scalar shows the placeholder.
-  return prompt({ message: `${spec.path} (${spec.hint ?? OPAQUE})`, timeoutMs: 120_000 }).result;
+  return prompt({
+    message: `${spec.path} (${spec.hint ?? OPAQUE})`,
+    secret: spec.secret,
+    timeoutMs: 120_000,
+  }).result;
 }
 
 /**

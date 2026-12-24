@@ -3,7 +3,9 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { LogEntry } from "../../foundation/LogEntry.ts";
-import type { ArtifactView, NodeView, RunView } from "./views.ts";
+import { isTextMime } from "../../foundation/mime.ts";
+import { JSON_CAP } from "../scan/scanRunFolder.ts";
+import type { ArtifactView, NodeView, RedactionSummary, RunView } from "./views.ts";
 
 /**
  * `report.html` — the run as one self-contained page: the run view, every log entry, the
@@ -47,6 +49,16 @@ export interface ReportInput {
   readonly entries: readonly LogEntry[];
   /** The curated artifacts, as in `run.artifacts`, with the node that registered each. */
   readonly artifacts: ReadonlyArray<ArtifactView & { readonly nodeId: string }>;
+  /**
+   * Masks secrets in what the page copies from outside the record: source excerpts and the
+   * text of artifacts. Applied line by line, so excerpt line numbers still hold.
+   */
+  readonly redact?: (text: string, where: "source" | "file") => string;
+  /**
+   * Masks a JSON file's text whole, so the key-name layer applies (a HAR's authorization header
+   * and cookies); `undefined` when it doesn't parse. Used before the page's preview is cut.
+   */
+  readonly redactJson?: (text: string) => string | undefined;
 }
 
 /** One file shown in the report: a curated artifact, or an image found in the run folder. */
@@ -98,21 +110,56 @@ export async function writeReport(file: string, input: ReportInput): Promise<voi
     folder: input.folder,
     projectRoot: root,
     sources: definitionSources(input.run.root, root, mapSites),
-    ...(await definitionCode(input.run.root, mapSites)),
+    ...redactCode(await definitionCode(input.run.root, mapSites), input.redact),
     library: librarySites(input.run.root),
     generatedAt: Date.now(),
     run: { ...input.run, root: compactNode(input.run.root, input.folder) },
     entries: compactEntries(input.entries),
     snapshots,
     files,
+    banners: redactionBanners(input.run.redactions),
   };
-  const [d3, css, story, client] = await Promise.all([
+  const [d3, css, story, client] = await reportCode();
+  await writeFile(file, renderPage(input, payload, assets, { d3, css, story, client }), "utf8");
+}
+
+function reportCode(): Promise<[string, string, string, string]> {
+  return Promise.all([
     readFile(d3Path(), "utf8"),
     readFile(assetPath("report.css"), "utf8"),
     readFile(assetPath("story.js"), "utf8"),
     readFile(assetPath("report.js"), "utf8"),
   ]);
-  await writeFile(file, renderPage(input, payload, assets, { d3, css, story, client }), "utf8");
+}
+
+/**
+ * The code every `report.html` carries whatever the run (d3, the page's scripts and styles).
+ * A search of the page for a secret skips forms found in here: a weak secret that happens to be
+ * a word in this code says nothing about the run.
+ */
+export async function reportTemplate(): Promise<Buffer> {
+  return Buffer.from((await reportCode()).join("\n"), "utf8");
+}
+
+/**
+ * Warnings shown at the top of the report, worked out here so their text is in the page only
+ * when they apply.
+ */
+export function redactionBanners(r: RedactionSummary | undefined): string[] {
+  const banners: string[] = [];
+  if (!r) return banners;
+  if (r.patterns > 0) {
+    banners.push(
+      "A value that looks like a token was masked by its format. Register it with ctx.secret() or mark the arg with secret(...), so it's masked as a known value."
+    );
+  }
+  if (r.files.flagged.length > 0) {
+    const files = r.files.flagged.map((f) => f.file).join(", ");
+    banners.push(
+      `A binary file in this run contains a registered secret and was not changed: ${files}.`
+    );
+  }
+  return banners;
 }
 
 function renderPage(
@@ -187,8 +234,16 @@ async function collectFiles(
         assets.push({ id, mime: meta.mime, data: (await readFile(abs)).toString("base64") });
         out.push({ ...base, size, asset: id });
       }
-    } else if (isText(meta.mime)) {
-      out.push({ ...base, size, ...(await textStart(abs, size)) });
+    } else if (isTextMime(meta.mime)) {
+      const start = (await jsonStart(abs, size, meta.mime, input)) ?? (await textStart(abs, size));
+      const redact = input.redact;
+      out.push({
+        ...base,
+        size,
+        ...("text" in start && redact
+          ? { ...start, text: byLine(start.text, (l) => redact(l, "file")) }
+          : start),
+      });
     } else {
       out.push({ ...base, size, omitted: "binary" });
     }
@@ -249,6 +304,27 @@ async function collectSnapshots(input: ReportInput): Promise<ReportSnapshot[]> {
 }
 
 /** A text file's content, or its first {@link TEXT_CAP} bytes (cut at a line end) when longer. */
+/**
+ * A JSON file's preview, masked whole before it is cut: a cut preview no longer parses, and
+ * only a parsed one gets the key-name layer. `undefined` for other files, files too big to
+ * parse, and JSON that doesn't parse — those are masked line by line.
+ */
+async function jsonStart(
+  abs: string,
+  size: number,
+  mime: string,
+  input: ReportInput
+): Promise<{ text: string; truncated?: boolean } | undefined> {
+  if (mime !== "application/json" || !input.redactJson || size > JSON_CAP) return undefined;
+  const clean = input.redactJson(await readFile(abs, "utf8").catch(() => ""));
+  if (clean === undefined) return undefined;
+  const bytes = Buffer.from(clean, "utf8");
+  if (bytes.length <= TEXT_CAP) return { text: clean };
+  const text = bytes.subarray(0, TEXT_CAP).toString("utf8");
+  const cut = text.lastIndexOf("\n");
+  return { text: cut > 0 ? text.slice(0, cut + 1) : text, truncated: true };
+}
+
 async function textStart(
   abs: string,
   size: number
@@ -674,18 +750,30 @@ async function walk(dir: string, depth = 0): Promise<string[]> {
   return out.sort();
 }
 
+/** `text` with `fn` applied to each line; the line count never changes. */
+function byLine(text: string, fn: (line: string) => string): string {
+  return text
+    .split("\n")
+    .map((line) => fn(line))
+    .join("\n");
+}
+
+/** The source excerpts with secrets masked, line by line so their ranges still hold. */
+function redactCode<T extends { modules: Record<string, ModuleCode> }>(
+  found: T,
+  redact: ReportInput["redact"]
+): T {
+  if (!redact) return found;
+  const modules: Record<string, ModuleCode> = {};
+  for (const [key, mod] of Object.entries(found.modules)) {
+    modules[key] = { ...mod, text: byLine(mod.text, (l) => redact(l, "source")) };
+  }
+  return { ...found, modules };
+}
+
 function relTo(folder: string, abs: string): string {
   const rel = path.relative(folder, abs);
   return rel.startsWith("..") || path.isAbsolute(rel) ? abs : rel.split(path.sep).join("/");
-}
-
-function isText(mime: string): boolean {
-  return (
-    mime.startsWith("text/") ||
-    mime === "application/json" ||
-    mime === "application/x-ndjson" ||
-    mime === "image/svg+xml"
-  );
 }
 
 function mb(bytes: number): string {

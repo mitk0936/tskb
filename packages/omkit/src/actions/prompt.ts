@@ -1,5 +1,7 @@
 import { createInterface } from "node:readline/promises";
+import { Writable } from "node:stream";
 import { action } from "../core/action.ts";
+import { ExecutionTree } from "../core/ExecutionTree.ts";
 import { activeSupervisor, type PromptSpec, type Supervisor } from "../core/interaction.ts";
 
 /** A selectable option: a bare string (its own value), or a labelled value. */
@@ -16,6 +18,11 @@ export interface InputPromptOptions extends PromptCommon {
   kind?: "input";
   /** Value used on an empty answer or timeout. Default "". */
   default?: string;
+  /**
+   * The answer is a secret: it is registered (`ctx.secret`) before anything is logged, typing
+   * is hidden, the default isn't shown, and an assistant over MCP is never asked for it.
+   */
+  secret?: boolean;
 }
 
 export interface ChoicePromptOptions extends PromptCommon {
@@ -23,6 +30,8 @@ export interface ChoicePromptOptions extends PromptCommon {
   choices: PromptChoice[];
   /** Default selection — a choice value or a 1-based index. Default: the first choice. */
   default?: string | number;
+  /** A choice is never secret: its answer is one of the values listed in the code. */
+  secret?: never;
 }
 
 /** How a multiline prompt decides the user is done. */
@@ -36,6 +45,8 @@ export interface MultilinePromptOptions extends PromptCommon {
   until?: MultilineUntil;
   /** Value used on EOF with no input, or on timeout. Default "". */
   default?: string;
+  /** The answer is a secret — see {@link InputPromptOptions.secret}. */
+  secret?: boolean;
 }
 
 export type PromptOptions = InputPromptOptions | ChoicePromptOptions | MultilinePromptOptions;
@@ -96,7 +107,42 @@ interface Answer {
   via: PromptVia;
 }
 
-/** Route the request over the supervisor channel, resolving the raw answer against the choices. */
+/**
+ * A prompt's text as the record would show it. The question goes to a frontend, an assistant or
+ * the terminal, so a secret registered before it was asked is masked in it like in a log line.
+ */
+const masked = (text: string): string =>
+  ExecutionTree.current?.redactor.text(text, { where: "log" }) ?? text;
+
+/** The spec that goes up, masked, and how to turn an answer to it back into a real value. */
+function maskedSpec(
+  opts: PromptOptions,
+  message: string,
+  defaultValue: string
+): { spec: PromptSpec; unmask: (value: string) => string } {
+  const choices = opts.kind === "choice" ? asChoices(opts.choices) : [];
+  const shown = choices.map((c) => ({ label: masked(c.label), value: masked(c.value) }));
+  const spec: PromptSpec = {
+    kind: opts.kind === "choice" ? "choice" : opts.kind === "multiline" ? "multiline" : "input",
+    message: masked(message),
+    default: masked(defaultValue),
+    ...(opts.kind === "choice" ? { choices: shown } : {}),
+    ...(opts.kind === "multiline" && opts.hint ? { hint: masked(opts.hint) } : {}),
+    ...(opts.secret ? { secret: true } : {}),
+  };
+  const unmask = (value: string): string => {
+    const picked = shown.findIndex((c) => c.value === value);
+    if (picked >= 0) return choices[picked]!.value;
+    return value === spec.default ? defaultValue : value;
+  };
+  return { spec, unmask };
+}
+
+/**
+ * Route the request over the supervisor channel, resolving the raw answer against the choices.
+ * The spec goes up masked; an answer that is a masked choice value, or the masked default, is
+ * mapped back to the real one.
+ */
 async function askSupervisor(
   supervisor: Supervisor,
   ctx: {
@@ -108,28 +154,57 @@ async function askSupervisor(
   waitSignal: AbortSignal
 ): Promise<Answer> {
   const { opts, message, defaultValue, resolveRaw } = ctx;
-  const spec: PromptSpec = {
-    kind: opts.kind === "choice" ? "choice" : opts.kind === "multiline" ? "multiline" : "input",
-    message,
-    default: defaultValue,
-    ...(opts.kind === "choice" ? { choices: asChoices(opts.choices) } : {}),
-    ...(opts.kind === "multiline" && opts.hint ? { hint: opts.hint } : {}),
-  };
+  const { spec, unmask } = maskedSpec(opts, message, defaultValue);
   const answer = await supervisor.request(spec, waitSignal);
-  const resolved = resolveRaw(answer.value);
+  if (answer.via === "secret-not-elicited") {
+    console.log("secret prompts are not sent to an assistant — using the default");
+    return { value: defaultValue, via: "default" };
+  }
+  const resolved = resolveRaw(unmask(answer.value));
   if (resolved === undefined) return { value: defaultValue, via: "default" };
   return { value: resolved, via: (answer.via as PromptVia) ?? "input" };
 }
 
-/** Read the answer straight from the terminal (the bare, unsupervised path). */
+/** The free-text question. A secret's default may be a secret too: say there is one, not what. */
+function inputQuery(message: string, defaultValue: string, secret?: boolean): string {
+  if (!defaultValue) return `${message} `;
+  return `${message} (${secret ? "enter for the default" : defaultValue}) `;
+}
+
+/** The prompt's log line: the answer and how it was decided — a secret by name only. */
+function answerLine(value: string, via: PromptVia, secret?: boolean): string {
+  const said = secret ? "‹secret:prompt›" : value;
+  return via === "timeout" ? `timed out → ${said}` : `${said} (${via})`;
+}
+
+/** Where a hidden answer's echo goes: nowhere. */
+const discard = (): Writable =>
+  new Writable({
+    write(_chunk, _enc, done) {
+      done();
+    },
+  });
+
+/**
+ * Read the answer straight from the terminal (the bare, unsupervised path). A `hidden` answer
+ * is read with readline in terminal mode whenever stdin is a terminal — so the terminal's own
+ * echo is off — with readline's echo sent nowhere; the question goes to stdout directly.
+ */
 async function askTerminal(
   query: string,
   resolveRaw: (raw: string) => string | undefined,
   defaultValue: string,
   waitSignal: AbortSignal,
-  multiline?: { until: MultilineUntil }
+  multiline?: { until: MultilineUntil },
+  hidden = false
 ): Promise<Answer> {
-  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  const rl = hidden
+    ? createInterface({
+        input: process.stdin,
+        output: discard(),
+        terminal: Boolean(process.stdin.isTTY),
+      })
+    : createInterface({ input: process.stdin, output: process.stdout });
   try {
     if (multiline) {
       process.stdout.write(query);
@@ -161,7 +236,8 @@ async function askTerminal(
         waitSignal.removeEventListener("abort", onAbort);
       }
     }
-    const raw = (await rl.question(query, { signal: waitSignal })).trim();
+    if (hidden) process.stdout.write(query);
+    const raw = (await rl.question(hidden ? "" : query, { signal: waitSignal })).trim();
     if (raw === "") return { value: defaultValue, via: "default" };
     const resolved = resolveRaw(raw);
     if (resolved !== undefined) return { value: resolved, via: "input" };
@@ -169,6 +245,7 @@ async function askTerminal(
     return { value: defaultValue, via: "default" };
   } finally {
     rl.close();
+    if (hidden) process.stdout.write("\n"); // the Enter that ended it was not echoed either
   }
 }
 
@@ -186,7 +263,7 @@ export const prompt = action("prompt")
   })
   .emits<PromptEvents>()
   .ref<string>()
-  .run(async ({ signal, emit, attach }, opts: PromptOptions = {}): Promise<string> => {
+  .run(async ({ signal, emit, attach, secret }, opts: PromptOptions = {}): Promise<string> => {
     const timeoutMs = opts.timeoutMs ?? 30_000;
     const finite = Number.isFinite(timeoutMs) && timeoutMs > 0;
 
@@ -223,7 +300,7 @@ export const prompt = action("prompt")
     } else {
       defaultValue = opts.default ?? "";
       message = opts.message ?? "Input:";
-      query = defaultValue ? `${message} (${defaultValue}) ` : `${message} `;
+      query = inputQuery(message, defaultValue, opts.secret);
       resolveRaw = (raw): string | undefined => raw;
     }
 
@@ -244,7 +321,14 @@ export const prompt = action("prompt")
       // silent supervisor (or nobody) can't wedge the run.
       const outcome = supervisor
         ? await askSupervisor(supervisor, { opts, message, defaultValue, resolveRaw }, waitSignal)
-        : await askTerminal(query, resolveRaw, defaultValue, waitSignal, multiline);
+        : await askTerminal(
+            masked(query),
+            resolveRaw,
+            defaultValue,
+            waitSignal,
+            multiline,
+            opts.secret
+          );
       value = outcome.value;
       via = outcome.via;
     } catch {
@@ -253,7 +337,9 @@ export const prompt = action("prompt")
       if (timer) clearTimeout(timer);
     }
 
-    console.log(via === "timeout" ? `timed out → ${value}` : `${value} (${via})`);
+    // A secret is registered before anything is logged; the log names it, never shows it.
+    if (opts.secret) await secret(value, "prompt");
+    console.log(answerLine(value, via, opts.secret));
     attach(value); // resolves instance.ref → the answer
     emit("answer", { value, via });
     return value;

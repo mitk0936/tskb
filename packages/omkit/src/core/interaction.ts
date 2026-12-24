@@ -12,6 +12,11 @@ export interface PromptSpec {
   choices?: { label: string; value: string }[];
   /** A one-line type sketch shown with the message — set for `multiline` JSON prompts. */
   hint?: string;
+  /**
+   * The answer is a secret: a frontend hides what is typed (and the default), and an assistant
+   * is never asked — the MCP side answers with the default, `via: "secret-not-elicited"`.
+   */
+  secret?: boolean;
 }
 
 // child → supervisor
@@ -20,6 +25,11 @@ export type ChildMessage =
   | { kind: "prompt-done"; id: string }
   /** Log entries, oldest first — batched, see {@link Supervisor.log}. */
   | { kind: "logs"; entries: LogEntry[] }
+  /**
+   * Entries already sent, again, scrubbed of a secret registered after they went up. Keyed by
+   * `sequence`; the receiver replaces what it holds. Never carries the secret itself.
+   */
+  | { kind: "rewrite"; entries: LogEntry[] }
   /**
    * The root body has returned. For a long-lived run this is the moment its stack is up
    * and can be reached from outside; the run itself goes on until it is torn down.
@@ -53,6 +63,8 @@ export class Supervisor {
   private readonly pending = new Map<string, (answer: AnswerMessage) => void>();
   private cancelHandler: (() => void) | undefined;
   private batch: LogEntry[] = [];
+  /** The newest sequence already sent up — a rewrite only resends what the other side has. */
+  private lastSent = 0;
   private flushTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly send: Send;
 
@@ -120,7 +132,23 @@ export class Supervisor {
     if (this.batch.length === 0) return;
     const entries = this.batch;
     this.batch = [];
+    this.lastSent = entries[entries.length - 1]!.sequence;
     this.sendRaw({ kind: "logs", entries });
+  }
+
+  /**
+   * Entries scrubbed after a late `ctx.secret`. One still waiting in the batch is swapped in
+   * place, so its plaintext never goes up at all; ones already sent go up again as one
+   * `rewrite` message, after the batch.
+   */
+  rewrite(entries: readonly LogEntry[]): void {
+    const resend: LogEntry[] = [];
+    for (const entry of entries) {
+      const waiting = this.batch.findIndex((b) => b.sequence === entry.sequence);
+      if (waiting >= 0) this.batch[waiting] = entry;
+      else if (entry.sequence <= this.lastSent) resend.push(entry);
+    }
+    if (resend.length > 0) this.send({ kind: "rewrite", entries: resend });
   }
 
   up(ok: boolean, folder: string): void {

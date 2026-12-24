@@ -17,6 +17,7 @@ import { traceHandle, REF_CALL_CAP } from "./refTrace.ts";
 import { createProc } from "../system/proc.ts";
 import { FolderCache } from "../system/fs/FolderCache.ts";
 import type { LogStore } from "../output/log/LogStore.ts";
+import type { Redactor } from "../foundation/Redactor.ts";
 import type { SnapshotStore } from "../output/snapshot/SnapshotStore.ts";
 import type { ArtifactStore } from "../output/artifact/ArtifactStore.ts";
 import type {
@@ -44,6 +45,12 @@ export interface NodeInit {
   readonly parentSignal: AbortSignal | null;
   /** The run's snapshot store — backs `ctx.snapshot`. */
   readonly snapshots: SnapshotStore;
+  /** The run's redactor — a snapshot goes through it before it is written. */
+  readonly redactor: Redactor;
+  /** Register a secret with the run — backs `ctx.secret`. */
+  readonly registerSecret: (value: string, label: string) => Promise<void>;
+  /** A file was registered with `ctx.artifact` — the run scans it for secrets. */
+  readonly onArtifact: (file: string) => void;
   /** The run's artifact registry — backs `ctx.artifact`. */
   readonly artifacts: ArtifactStore;
   /** Absolute path to the run's output folder — backs `ctx.artifactsFolder`. */
@@ -94,6 +101,9 @@ export class ActionRun<
 
   private readonly store: LogStore;
   private readonly snapshots: SnapshotStore;
+  private readonly redactor: Redactor;
+  private readonly registerSecret: (value: string, label: string) => Promise<void>;
+  private readonly onArtifact: (file: string) => void;
   private readonly artifacts: ArtifactStore;
   private readonly artifactsFolder: string;
   private readonly onAssert: (pass: boolean, path: string, message: string) => void;
@@ -128,6 +138,9 @@ export class ActionRun<
     this.parentId = init.parentId;
     this.store = init.store;
     this.snapshots = init.snapshots;
+    this.redactor = init.redactor;
+    this.registerSecret = init.registerSecret;
+    this.onArtifact = init.onArtifact;
     this.artifacts = init.artifacts;
     this.artifactsFolder = init.artifactsFolder;
     this.onAssert = init.onAssert;
@@ -386,6 +399,7 @@ export class ActionRun<
       snapshot: (name: string, value: unknown) => this.captureSnapshot(name, value),
       artifact: (name, file, opts) => this.registerArtifact(name, file, opts),
       artifactsFolder: this.artifactsFolder,
+      secret: (value: string, label = "secret") => this.registerSecret(value, label),
       proc: createProc(
         (source, level, message) =>
           this.store.append({ nodeId: this.id, path: this.path, level, source, message }),
@@ -417,7 +431,12 @@ export class ActionRun<
   private async captureSnapshot(name: string, value: unknown): Promise<SnapshotRecord> {
     // before the first await: past it the stack no longer reaches the caller
     const site = callerSite();
-    const file = await this.snapshots.write(name, value, this.id);
+    // Through JSON first, as the file will be (a value JSON cannot carry throws here, as it
+    // always has), so the redactor walks plain data: key names, then every string.
+    const json = JSON.stringify(value);
+    const plain = json === undefined ? value : (JSON.parse(json) as unknown);
+    const clean = this.redactor.value(plain, { where: "snapshot", nodeId: this.id });
+    const file = await this.snapshots.write(name, clean, this.id);
     const entry = this.log("snapshot", "snapshot", `${name} → ${file}`);
     this.bubble(`📸 ${name} → ${file}`);
     return withProofSink(
@@ -440,6 +459,7 @@ export class ActionRun<
     opts?: { description?: string; mime?: string }
   ): string {
     const record = this.artifacts.register(name, file, this.id, opts);
+    this.onArtifact(record.file);
     this.log("artifact", "artifact", `${name} → ${record.file}`);
     this.bubble(`📎 ${name} → ${record.file}`);
     return record.file;

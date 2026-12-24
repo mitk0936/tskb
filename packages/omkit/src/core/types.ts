@@ -1,5 +1,6 @@
 import type { z } from "zod";
 import type { JsonSchema } from "./schema-json.ts";
+import type { SecretPath } from "./secretArg.ts";
 import type { Emitter, EventHandler } from "../foundation/events.ts";
 import type { ReadableLog } from "../foundation/LogEntry.ts";
 import type { AssertRecord, SnapshotRecord } from "../foundation/evidence.ts";
@@ -79,6 +80,13 @@ export interface ActionContext<Events extends object = NoEvents, Handle = void> 
   ) => string;
   /** Absolute path to this run's output folder — write artifacts (screenshots, dumps, …) here. */
   readonly artifactsFolder: string;
+  /**
+   * Register a value as secret: from now on it is masked as `‹secret:LABEL›` everywhere in the
+   * run record, and lines already recorded are rewritten. Resolves once the record on disk is
+   * clean. Call it in the action that obtains the value, before logging, emitting or
+   * returning it. `label` defaults to `secret`.
+   */
+  readonly secret: (value: string, label?: string) => Promise<void>;
   /** Spawn child processes bound to this action (output → this node's log, killed on teardown). */
   readonly proc: Proc;
 }
@@ -244,6 +252,8 @@ export interface OmContext {
   ) => string;
   /** Absolute path to this run's output folder — write run-level artifacts here. */
   readonly artifactsFolder: string;
+  /** Register a value as secret; see {@link ActionContext.secret}. */
+  readonly secret: (value: string, label?: string) => Promise<void>;
 }
 
 /**
@@ -403,6 +413,8 @@ export interface ActionMeta {
   readonly mcp?: ResolvedMcpExposure;
   /** Converts the declared args schema; called once, at finalize. */
   readonly describeArgs?: () => DescribedArgs;
+  /** Where the args schema marks a secret, with `secret()`; read at each launch. */
+  readonly secretPaths?: () => readonly SecretPath[];
   /** Launched by `intent(…)` (or its deprecated alias `step`) — an inline action with no reusable definition. */
   readonly inline?: boolean;
   /** Launched by a trajectory's `.proof(...)`: the path it proved, and whether it held. */

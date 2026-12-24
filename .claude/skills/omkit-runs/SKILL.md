@@ -20,6 +20,8 @@ OMKIT_ARGS='{"lines":40}' npx omkit run tailLog:experiment --tsconfig om/tsconfi
 Arguments travel as one JSON object in `OMKIT_ARGS`. Anything an om declares but does not
 receive is filled from the schema's defaults, and only then by asking.
 
+A run may ask for a secret, such as a password. An assistant can't answer it: the run uses its default.
+
 **MCP — if configured:** `run_om("<name>", { …args })` runs a settling workflow to
 completion and returns its verdict — with what it returned as `value` (an action's result
 comes back this way). `start_om` starts a long-lived one and returns a run id to poll with

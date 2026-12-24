@@ -95,6 +95,64 @@ describe("buildSkillModel", () => {
     expect(m.oms[0]!.argExample).toBeUndefined();
   });
 
+  describe("secret args", () => {
+    const secretSchema: JsonSchema = {
+      type: "object",
+      properties: {
+        apiKey: { type: "string", "x-omkit-secret": true },
+        region: { type: "string" },
+      },
+      required: ["apiKey", "region"],
+    };
+
+    it("lists the fields marked secret", () => {
+      const m = buildSkillModel(set({ oms: [om("a", { inputSchema: secretSchema })] }), reg(), {
+        root: ROOT,
+      });
+      expect(m.oms[0]!.secretArgs).toEqual(["apiKey"]);
+    });
+
+    it("leaves secret fields out of the example, even required ones", () => {
+      const m = buildSkillModel(set({ oms: [om("a", { inputSchema: secretSchema })] }), reg(), {
+        root: ROOT,
+      });
+      expect(m.oms[0]!.argExample).toEqual({ region: "…" });
+    });
+
+    it("lists a nested secret by its path, and leaves its field out of the example", () => {
+      const nested: JsonSchema = {
+        type: "object",
+        properties: {
+          creds: {
+            type: "object",
+            properties: { deployKey: { type: "string", "x-omkit-secret": true } },
+            required: ["deployKey"],
+          },
+          region: { type: "string" },
+        },
+        required: ["creds", "region"],
+      };
+      const m = buildSkillModel(set({ oms: [om("a", { inputSchema: nested })] }), reg(), {
+        root: ROOT,
+      });
+      expect(m.oms[0]!.secretArgs).toEqual(["creds.deployKey"]);
+      expect(m.oms[0]!.argExample).toEqual({ region: "…" });
+    });
+
+    it("has no secretArgs when nothing is secret", () => {
+      const m = buildSkillModel(
+        set({
+          oms: [
+            om("a", { inputSchema: { type: "object", properties: { x: { type: "string" } } } }),
+          ],
+        }),
+        reg(),
+        { root: ROOT }
+      );
+      expect(m.oms[0]!.secretArgs).toBeUndefined();
+    });
+  });
+
   describe("the OMKIT_ARGS example", () => {
     const exampleOf = (inputSchema: JsonSchema): Record<string, unknown> | undefined =>
       buildSkillModel(set({ oms: [om("a", { inputSchema })] }), reg(), { root: ROOT }).oms[0]!

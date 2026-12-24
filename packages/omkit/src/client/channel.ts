@@ -1,5 +1,5 @@
 import type { ChildMessage, SupervisorMessage } from "../core/interaction.ts";
-import type { RunSession, RunEvents, RunUp, Verdict } from "./types.ts";
+import type { RunSession, RunEvents, Verdict } from "./types.ts";
 
 /** The minimal duplex the channel needs — satisfied by a real ChildProcess or a fake. */
 export interface Transport {
@@ -25,26 +25,32 @@ export function createChannel(transport: Transport): RunSession {
     promptDone: [],
     up: [],
     settled: [],
+    rewrite: [],
   };
   let settled = false;
   let resolveResult!: (v: Verdict) => void;
   const result = new Promise<Verdict>((resolve) => (resolveResult = resolve));
 
+  const emit = <K extends keyof RunEvents>(event: K, ...args: Parameters<RunEvents[K]>): void => {
+    for (const h of handlers[event]) (h as (...a: Parameters<RunEvents[K]>) => void)(...args);
+  };
+
   transport.onMessage((message) => {
     if (message.kind === "logs") {
       // Batched on the wire (see Supervisor.log); consumers still see one `log` per entry.
-      for (const entry of message.entries) for (const h of handlers.log) h(entry);
+      for (const entry of message.entries) emit("log", entry);
+    } else if (message.kind === "rewrite") {
+      emit("rewrite", message.entries);
     } else if (message.kind === "prompt") {
-      for (const h of handlers.prompt) h({ id: message.id, spec: message.spec });
+      emit("prompt", { id: message.id, spec: message.spec });
     } else if (message.kind === "prompt-done") {
-      for (const h of handlers.promptDone) h(message.id);
+      emit("promptDone", message.id);
     } else if (message.kind === "up") {
-      const info: RunUp = { ok: message.ok, folder: message.folder };
-      for (const h of handlers.up) h(info);
+      emit("up", { ok: message.ok, folder: message.folder });
     } else if (message.kind === "settled") {
       settled = true;
       const verdict: Verdict = { ok: message.ok, folder: message.folder, summary: message.summary };
-      for (const h of handlers.settled) h(verdict);
+      emit("settled", verdict);
       resolveResult(verdict);
     }
   });

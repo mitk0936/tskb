@@ -103,6 +103,11 @@ declare global {
         desc: "Resolves and owns a run's output directory.";
         type: typeof import("packages/omkit/src/output/folder/RunFolder.js");
       }>;
+
+      "omkit.output.scan.scan-run-folder": Module<{
+        desc: "Scans the files in a run folder for secrets: masks text files in place, and flags binary files that hold one.";
+        type: typeof import("packages/omkit/src/output/scan/scanRunFolder.js");
+      }>;
     }
 
     interface Exports {
@@ -124,6 +129,31 @@ declare global {
       "omkit.Activity": Export<{
         desc: "The live handle returned by launching an action: configure it (withCache, tag) and observe it (result, ref, events).";
         type: import("packages/omkit/src/core/types.js").Activity;
+      }>;
+
+      "omkit.Redactor": Export<{
+        desc: "Keeps secrets out of the run record: every string on its way in passes through it.";
+        type: typeof import("packages/omkit/src/foundation/Redactor.js").Redactor;
+      }>;
+
+      "omkit.loadProjectConfig": Export<{
+        desc: "Finds and loads a project's omkit.config file, and refuses to start a run on one it can't read.";
+        type: typeof import("packages/omkit/src/core/loadProjectConfig.js").loadProjectConfig;
+      }>;
+
+      "omkit.validateProjectConfig": Export<{
+        desc: "Checks a project config, treating anything it doesn't know as an error.";
+        type: typeof import("packages/omkit/src/foundation/projectConfig.js").validateProjectConfig;
+      }>;
+
+      "omkit.defineConfig": Export<{
+        desc: "Types the default export of a project's omkit.config file.";
+        type: typeof import("packages/omkit/src/index.js").defineConfig;
+      }>;
+
+      "omkit.secret": Export<{
+        desc: "Marks a run argument as secret, so it is masked in the record and never asked of an assistant.";
+        type: typeof import("packages/omkit/src/index.js").secret;
       }>;
 
       "omkit.core.Supervisor": Export<{

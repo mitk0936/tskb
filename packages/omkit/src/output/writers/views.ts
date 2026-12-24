@@ -142,6 +142,29 @@ export interface ProofView {
   readonly evidence: readonly ProofEvidenceView[];
 }
 
+/**
+ * What redaction did in a run, for `result.json`: counts only, never values. `patternHits`
+ * says where a token format was masked — a value that reached the record without being
+ * registered first.
+ */
+export interface RedactionSummary {
+  readonly known: number;
+  readonly keys: number;
+  readonly patterns: number;
+  readonly plugins: Readonly<Record<string, number>>;
+  readonly patternHits: ReadonlyArray<{ rule: string; node?: string; sequence?: number }>;
+  readonly files: {
+    /** Text files in the run folder that were rewritten, relative to it. */
+    readonly redacted: readonly string[];
+    /** Binary files holding a registered secret, left unchanged. */
+    readonly flagged: ReadonlyArray<{ file: string; label: string }>;
+    /** Compressed archives, which a byte search cannot see into. */
+    readonly unscanned: readonly string[];
+    /** Registered artifacts outside the run folder (absolute), never modified. */
+    readonly outside: readonly string[];
+  };
+}
+
 export interface RunView {
   readonly ok: boolean;
   readonly failures: ReadonlyArray<{ action: string; error: string }>;
@@ -165,4 +188,6 @@ export interface RunView {
    * otherwise — most bodies return nothing; an action host returns its action's result.
    */
   readonly value?: unknown;
+  /** What redaction masked in this run. */
+  readonly redactions: RedactionSummary;
 }

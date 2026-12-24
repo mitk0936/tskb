@@ -164,3 +164,39 @@ describe("interaction channel — child side", () => {
     expect(activeSupervisor()).toBe(sup);
   });
 });
+
+describe("interaction channel — rewrite after a late secret", () => {
+  const at = (sequence: number, message: string) => ({ ...logEntry, sequence, message });
+
+  test("an entry still in the batch is swapped in place, so it never goes up as it was", async () => {
+    const ch = fakeChannel();
+    const sup = createSupervisor(ch.send, ch.onMessage);
+    sup.log(at(1, "token hunter2-xyz"));
+    sup.rewrite([at(1, "token ‹secret:t›")]);
+    await new Promise((r) => setTimeout(r, 60));
+    expect(ch.sent).toEqual([{ kind: "logs", entries: [at(1, "token ‹secret:t›")] }]);
+  });
+
+  test("entries already sent go up again as one rewrite, after the batch", () => {
+    const ch = fakeChannel();
+    const sup = createSupervisor(ch.send, ch.onMessage);
+    sup.log(at(1, "a hunter2-xyz"));
+    sup.log(at(2, "b hunter2-xyz"));
+    sup.up(true, "/runs/x"); // flushes 1 and 2
+    sup.log(at(3, "c hunter2-xyz"));
+    sup.rewrite([at(1, "a ‹secret:t›"), at(2, "b ‹secret:t›"), at(3, "c ‹secret:t›")]);
+    expect(ch.sent.map((m) => m.kind)).toEqual(["logs", "up", "logs", "rewrite"]);
+    expect(ch.sent[2]).toEqual({ kind: "logs", entries: [at(3, "c ‹secret:t›")] });
+    expect(ch.sent[3]).toEqual({
+      kind: "rewrite",
+      entries: [at(1, "a ‹secret:t›"), at(2, "b ‹secret:t›")],
+    });
+  });
+
+  test("nothing to resend sends nothing", () => {
+    const ch = fakeChannel();
+    const sup = createSupervisor(ch.send, ch.onMessage);
+    sup.rewrite([at(5, "never sent ‹secret:t›")]);
+    expect(ch.sent).toEqual([]);
+  });
+});

@@ -61,7 +61,7 @@ All paths are relative to project root and can be used directly to read files.
 - **__TSKB.ROOT__** (`.`) — The root directory (automatically added by tskb)
   - **docs** (`docs`) — All the repo's docs (.tskb.tsx files), with their own tsconfig. [1 folder, 2 files]
   - **packages** (`packages`) — The independent npm packages of this repo. [2 folders]
-    - **omkit** (`packages/omkit`) — The operational-model kit: a Node runtime for the workflows around your code (start servers, wait, watch, drive a browser, tear down) that narrates each run to disk. [3 folders, 7 files]
+    - **omkit** (`packages/omkit`) — The operational-model kit: a Node runtime for the workflows around your code (start servers, wait, watch, drive a browser, tear down) that narrates each run to disk. [4 folders, 7 files]
     - **TSKB.Package.Root** (`packages/tskb`) — The root folder of the package, with its package.json and main npm README.md [3 folders, 6 files]
   - **references** (`references`) — Images the READMEs show. [1 folder, 5 files]
   - **tests** (`tests`) — End-to-end tests for the tskb CLI. [1 folder]
@@ -82,6 +82,7 @@ All paths are relative to project root and can be used directly to read files.
 - `docs/src/omkit/battery-call-site.tskb.tsx` — What must a battery that builds its action per call do?
 - `docs/src/omkit/console-attribution.tskb.tsx` — Why can a console line from an action end up in another node's log?
 - `docs/src/omkit/interactive-stop.tskb.tsx` — Why must the interactive app wait for a run's verdict before it moves on or quits?
+- `docs/src/omkit/redaction.tskb.tsx` — What must every string entering the run record pass through?
 - `docs/src/omkit/run-folder-identity.tskb.tsx` — Why is a run folder's identity keyed by the om's name and its defining file?
 - `docs/src/repo/ci.tskb.tsx` — What has to pass before a change lands on main?
 - `docs/src/repo/package-manifest.tskb.tsx` — What must a package's package.json get right to publish cleanly?
@@ -107,7 +108,7 @@ Constraint docs define architectural rules that **MUST** be followed when workin
 - `docs/src/tskb/primitives.tskb.tsx` — What primitives does tskb provide for writing documentation?
 - `docs/src/tskb/usage.tskb.tsx` — What's the typical workflow for setting up tskb in a repo?
 
-_Plus 50 supplementary docs available via `npx --no -- tskb docs --plain`._
+_Plus 52 supplementary docs available via `npx --no -- tskb docs --plain`._
 
 ## Externals
 

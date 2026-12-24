@@ -77,6 +77,42 @@ describe("App", () => {
     expect(frame()).toMatch(/── dev ─+ \d\d:\d\d:\d\d/); // the run's header rule in the scrollback
   });
 
+  test("a rewrite replaces a scrollback line that showed a late secret", async () => {
+    const { session, fire } = fakeSession();
+    const { frame } = await startRun(fakeClient(session));
+    const base = { ts: 0, nodeId: "main", path: "main", level: "error", source: "error" };
+    (fire.log as (e: unknown) => void)({ ...base, sequence: 1, message: "Error: bad hunter2-xyz" });
+    await waitFor(() => frame().includes("hunter2-xyz"));
+    (fire.rewrite as (e: unknown[]) => void)([
+      { ...base, sequence: 1, message: "Error: bad ‹secret:t›" },
+    ]);
+    await waitFor(() => frame().includes("bad ‹secret:t›"));
+    expect(frame()).not.toContain("hunter2-xyz");
+  });
+
+  test("a secret prompt shows a dot per typed character, never the text", async () => {
+    const { session, fire } = fakeSession();
+    const { frame, stdin } = await startRun(fakeClient(session));
+    (fire.prompt as (r: unknown) => void)({
+      id: "s1",
+      spec: { kind: "input", message: "Password?", default: "default-pass", secret: true },
+    });
+    await waitFor(() => frame().includes("Password?"));
+    // The prompt's key handler attaches just after its first frame: type until a key lands,
+    // then clear it (esc) and type the real thing.
+    await waitFor(() => {
+      if (frame().includes("•")) return true;
+      stdin.write("x");
+      return false;
+    });
+    stdin.write("\x1b");
+    await waitFor(() => !frame().includes("•"));
+    stdin.write("hunter2");
+    await waitFor(() => frame().includes("•••••••"));
+    expect(frame()).not.toContain("hunter2");
+    expect(frame()).not.toContain("default-pass");
+  });
+
   test("a prompt that times out is cleared from the screen and the run resumes", async () => {
     // When a supervised prompt times out, the child moves on and sends `promptDone`. The app must
     // withdraw the prompt box — otherwise a stale, unanswerable prompt lingers on the console and

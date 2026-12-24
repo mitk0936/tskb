@@ -6337,6 +6337,7 @@
             <span class="sep">•</span><span title="body ${fmtDur(run.duration)} · record ${fmtDur(model.span)}">${fmtDur(run.duration)}</span>
             <span class="sep">•</span><span>${assertText}</span>${fails}
           </div>
+          ${(model.data.banners || []).map((b) => `<div class="redaction-banner" role="note">${esc(b)}</div>`).join("")}
         </div>
         <div class="btn-group">
           <button class="btn" data-view="story" title="The run as a story: what it did, and the product flows it proved">${svgIcon("chat")}<span class="lbl">Story</span></button>

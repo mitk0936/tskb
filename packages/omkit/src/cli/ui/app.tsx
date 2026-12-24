@@ -198,6 +198,8 @@ export function App({
   const omsRef = useRef<DiscoveredOm[]>(initialOms ?? []);
   const warningsRef = useRef(initialWarnings.join("\n"));
   const mounted = useRef(true);
+  /** Runs started this session — tags each scrollback line with the run it came from. */
+  const runCount = useRef(0);
   const redrawTimer = useRef<ReturnType<typeof redrawLoop> | undefined>(undefined);
 
   const say = (more: readonly ScrollLine[]): void => {
@@ -304,6 +306,7 @@ export function App({
 
   const run = (om: DiscoveredOm): void => {
     if (currentRef.current) return;
+    const runNo = ++runCount.current;
     const model = new RunModel();
     const startedAt = Date.now();
     say([{ text: om.name, bold: true, rule: { right: clock(startedAt) } }]);
@@ -333,8 +336,24 @@ export function App({
       // the run narrates its own teardown — a stop, or the end of a body that left daemons up
       if (entry.level === "run" && entry.message.startsWith("tearing down")) tearingDown = true;
       const line = shellLine(entry, model.node(entry.nodeId), tearingDown);
-      if (line) pending.push(line);
+      if (line) pending.push({ ...line, run: runNo });
       dirty = true;
+    });
+    // Lines the run scrubbed after a late `ctx.secret`: replace them in the model, in what is
+    // waiting for the next tick, and in the scrollback already on screen.
+    session.on("rewrite", (entries) => {
+      const fresh = new Map<number, ScrollLine>();
+      for (const entry of entries) {
+        model.rewrite(entry);
+        const line = shellLine(entry, model.node(entry.nodeId), tearingDown);
+        if (line) fresh.set(entry.sequence, { ...line, run: runNo });
+      }
+      const swap = (l: ScrollLine): ScrollLine =>
+        l.run === runNo && l.sequence !== undefined ? (fresh.get(l.sequence) ?? l) : l;
+      pending.splice(0, pending.length, ...pending.map(swap));
+      setLines((shown) => shown.map(swap));
+      dirty = true;
+      redraw(); // the live tree too, now: a secret should not wait for the next tick to go
     });
     // A prompt blocks the child until it's answered, so it must not wait for the next tick —
     // and the milestones that led to it are the context the question is read in.

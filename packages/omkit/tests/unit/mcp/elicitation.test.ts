@@ -94,6 +94,17 @@ describe("elicitation during a run", () => {
   }, 90_000);
 });
 
+describe("a secret prompt", () => {
+  test("is never sent to the assistant, and the run gets the default", async () => {
+    const { mcp, seen } = await connectAnswering("leaked-answer");
+    open = mcp;
+    const result = await mcp.callTool({ name: "run_om", arguments: { name: "asks-secret" } });
+    const verdict = result.structuredContent as { assertions: { passed: number; failed: number } };
+    expect(seen).toHaveLength(0);
+    expect(verdict.assertions).toEqual({ passed: 1, failed: 0 });
+  }, 90_000);
+});
+
 describe("a client without the elicitation capability", () => {
   test("does not hang the run — the prompt falls back to its default", async () => {
     const mcp = new Client({ name: "test", version: "0" }); // no elicitation capability

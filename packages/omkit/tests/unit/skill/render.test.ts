@@ -21,6 +21,41 @@ const om = (over: Partial<SkillEntry> = {}): SkillEntry => ({
 
 const render = (m: SkillModel): string => renderSkill(m, { description: DESCRIPTION });
 
+describe("renderSkill — secrets", () => {
+  it("tells an assistant not to pass secret args", () => {
+    const out = render(model({ oms: [om({ secretArgs: ["apiKey"] })] }));
+    expect(out).toContain(
+      "Secret args (`apiKey`): the person running it supplies these when asked. Don't pass them."
+    );
+  });
+
+  it("doesn't tell an assistant to leave out an action's secret args: an action can't ask", () => {
+    const out = render(
+      model({
+        actions: [
+          {
+            kind: "action",
+            name: "deploy",
+            file: "om/actions/deploy.ts",
+            secretArgs: ["deployKey"],
+          },
+        ],
+      })
+    );
+    expect(out).toContain(
+      "Secret args (`deployKey`): masked in the run's record. An action can't ask for them: pass one only if the person gave it to you."
+    );
+    expect(out).not.toContain("Don't pass them");
+  });
+
+  it("says in How to run that a secret prompt takes its default", () => {
+    const out = render(model({ oms: [om()] }));
+    expect(out).toContain(
+      "A run may ask for a secret, such as a password. An assistant can't answer it: the run uses its default."
+    );
+  });
+});
+
 describe("renderSkill", () => {
   it("writes frontmatter with the given description and the hash marker", () => {
     const out = render(model({ oms: [om()] }));

@@ -3,6 +3,7 @@ import { callerSite } from "../foundation/callsite.ts";
 import { describeSchema } from "./discovery-mode.ts";
 import { formatIssues } from "./args.ts";
 import { normalizeDescription } from "./description.ts";
+import { schemaSecretPaths, type SecretPath } from "./secretArg.ts";
 import type {
   Action,
   ActionMeta,
@@ -201,10 +202,13 @@ class ArgsBuilder<
     // that built it — rather than in whichever copy the discovery child is running.
     const schema = this.schema;
     const describeArgs = (): DescribedArgs => describeSchema(schema);
+    let paths: readonly SecretPath[] | undefined;
     const meta: ActionMeta = {
       ...(description === undefined ? {} : { description }),
       ...(mcp === undefined ? {} : { mcp }),
       describeArgs,
+      // Converted on the first launch, then kept: a step launched a thousand times converts once.
+      secretPaths: () => (paths ??= schemaSecretPaths(schema)),
     };
     // `safeParse` is what applies `.default()`s, so this is where an advertised default
     // becomes the effective one. A refusal names the action and every failing field.

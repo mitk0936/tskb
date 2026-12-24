@@ -13,6 +13,15 @@ export { action } from "./core/action.ts";
 export { intent, step } from "./core/intent.ts";
 export { CancelledError, isCancelled } from "./foundation/CancelledError.ts";
 export { untilAborted } from "./foundation/untilAborted.ts";
+export { defineConfig } from "./foundation/projectConfig.ts";
+export { secret } from "./core/secretArg.ts";
+export type {
+  OmkitPlugin,
+  OmkitProjectConfig,
+  PatternRule,
+  RedactInfo,
+  RedactionConfig,
+} from "./foundation/projectConfig.ts";
 
 export type {
   Action,

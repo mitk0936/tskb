@@ -4,6 +4,14 @@ import { fsSafe } from "../foundation/fsSafe.ts";
 import { siteFile } from "../foundation/callsite.ts";
 import { defer, type Deferred } from "../foundation/Deferred.ts";
 import { LogStore } from "../output/log/LogStore.ts";
+import { Redactor } from "../foundation/Redactor.ts";
+import { secretEnv } from "../foundation/secretEnv.ts";
+import { rewriteTextFile } from "../output/scan/rewriteText.ts";
+import { RunFiles, type SecretHit } from "../output/scan/RunFiles.ts";
+import { redactJsonText } from "../output/scan/scanRunFolder.ts";
+import { isStrictEnv } from "./loadProjectConfig.ts";
+import { secretValues, type SecretPath } from "./secretArg.ts";
+import type { OmkitProjectConfig } from "../foundation/projectConfig.ts";
 import { RunFolder } from "../output/folder/RunFolder.ts";
 import { RawStream } from "../output/log/RawStream.ts";
 import { SnapshotStore } from "../output/snapshot/SnapshotStore.ts";
@@ -13,7 +21,7 @@ import { LiveRenderer } from "../output/LiveRenderer.ts";
 import { writeNodeLogs } from "../output/writers/NodeLogWriter.ts";
 import { writeRollup } from "../output/writers/RollupWriter.ts";
 import { writeResult } from "../output/writers/ResultWriter.ts";
-import { writeReport } from "../output/writers/ReportWriter.ts";
+import { redactionBanners, reportTemplate, writeReport } from "../output/writers/ReportWriter.ts";
 import { nodeRecords, type NodeRecord } from "../output/writers/nodeRecord.ts";
 import { mapCodeFailure, withMapCode } from "../output/writers/mapCode.ts";
 import type {
@@ -21,6 +29,7 @@ import type {
   NodeView,
   ProofEvidenceView,
   ProofView,
+  RedactionSummary,
   RunMap,
   RunView,
 } from "../output/writers/views.ts";
@@ -69,7 +78,9 @@ export class ExecutionTree {
     ExecutionTree.current = null;
   }
 
-  readonly store = new LogStore();
+  /** Keeps secrets out of everything below: every entry and every projection pass through it. */
+  readonly redactor: Redactor;
+  readonly store: LogStore;
   readonly folder: RunFolder;
   readonly root: ActionRun;
   /** The om's name, as given to `om(name)`. */
@@ -120,6 +131,24 @@ export class ExecutionTree {
   // instead and projected onto the root by `nodeView`.
   private rootArgs: readonly unknown[] = [];
   private readonly faults: Array<{ action: string; error: string }> = [];
+  /** `redaction.strict` or `OMKIT_REDACT=strict`: a token-format hit fails the run. */
+  private readonly strict: boolean;
+  /** Plugins whose failure is already a fault — one each, however often they fail. */
+  private readonly failedPlugins = new Set<string>();
+  /**
+   * Redacted projections, made once: the same node is projected for its log header and for
+   * `result.json`, and redacting it twice would count every replacement twice.
+   */
+  private readonly projected = new Map<string, unknown>();
+  /**
+   * Disk work for redaction — rewrites after a late secret, scans of registered artifacts — one
+   * task after another, so two never touch the same file at once; finalize waits for the last.
+   */
+  private rewriting: Promise<void> = Promise.resolve();
+  /** The run folder's files, as far as secrets go: what was redacted, flagged, left outside. */
+  private readonly runFiles: RunFiles;
+  /** A live rewrite of `raw.jsonl` failed, so finalize rewrites it once the stream is closed. */
+  private rawDirty = false;
 
   static graceMs = 5000; // teardown waits this long for nodes to settle, then finalizes anyway
 
@@ -141,8 +170,25 @@ export class ExecutionTree {
     name: string,
     definedAt?: string,
     description?: OmDescription,
-    mcp?: ResolvedMcpExposure
+    mcp?: ResolvedMcpExposure,
+    config: OmkitProjectConfig = {}
   ) {
+    const redaction = config.redaction ?? {};
+    this.redactor = new Redactor({
+      ...(redaction.keys ? { keys: redaction.keys } : {}),
+      ...(redaction.patterns === undefined ? {} : { patterns: redaction.patterns }),
+      ...(config.plugins ? { plugins: config.plugins } : {}),
+      onPluginFailure: (plugin, error) => {
+        if (this.failedPlugins.has(plugin)) return;
+        this.failedPlugins.add(plugin);
+        this.recordFault("redaction", `redaction plugin "${plugin}" threw: ${error.message}`);
+      },
+    });
+    this.strict = redaction.strict === true || isStrictEnv(process.env.OMKIT_REDACT);
+    this.store = new LogStore(this.redactor);
+    for (const { name: envName, value } of secretEnv(process.env, redaction.env)) {
+      this.registerQuietly(value, envName);
+    }
     this.name = name;
     this.description = description;
     this.mcp = mcp;
@@ -164,10 +210,92 @@ export class ExecutionTree {
     });
     this.registry.push(this.root);
     this.rawStream = new RawStream(this.rawStreamPath());
+    this.runFiles = new RunFiles(this.folder.path(), this.redactor);
     this.consoleCapture = new ConsoleCapture(this.store, () =>
       (currentNode.getStore() ?? this.root).toRef()
     );
     ExecutionTree.last = this;
+  }
+
+  /**
+   * Register a value known before the run has anything to scrub — an env var. A value too
+   * short to mask is named in the log, never shown.
+   */
+  private registerQuietly(value: string, label: string): void {
+    if (this.redactor.register(value, label) === "too-short") this.warnShort(label);
+  }
+
+  /** Named in the log, never shown: the value is what must stay out. */
+  private warnShort(label: string): void {
+    this.redactionWarning(`secret "${label}" is shorter than 6 characters and was not registered`);
+  }
+
+  /** A run-level line about redaction — a secret that could not be registered, and why. */
+  redactionWarning(message: string): void {
+    this.store.append({ nodeId: "run", path: "run", level: "run", source: "redaction", message });
+  }
+
+  /**
+   * `ctx.secret`: register a value mid-run, and take it back out of what is already recorded.
+   * Before this returns, the history is scrubbed (so every later projection is clean) and a
+   * supervisor is sent the scrubbed lines it already has; the promise resolves once
+   * `raw.jsonl` and the snapshot files on disk are rewritten. Rewrites run one at a time.
+   */
+  registerSecret(value: unknown, label: string): Promise<void> {
+    if (typeof value !== "string") {
+      return Promise.reject(new TypeError(`ctx.secret expects a string, got ${typeof value}`));
+    }
+    const outcome = this.redactor.register(value, label);
+    if (outcome === "too-short") this.warnShort(label);
+    if (outcome !== "registered") return Promise.resolve();
+    this.projected.clear(); // made before this value was known
+    const changed = this.store.scrub(this.redactor);
+    activeSupervisor()?.rewrite(changed);
+    return this.queueDisk(() => this.rewriteDisk());
+  }
+
+  /**
+   * Register the values `paths` point at in `args`: an om's resolved args, or an action's at
+   * launch. Only a string can be a secret value; any other is named in a warning, once per path.
+   */
+  registerSecretArgs(paths: readonly SecretPath[], args: unknown): Promise<void> {
+    const warned = new Set<string>();
+    const pending: Array<Promise<void>> = [];
+    for (const { label, value } of secretValues(paths, args)) {
+      if (typeof value === "string") pending.push(this.registerSecret(value, label));
+      else if (!warned.has(label)) {
+        warned.add(label);
+        this.redactionWarning(`secret arg "${label}" is not a string and was not registered`);
+      }
+    }
+    return Promise.all(pending).then(() => {});
+  }
+
+  /** Run `task` after the disk work already queued (see {@link rewriting}). */
+  private queueDisk(task: () => Promise<void>): Promise<void> {
+    const work = this.rewriting.then(task);
+    this.rewriting = work.catch(() => {});
+    return work;
+  }
+
+  /** The record already on disk, minus every value registered so far. */
+  private async rewriteDisk(): Promise<void> {
+    if (!(await this.rawStream.rewrite(this.store.entries()))) this.rawDirty = true;
+    for (const file of this.snapshotStore.files()) {
+      await rewriteTextFile(file, (line) => this.redactor.scrub(line));
+    }
+    // Files the om wrote wait for finalize: a process may still be writing to them.
+  }
+
+  /** `ctx.artifact`: an artifact outside the run folder is listed; inside it, finalize scans it. */
+  private noteArtifact(file: string): void {
+    this.runFiles.artifact(file);
+  }
+
+  /** A redacted projection, made once per key (see {@link projected}). */
+  private once<T>(key: string, make: () => T): T {
+    if (!this.projected.has(key)) this.projected.set(key, make());
+    return this.projected.get(key) as T;
   }
 
   /** Record the run's resolved args, so the root's log header reports them. */
@@ -181,12 +309,18 @@ export class ExecutionTree {
       throw new Error(`cannot launch ${spec.name}: the run is "${this.phase}", not "open"`);
     }
     const parent = currentNode.getStore() ?? this.root;
+    // An action's `secret()` args, before anything about this launch is recorded.
+    const secrets = spec.meta?.secretPaths?.() ?? [];
+    if (secrets.length > 0) void this.registerSecretArgs(secrets, spec.args[0]).catch(() => {});
     const uuid = newUuid();
-    const id = makeId(spec.name, uuid);
+    // Masked before the id is made: a node's id names its log file, and a command's name is
+    // its whole command line.
+    const name = this.redactor.text(spec.name, { where: "value" });
+    const id = makeId(name, uuid);
     const nodePath = `${parent.path}/${id}`;
     const node = new ActionRun({
       ...this.nodeDeps(),
-      name: spec.name,
+      name,
       definedAt: spec.definedAt,
       uuid,
       id,
@@ -227,6 +361,9 @@ export class ExecutionTree {
   private nodeDeps(): {
     store: LogStore;
     snapshots: SnapshotStore;
+    redactor: Redactor;
+    registerSecret: NodeInit["registerSecret"];
+    onArtifact: NodeInit["onArtifact"];
     artifacts: ArtifactStore;
     artifactsFolder: string;
     onAssert: NodeInit["onAssert"];
@@ -236,6 +373,9 @@ export class ExecutionTree {
     return {
       store: this.store,
       snapshots: this.snapshotStore,
+      redactor: this.redactor,
+      registerSecret: (value, label) => this.registerSecret(value, label),
+      onArtifact: (file) => this.noteArtifact(file),
       artifacts: this.artifactStore,
       artifactsFolder: this.folder.path(),
       onAssert: (pass, actionPath, message) => this.recordAssert(pass, actionPath, message),
@@ -486,6 +626,14 @@ export class ExecutionTree {
     await this.streaming;
     await this.liveRendering;
     await this.forwarding;
+    await this.rewriting;
+    // A live rewrite that could not replace the file (Windows: someone had it open) is done
+    // again now the stream is closed; if that fails too, the run says so.
+    if (this.rawDirty && !(await this.rawStream.rewrite(this.store.entries()))) {
+      this.recordFault("redaction", "raw.jsonl could not be rewritten after a late ctx.secret");
+    }
+    // Every file the om left in the folder, before omkit writes its own beside them.
+    const omFiles = await this.runFiles.scanOmFiles();
 
     const flat = this.registry.map((node) => this.nodeView(node));
     const entries = this.store.entries();
@@ -500,27 +648,22 @@ export class ExecutionTree {
     if (this.proofs.length > 0) {
       await writeRollup(at("proofs.log"), flat, entries, (e) => e.level === "proof");
     }
-    // Finding the map's code is best effort — a parser failure must not cost the run its record.
-    const plain = this.runView();
-    const run = await withMapCode(plain, this.originalLog).catch((e: unknown) => {
-      this.originalLog(mapCodeFailure(e));
-      return plain;
-    });
-    await writeResult(at("result.json"), run);
-    // The page is a convenience over the record above — a failure to build it must not
-    // cost the run its verdict, its exit code, or its other files.
-    try {
-      await writeReport(at("report.html"), {
-        name: this.name,
-        folder: this.folder.path(),
-        run,
-        entries,
-        artifacts: this.curatedArtifactsWithNode(),
-      });
-    } catch (e) {
-      this.originalLog(
-        `omkit: report.html not written — ${e instanceof Error ? e.message : String(e)}`
-      );
+    // The canary: omkit writes its own files redacted, so a secret in one is a path it missed.
+    for (const hit of await this.runFiles.canary(omFiles, this.canaryForms())) {
+      this.recordMissed(hit);
+    }
+    // Every projection is made (and any token format in it counted) before strict mode reads
+    // the hits; projections are cached, so the next call only picks up the new faults.
+    this.runView();
+    this.recordStrictFaults();
+    await this.writeVerdict(at, entries);
+    // result.json and report.html are omkit's too. On a hit they are written again, now with
+    // the failure in them, and the secret is taken back out of the new pair.
+    const missed = await this.searchVerdict(at);
+    if (missed.length > 0) {
+      for (const hit of missed) this.recordMissed(hit);
+      await this.writeVerdict(at, entries);
+      await this.searchVerdict(at);
     }
 
     // Only now let go of the process hooks — a Ctrl+C during the writes must still be
@@ -536,6 +679,86 @@ export class ExecutionTree {
     if (supervisor) supervisor.settled(this.verdictOk(), this.folder.path(), summary);
     else this.printSummary(summary);
     if (!this.verdictOk()) process.exitCode = 1;
+  }
+
+  /** `result.json` and `report.html`, from the run as it stands. */
+  private async writeVerdict(
+    at: (name: string) => string,
+    entries: readonly LogEntry[]
+  ): Promise<void> {
+    const plain = this.runView();
+    // Finding the map's code is best effort — a parser failure must not cost the run its record.
+    const run = await withMapCode(plain, this.originalLog).catch((e: unknown) => {
+      this.originalLog(mapCodeFailure(e));
+      return plain;
+    });
+    await writeResult(at("result.json"), run);
+    // The page is a convenience over the record above — a failure to build it must not
+    // cost the run its verdict, its exit code, or its other files.
+    try {
+      await writeReport(at("report.html"), {
+        name: this.name,
+        folder: this.folder.path(),
+        run,
+        entries,
+        artifacts: this.curatedArtifactsWithNode(),
+        redact: (text, where) => this.redactor.text(text, { where }),
+        redactJson: (text) => redactJsonText(text, this.redactor),
+      });
+    } catch (e) {
+      this.originalLog(
+        `omkit: report.html not written — ${e instanceof Error ? e.message : String(e)}`
+      );
+    }
+  }
+
+  /**
+   * The canary over `result.json` and `report.html`. The page also carries fixed code (d3, its
+   * scripts); a form found in that code is not looked for in the page.
+   */
+  private async searchVerdict(at: (name: string) => string): Promise<SecretHit[]> {
+    const forms = this.canaryForms();
+    if (forms.length === 0) return [];
+    const code = await reportTemplate().catch(() => Buffer.alloc(0));
+    return [
+      ...(await this.runFiles.search([at("result.json")], forms)),
+      ...(await this.runFiles.search(
+        [at("report.html")],
+        forms.filter((f) => !code.includes(f.bytes))
+      )),
+    ];
+  }
+
+  /**
+   * What the canary looks for: every registered form, minus those that also appear in text
+   * omkit writes without recording it — where the run lives (its folder, the om's name, the
+   * files that define its nodes, the ids made from their names), what the code says about
+   * itself (descriptions, schemas, trajectories, the map), file names, and the report's fixed
+   * copy. A form found there can't be told apart from it in omkit's files, so it isn't a miss.
+   * It is still masked wherever the run's data carries it.
+   */
+  private canaryForms(): ReturnType<Redactor["forms"]> {
+    const parts: string[] = [this.folder.path(), this.name, process.cwd()];
+    for (const node of this.registry) {
+      parts.push(node.id, node.path, node.definedAt ?? "", node.calledAt ?? "");
+      const { description, mcp, inputSchema } = this.metaView(node);
+      parts.push(JSON.stringify({ description, mcp, inputSchema }));
+    }
+    parts.push(JSON.stringify([...this.trajectories.values()]));
+    parts.push(JSON.stringify(this.runMap() ?? null));
+    parts.push(JSON.stringify(this.runFiles.summary()));
+    for (const { file } of this.artifactStore.all()) parts.push(file);
+    parts.push(...redactionBanners(this.redactionSummary()));
+    const unrecorded = parts.join("\n");
+    return this.redactor.forms().filter((f) => !unrecorded.includes(f.bytes.toString("utf8")));
+  }
+
+  /** A registered secret in one of omkit's own files: named by file and label, never value. */
+  private recordMissed(hit: SecretHit): void {
+    this.recordFault(
+      "redaction",
+      `redaction missed a registered secret in ${hit.file} (${hit.label})`
+    );
   }
 
   /**
@@ -573,28 +796,50 @@ export class ExecutionTree {
     records: ReadonlyMap<string, NodeRecord> = new Map()
   ): NodeView {
     const { links = [], events = [] } = records.get(node.id) ?? {};
+    const own = this.nodeProjection(node);
     return {
       id: node.id,
       uuid: node.uuid,
-      name: node.name,
+      name: own.name,
       definedAt: node.definedAt,
       ...(node.calledAt === undefined ? {} : { calledAt: node.calledAt }),
       path: node.path,
       parentId: node.parentId,
-      tags: [...node.tags],
-      // The root never has args passed to `run()`; its own are resolved mid-body.
-      args: (node.parentId === null ? this.rootArgs : node.args).map(argView),
+      tags: own.tags,
+      args: own.args,
       status: node.status,
       startedAt: node.startedAt,
       endedAt: node.endedAt,
       duration: node.duration,
       logFile: this.logFile(node.path),
       ...this.metaView(node),
-      ...valueView(node.value),
+      ...own.value,
       ...(links.length ? { links } : {}),
       ...(events.length ? { events } : {}),
       children: node.children.map((child) => this.nodeView(child, records)),
     };
+  }
+
+  /** What a node holds of the run's data — name, tags, args, value — redacted, once. */
+  private nodeProjection(node: ActionRun): {
+    name: string;
+    tags: string[];
+    args: unknown[];
+    value: Pick<NodeView, "value" | "valueNote">;
+  } {
+    return this.once(`node:${node.id}`, () => {
+      const info = { where: "args" as const, nodeId: node.id };
+      const value = valueView(node.value);
+      return {
+        name: this.redactor.text(node.name, { where: "value", nodeId: node.id }),
+        tags: node.tags.map((t) => this.redactor.text(t, { where: "value", nodeId: node.id })),
+        // The root never has args passed to `run()`; its own are resolved mid-body.
+        args: (node.parentId === null ? this.rootArgs : node.args).map((a) =>
+          this.redactor.value(argView(a), info)
+        ),
+        value: this.redactor.value(value, { where: "value", nodeId: node.id }),
+      };
+    });
   }
 
   /**
@@ -622,7 +867,20 @@ export class ExecutionTree {
       ...(meta.mcp === undefined ? {} : { mcp: { ...meta.mcp } }),
       ...(inputSchema === undefined ? {} : { inputSchema }),
       ...("inline" in meta && meta.inline ? { kind: "intent" as const } : {}),
-      ...("proof" in meta && meta.proof ? { kind: "proof" as const, proof: meta.proof } : {}),
+      ...("proof" in meta && meta.proof ? this.proofMeta(node, meta.proof) : {}),
+    };
+  }
+
+  /** A proof node's record — its asserts carry their messages, so it is redacted, once. */
+  private proofMeta(
+    node: ActionRun,
+    proof: NonNullable<NonNullable<ActionRun["meta"]>["proof"]>
+  ): Pick<NodeView, "kind" | "proof"> {
+    return {
+      kind: "proof",
+      proof: this.once(`proof-meta:${node.id}`, () =>
+        this.redactor.leaves(proof, { where: "value", nodeId: node.id })
+      ),
     };
   }
 
@@ -642,7 +900,9 @@ export class ExecutionTree {
   }
 
   private runView(): RunView {
-    const value = serialisable(this.root.value);
+    const value = this.once("root-value", () =>
+      this.redactor.value(serialisable(this.root.value), { where: "value", nodeId: "main" })
+    );
     const map = this.runMap();
     const records = nodeRecords(
       this.store.entries(),
@@ -650,7 +910,9 @@ export class ExecutionTree {
     );
     return {
       ok: this.faults.length === 0,
-      failures: [...this.faults],
+      failures: this.faults.map((f, i) =>
+        this.once(`fault:${i}`, () => this.redactor.leaves(f, { where: "failure" }))
+      ),
       assertions: { passed: this.assertionsPassed, failed: this.assertionsFailed },
       startedAt: this.root.startedAt,
       endedAt: this.root.endedAt,
@@ -659,10 +921,54 @@ export class ExecutionTree {
       root: this.nodeView(this.root, records),
       artifacts: this.curatedArtifacts(),
       trajectories: [...this.trajectories.values()],
-      proofs: [...this.proofs],
+      proofs: this.proofs.map((p, i) =>
+        this.once(`proof:${i}`, () => this.redactor.leaves(p, { where: "value" }))
+      ),
       ...(map === undefined ? {} : { map }),
       ...(value === undefined ? {} : { value }),
+      redactions: this.redactionSummary(),
     };
+  }
+
+  /** The `redactions` block of `result.json`: counts and sites, never values. */
+  private redactionSummary(): RedactionSummary {
+    const { known, keys, patterns, plugins, patternHits } = this.redactor.counts();
+    return {
+      known,
+      keys,
+      patterns,
+      plugins,
+      patternHits,
+      files: this.runFiles.summary(),
+    };
+  }
+
+  /**
+   * In strict mode, a token format matching anywhere fails the run: something reached the
+   * record that nobody registered. One fault per rule, naming where it first matched; and one
+   * per binary file that holds a registered secret, which redaction can't change.
+   */
+  private recordStrictFaults(): void {
+    if (!this.strict) return;
+    const byRule = new Map<string, { count: number; node?: string; sequence?: number }>();
+    for (const hit of this.redactor.counts().patternHits) {
+      const seen = byRule.get(hit.rule);
+      if (seen) seen.count++;
+      else byRule.set(hit.rule, { count: 1, node: hit.node, sequence: hit.sequence });
+    }
+    for (const [rule, { count, node, sequence }] of byRule) {
+      const where =
+        node === undefined
+          ? ""
+          : ` (first in ${node}${sequence === undefined ? "" : ` at sequence ${sequence}`})`;
+      this.recordFault(
+        "redaction",
+        `strict: pattern rule ${rule} matched ${count} time(s)${where} — register the value with ctx.secret() or mark it with secret(...)`
+      );
+    }
+    for (const { file, label } of this.runFiles.flaggedFiles()) {
+      this.recordFault("redaction", `strict: ${file} contains the registered secret ${label}`);
+    }
   }
 
   /**
@@ -687,14 +993,22 @@ export class ExecutionTree {
   /** {@link curatedArtifacts}, each still carrying the node that registered it (for the report). */
   private curatedArtifactsWithNode(): Array<ArtifactView & { nodeId: string }> {
     const byKey = new Map<string, ArtifactView & { nodeId: string }>();
-    for (const { name, file, description, mime, nodeId } of this.artifactStore.all()) {
-      byKey.set(`${nodeId}\0${name}`, {
-        name,
-        file,
-        mime,
-        ...(description === undefined ? {} : { description }),
-        nodeId,
-      });
+    const clean = (text: string): string => this.redactor.text(text, { where: "value" });
+    for (const [i, { name, file, description, mime, nodeId }] of this.artifactStore
+      .all()
+      .entries()) {
+      byKey.set(
+        `${nodeId}\0${name}`,
+        this.once(`artifact:${i}`, () => ({
+          name: clean(name),
+          // A path is where the file is: masking it would point the record (and the report,
+          // which reads the file to show it) at a file that doesn't exist.
+          file,
+          mime,
+          ...(description === undefined ? {} : { description: clean(description) }),
+          nodeId,
+        }))
+      );
     }
     return [...byKey.values()];
   }

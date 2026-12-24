@@ -10,6 +10,7 @@ import type { RunFolder } from "../folder/RunFolder.ts";
  */
 export class SnapshotStore {
   private seq = 0;
+  private readonly written: string[] = [];
 
   constructor(private readonly folder: RunFolder) {}
 
@@ -19,6 +20,12 @@ export class SnapshotStore {
     );
     await mkdir(path.dirname(file), { recursive: true });
     await writeFile(file, `${JSON.stringify(value, null, 2)}\n`, "utf8");
+    this.written.push(file);
     return file;
+  }
+
+  /** Every snapshot file written so far, in order — rewritten when a secret is registered late. */
+  files(): readonly string[] {
+    return this.written;
   }
 }
