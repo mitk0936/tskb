@@ -25,6 +25,15 @@ function getGitIgnored(absolutePath: string, names: string[]): Set<string> {
     const out = execFileSync("git", ["check-ignore", "-z", "--stdin"], {
       input,
       cwd: absolutePath,
+      // Inside a git hook these point git at a repo and index chosen for the hook. With GIT_DIR set,
+      // git takes cwd as the top of the work tree and never reads the .gitignore files above it.
+      // Without them, git finds the repo from cwd.
+      env: {
+        ...process.env,
+        GIT_DIR: undefined,
+        GIT_WORK_TREE: undefined,
+        GIT_INDEX_FILE: undefined,
+      },
       encoding: "utf-8",
       stdio: ["pipe", "pipe", "pipe"],
     });
