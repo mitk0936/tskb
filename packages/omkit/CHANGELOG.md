@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.0](https://github.com/mitk0936/tskb/compare/omkit-v0.9.0...omkit-v0.10.0) (2026-12-24)
+
+
+### Features
+
+* **report:** raise folder and module names on signs over the map ([#77](https://github.com/mitk0936/tskb/issues/77)) ([2ab6adc](https://github.com/mitk0936/tskb/commit/2ab6adc8b29a8360a73ec06030d5fff5b9519d0d))
+
 ## [0.9.0](https://github.com/mitk0936/tskb/compare/omkit-v0.8.63...omkit-v0.9.0) (2026-12-24)
 
 
