@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.9.0](https://github.com/mitk0936/tskb/compare/omkit-v0.8.63...omkit-v0.9.0) (2026-12-24)
+
+
+### Features
+
+* **omkit:** keep secrets out of the run record ([#74](https://github.com/mitk0936/tskb/issues/74)) ([f3e5811](https://github.com/mitk0936/tskb/commit/f3e5811adc65f9c1a5e7fd1917bf9545d96fa35e))
+
+
+### Performance Improvements
+
+* **omkit:** find oms without type-checking the project ([#76](https://github.com/mitk0936/tskb/issues/76)) ([58991ec](https://github.com/mitk0936/tskb/commit/58991ecbf21423e5d5d5908239227baad20a9d32))
+
 ## [0.8.63](https://github.com/mitk0936/tskb/compare/omkit-v0.8.62...omkit-v0.8.63) (2026-12-22)
 
 
