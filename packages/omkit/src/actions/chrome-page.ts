@@ -1,5 +1,7 @@
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
 import { action } from "../core/action.ts";
+import { untilAborted } from "../foundation/untilAborted.ts";
+import { closeBrowser } from "./closeBrowser.ts";
 import { pageTag, urlTag } from "./tags.ts";
 
 // Re-export so consumers can name the handle without depending on playwright-core.
@@ -51,8 +53,6 @@ export interface ChromePageOptions {
    */
   match?: PageMatch;
 }
-
-const delay = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 const isPage = (x: object): x is Page => typeof (x as Page).mainFrame === "function";
 const isBrowser = (x: object): x is Browser => typeof (x as Browser).contexts === "function";
@@ -132,10 +132,15 @@ async function acquire(source: ChromePageSource, opts: ChromePageOptions): Promi
     } catch (cause) {
       throw new Error(`could not connect to Chrome over CDP at ${cdpUrl}`, { cause });
     }
-    const page = match
-      ? await selectPage(pagesOf(owned), match)
-      : await pageOf(owned.contexts()[0] ?? (await owned.newContext()), fresh);
-    return { page, from: cdpUrl, owned };
+    try {
+      const page = match
+        ? await selectPage(pagesOf(owned), match)
+        : await pageOf(owned.contexts()[0] ?? (await owned.newContext()), fresh);
+      return { page, from: cdpUrl, owned };
+    } catch (error) {
+      await closeBrowser(owned); // the caller never learns of it, so it can't
+      throw error;
+    }
   }
 
   if (isPage(source)) return { page: source, from: "page handle" };
@@ -184,50 +189,45 @@ export const chromePage = action("chromePage")
       // "go to that tab, then send it here" rather than opening a second one.
       const { page, from, owned } = await acquire(source, opts);
 
-      page.on("console", (msg) => {
-        console.log(`console: ${msg.text()}`);
-        emit("console", `from: ${label}:  ${msg.text()}`);
-      });
-      page.on("pageerror", (err) => {
-        console.error(err.message);
-        emit("pageerror", `from: ${label}:  ${err.message}`);
-      });
-      page.on("framenavigated", (frame) => {
-        if (frame === page.mainFrame()) emit("navigated", `${label}: ${frame.url()}`);
-      });
+      // A connection opened here is closed however this ends, a page that fails to load included.
+      try {
+        page.on("console", (msg) => {
+          console.log(`console: ${msg.text()}`);
+          emit("console", `from: ${label}:  ${msg.text()}`);
+        });
+        page.on("pageerror", (err) => {
+          console.error(err.message);
+          emit("pageerror", `from: ${label}:  ${err.message}`);
+        });
+        page.on("framenavigated", (frame) => {
+          if (frame === page.mainFrame()) emit("navigated", `${label}: ${frame.url()}`);
+        });
 
-      if (url) {
-        await page.goto(url);
-        console.log(`navigated ${url}`);
+        if (url) {
+          await page.goto(url);
+          console.log(`navigated ${url}`);
+        }
+
+        // Oms run under tsx, which forces esbuild `keepNames`: every function serialized into
+        // page.evaluate() carries a bare `__name(...)` wrapper that is undefined in the page and
+        // throws `ReferenceError: __name is not defined`. Define a no-op __name so those bodies
+        // run. Scope it to the whole context, not just this page: downstream code often drives
+        // sibling windows via context.pages() (e.g. Electron windows), which never see a
+        // page-level shim. addInitScript covers documents created later; evaluate seeds the ones
+        // already open now (Electron windows exist before we attach). Passed as a string so tsx
+        // doesn't rewrite — and re-break — the shim itself.
+        const nameShim = "globalThis.__name = globalThis.__name || function (f) { return f; };";
+        const context = page.context();
+        await context.addInitScript(nameShim);
+        await Promise.all(context.pages().map((p) => p.evaluate(nameShim).catch(() => {})));
+
+        if (!where && page.url() !== "about:blank") tag(urlTag(page.url()));
+        attach(page); // resolves instance.ref for every downstream action
+        console.log(`attached ${from}`);
+
+        await untilAborted(signal); // daemon: hold the page open until teardown
+      } finally {
+        if (owned) await closeBrowser(owned);
       }
-
-      // Oms run under tsx, which forces esbuild `keepNames`: every function serialized into
-      // page.evaluate() carries a bare `__name(...)` wrapper that is undefined in the page and
-      // throws `ReferenceError: __name is not defined`. Define a no-op __name so those bodies
-      // run. Scope it to the whole context, not just this page: downstream code often drives
-      // sibling windows via context.pages() (e.g. Electron windows), which never see a
-      // page-level shim. addInitScript covers documents created later; evaluate seeds the ones
-      // already open now (Electron windows exist before we attach). Passed as a string so tsx
-      // doesn't rewrite — and re-break — the shim itself.
-      const nameShim = "globalThis.__name = globalThis.__name || function (f) { return f; };";
-      const context = page.context();
-      await context.addInitScript(nameShim);
-      await Promise.all(context.pages().map((p) => p.evaluate(nameShim).catch(() => {})));
-
-      if (!where && page.url() !== "about:blank") tag(urlTag(page.url()));
-      attach(page); // resolves instance.ref for every downstream action
-      console.log(`attached ${from}`);
-
-      // Daemon: hold the page open until teardown, then drop the CDP session if ours.
-      return new Promise<void>((resolveRun) => {
-        const stop = (): void => {
-          // Bound the close: on a broken CDP connection `close()` can hang, which
-          // would wedge teardown — settle after a short race regardless.
-          if (owned) void Promise.race([owned.close(), delay(2000)]).finally(resolveRun);
-          else resolveRun();
-        };
-        if (signal.aborted) stop();
-        else signal.addEventListener("abort", stop, { once: true });
-      });
     }
   );
