@@ -1,6 +1,8 @@
 import { chromium, type Browser, type LaunchOptions } from "playwright-core";
 import { basename } from "node:path";
 import { action } from "../core/action.ts";
+import { untilAborted } from "../foundation/untilAborted.ts";
+import { closeBrowser } from "./closeBrowser.ts";
 
 // Re-export so consumers can name the handle without importing playwright-core directly.
 export type { Browser } from "playwright-core";
@@ -20,8 +22,6 @@ export interface BrowserOptions {
   /** Extra flags for the browser process (e.g. `"--start-maximized"`). */
   args?: string[];
 }
-
-const delay = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 /**
  * Launches a Chromium browser with Playwright and publishes the live {@link Browser}
@@ -51,18 +51,14 @@ export const browser = action("browser")
     else if (channel) launchOpts.channel = channel;
 
     const launched = await chromium.launch(launchOpts);
-    console.log(
-      `launched ${executablePath || channel || "chromium"}${headless ? " (headless)" : ""}`
-    );
-
-    attach(launched); // resolves instance.ref → the live Browser
-
-    // Daemon: hold the browser open until teardown, then close it (it's ours to close).
-    return new Promise<void>((resolveRun) => {
-      const stop = (): void => {
-        void Promise.race([launched.close(), delay(2000)]).finally(resolveRun);
-      };
-      if (signal.aborted) stop();
-      else signal.addEventListener("abort", stop, { once: true });
-    });
+    // It's ours to close from here on, however this ends — attach runs the caller's listeners.
+    try {
+      console.log(
+        `launched ${executablePath || channel || "chromium"}${headless ? " (headless)" : ""}`
+      );
+      attach(launched); // resolves instance.ref → the live Browser
+      await untilAborted(signal); // daemon: hold the browser open until teardown
+    } finally {
+      await closeBrowser(launched);
+    }
   });
