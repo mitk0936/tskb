@@ -98,6 +98,8 @@ export class ActionRun<
   startedAt = 0;
   endedAt = 0;
   duration = 0;
+  /** Set when `withCache` found nothing changed and skipped the body: `ok`, but no work done. */
+  cached = false;
 
   private readonly store: LogStore;
   private readonly snapshots: SnapshotStore;
@@ -301,7 +303,8 @@ export class ActionRun<
     // body so a fingerprint hit skips it. Applied before `commit()` runs the body.
     const targets = FolderCache.resolvePaths(paths);
     const inner = this.armedExec;
-    if (inner) this.armedExec = cacheGate(inner, targets) as Exec<Events, Handle, Result>;
+    const skipped = (): void => void (this.cached = true);
+    if (inner) this.armedExec = cacheGate(inner, targets, skipped) as Exec<Events, Handle, Result>;
     return this as unknown as Activity<Result | undefined, Events, Handle>;
   }
 
@@ -569,16 +572,19 @@ const firstLine = (message: string): string => message.split("\n", 1)[0] ?? mess
 /**
  * Wrap an exec so it skips (returns `undefined`, logging `cached, skipping`) when the
  * input `targets` are unchanged since the last successful run, else runs the inner body
- * and records the fresh fingerprint. Backs {@link ActionRun.withCache}.
+ * and records the fresh fingerprint. `onSkip` is called when it skips. Backs
+ * {@link ActionRun.withCache}.
  */
 const cacheGate = <E extends object, H, R>(
   inner: Exec<E, H, R>,
-  targets: string[]
+  targets: string[],
+  onSkip: () => void
 ): Exec<E, H, R | undefined> =>
   (async (ctx, ...args): Promise<R | undefined> => {
     const fp = await FolderCache.fingerprint(targets);
     if ((await FolderCache.read(targets)) === fp) {
       console.log("cached, skipping");
+      onSkip();
       return undefined;
     }
     const result = await inner(ctx, ...(args as never[]));

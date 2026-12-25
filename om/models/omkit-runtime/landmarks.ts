@@ -21,7 +21,7 @@ import { OmkitMap } from "./map.ts";
 export const machine = OmkitMap.at("machine", {
   developer: Concept("Developer", { type: "actor", desc: "You, at a terminal." }),
   terminal: Concept("Terminal", {
-    type: "environment",
+    type: "ui",
     desc: "The terminal window you typed the command in.",
   }),
   program: Concept("Started program", {
@@ -50,6 +50,7 @@ export const omkit = OmkitMap.at("omkit process", {
     desc: "Handles `omkit run`: finds the om you named and starts it.",
   }),
   mcpServer: Code<typeof createMcpServer>("MCP server", {
+    pattern: "facade",
     desc: "Offers the project's oms to an assistant as tools it can call.",
   }),
   findOms: Code<typeof discoverRegistrations>("Om finder", {
@@ -62,6 +63,7 @@ export const omkit = OmkitMap.at("omkit process", {
     desc: "Starts an om in its own process with a message channel back, so the caller can follow it.",
   }),
   session: Code<typeof createChannel>("Run session", {
+    pattern: "proxy",
     desc: "The caller's handle on a running om: its log, its questions and its result come in; answers go out.",
   }),
 });
@@ -74,15 +76,19 @@ export const om = OmkitMap.at("om process", {
     desc: "Gives each action you call its own place in the run, so its log lines are kept under its name.",
   }),
   question: Code<typeof prompt>("Question", {
+    pattern: "barrier",
     desc: "The `prompt()` action: pauses the om until someone answers.",
   }),
   healthcheck: Code<typeof healthcheck>("Health check", {
+    pattern: "retry",
     desc: "The `healthcheck()` action: keeps trying an address until something answers.",
   }),
   programs: Code<typeof createProc>("Program launcher", {
+    pattern: "factory",
     desc: "Starts a shell command, collects what it prints, and kills it when the run ends.",
   }),
   statusLine: Code<typeof LiveRenderer>("Status line", {
+    pattern: "subscriber",
     desc: "Turns the log into the short live progress you see in the terminal.",
   }),
   callerLink: Code<typeof Supervisor>("Link to the caller", {

@@ -1,4 +1,5 @@
 import { callerSite } from "../foundation/callsite.ts";
+import { PATTERNS, type Pattern } from "../foundation/pattern.ts";
 
 /**
  * What `Code<T>` accepts: functions, classes, and objects (a class member's type, a module's
@@ -32,6 +33,12 @@ export interface LandmarkOptions {
   desc?: string;
   /** Further facts, shown with it. Free-form. */
   meta?: Readonly<Record<string, string>>;
+  /**
+   * The classic pattern it plays, which is what the map draws it as: a queue, a guard, a cache.
+   * Code whose name says so (`orderQueue`, `isValid`, `handleSave`) needs none; `"plain"` is for
+   * a name that says it wrongly.
+   */
+  pattern?: Pattern;
 }
 
 /**
@@ -50,6 +57,7 @@ export interface Landmark {
   readonly id: string;
   /** `"code"`, or the concept's type. */
   readonly kind: string;
+  readonly pattern?: Pattern;
   readonly desc?: string;
   readonly meta?: Readonly<Record<string, string>>;
   /** `file:line` of the `Code(...)` / `Concept(...)` call: where the report reads `T` from. */
@@ -81,12 +89,18 @@ function make(
   if (typeof label !== "string" || label.trim() === "") {
     throw new Error("a landmark requires a non-empty label: it is how the landmark is named");
   }
-  const { desc, meta } = options;
+  const { desc, meta, pattern } = options;
+  if (pattern !== undefined && !PATTERNS.includes(pattern)) {
+    throw new Error(
+      `landmark '${label}': no pattern '${String(pattern)}' (patterns: ${PATTERNS.join(", ")})`
+    );
+  }
   const definedAt = callerSite();
   const landmark = {
     label,
     id: id(labelKey(label)),
     kind,
+    ...(pattern === undefined ? {} : { pattern }),
     ...(desc === undefined ? {} : { desc }),
     ...(meta === undefined ? {} : { meta: Object.freeze({ ...meta }) }),
     ...(definedAt === undefined ? {} : { definedAt }),

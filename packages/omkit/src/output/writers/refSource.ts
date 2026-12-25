@@ -45,6 +45,12 @@ interface Found {
   readonly byDefault?: boolean;
 }
 
+/** Code as it was found: what the run records of it, and what only its {@link patternOf} reads. */
+export interface FoundCode extends NodeCode {
+  /** Set for a value that holds a collection: a `Map`, a `Set`, an array or a `Record`. */
+  readonly collection?: true;
+}
+
 /**
  * The code a `Code<T>(…)` landmark names: read statically from the type argument of the call at
  * `site` (which the landmark recorded), the way an editor's go-to-definition would, and followed
@@ -55,7 +61,7 @@ interface Found {
  * Best effort: anything it cannot follow (a computed key, a package it cannot find) gives
  * `undefined`, and the report shows the landmark's own call instead.
  */
-export function refTarget(src: Sources, site: string): NodeCode | undefined {
+export function refTarget(src: Sources, site: string): FoundCode | undefined {
   const at = siteOf(src, site);
   if (!at) return undefined;
   const found = typeArgumentTarget(src, at.sf, at.file, at.line);
@@ -489,7 +495,7 @@ function exportSource(
 }
 
 /** A found declaration as the run records it: its site, and what kind of thing it is. */
-function describe(ts: TS, f: Found): NodeCode {
+function describe(ts: TS, f: Found): FoundCode {
   const line = f.decl ? lineOf(f.sf, f.decl) : 1;
   const symbol = f.decl ? f.name : path.basename(f.file);
   const doc = f.decl ? docSummary(ts, f.sf, f.decl) : undefined;
@@ -501,7 +507,30 @@ function describe(ts: TS, f: Found): NodeCode {
     symbolKind: f.decl ? symbolKind(ts, f.decl, f.name) : "module",
     ...(f.container === undefined ? {} : { container: f.container }),
     ...(doc === undefined ? {} : { doc }),
+    ...(f.decl && holdsCollection(ts, f.decl, f.name) ? { collection: true as const } : {}),
   };
+}
+
+const COLLECTIONS = /^(Readonly)?(Map|Set|Array)$|^Weak(Map|Set)$|^Record$/;
+
+/** Whether a property, `const` or `let` holds a collection, by its type or by what it starts as. */
+function holdsCollection(ts: TS, decl: Node, name: string): boolean {
+  const { type, init } =
+    ts.isPropertyDeclaration(decl) || ts.isPropertySignature(decl)
+      ? { type: decl.type, init: ts.isPropertyDeclaration(decl) ? decl.initializer : undefined }
+      : (valueOf(ts, decl, name) ?? {});
+  const named = (n: Node) => ts.isIdentifier(n) && COLLECTIONS.test(n.text);
+  const holds = (t: import("typescript").TypeNode): boolean =>
+    ts.isUnionTypeNode(t)
+      ? t.types.some(holds)
+      : ts.isTypeOperatorNode(t) || ts.isParenthesizedTypeNode(t)
+        ? holds(t.type)
+        : ts.isArrayTypeNode(t) || (ts.isTypeReferenceNode(t) && named(t.typeName));
+  if (type) return holds(type);
+  return (
+    !!init &&
+    (ts.isArrayLiteralExpression(init) || (ts.isNewExpression(init) && named(init.expression)))
+  );
 }
 
 /**

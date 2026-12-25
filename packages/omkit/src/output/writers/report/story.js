@@ -9,8 +9,8 @@
 
   const KIND_WORD = { actor: "person", storage: "data", environment: "outside" };
   const MARK = { ok: "✓", failed: "✗", cancelled: "■", running: "…" };
-  const VERDICT = { works: "✓ Proven", broken: "✗ Broken", unchecked: "Not proven" };
-  const VERDICT_MARK = { works: "✓", broken: "✗", unchecked: "○" };
+  const VERDICT = { works: "✓ Proven", broken: "✗ Broken" };
+  const VERDICT_MARK = { works: "✓", broken: "✗" };
   // execution layout: box width, gaps between boxes, an opened task's padding and header gap
   const BOX_W = 300,
     GAP_X = 28,
@@ -42,13 +42,15 @@
     // the arrow keys, told only where there is a keyboard to press them on
     const STEP_HOW = `Step through it with Start and Next${matchMedia("(hover: hover)").matches ? ", or the arrow keys" : ""}.`;
 
-    // ── scenarios: the trajectory paths, with the proofs that checked them ──
+    // ── scenarios: the trajectory paths this run checked, with the proofs that did. The others
+    // didn't happen in it, so they are no part of its story: the Map draws them, in grey ──
     const scen = [];
     for (const t of run.trajectories || [])
       for (const p of t.paths) {
         const proofs = (run.proofs || []).filter(
           (x) => x.trajectory === t.name && x.path === p.name
         );
+        if (!proofs.length) continue;
         const evidence = [];
         for (const pr of proofs)
           for (const e of pr.evidence)
@@ -63,7 +65,7 @@
           p,
           proofs,
           evidence,
-          status: !proofs.length ? "unchecked" : proofs.every((x) => x.ok) ? "works" : "broken",
+          status: proofs.every((x) => x.ok) ? "works" : "broken",
         });
       }
     const scenOf = (trajectory, path) =>
@@ -160,17 +162,19 @@
     /** `idle` for a task that ran none of its steps (report.js marks them), else its status. */
     const lookOf = (n) => (n.idle ? "idle" : n.status);
     const outcome = (n) =>
-      n.idle
-        ? `Ran no steps${n.idle.why ? `: “${plain(n.idle.why).split("\n")[0]}”` : ""}`
-        : n.status === "ok"
-          ? `Finished in ${fmtDur(n.duration)}`
-          : n.status === "failed"
-            ? `Failed after ${fmtDur(n.duration)}`
-            : keptOn(n)
-              ? `Kept running until the run ended (${fmtDur(n.duration)})`
-              : n.status === "cancelled"
-                ? `Stopped after ${fmtDur(n.duration)}`
-                : "Still running";
+      n.v.cached
+        ? "Skipped, nothing changed"
+        : n.idle
+          ? `Ran no steps${n.idle.why ? `: “${plain(n.idle.why).split("\n")[0]}”` : ""}`
+          : n.status === "ok"
+            ? `Finished in ${fmtDur(n.duration)}`
+            : n.status === "failed"
+              ? `Failed after ${fmtDur(n.duration)}`
+              : keptOn(n)
+                ? `Kept running until the run ended (${fmtDur(n.duration)})`
+                : n.status === "cancelled"
+                  ? `Stopped after ${fmtDur(n.duration)}`
+                  : "Still running";
     /** A task left running that the run stopped as it ended: a watcher, a server. */
     const keptOn = (n) =>
       n.status === "cancelled" && !!n.parent && n.endAbs >= n.parent.endAbs - 100;
@@ -490,7 +494,7 @@
         },
         cardW
       );
-      // the result, and under it the paths the run proved: after the tasks, not before them
+      // the result, and under it the paths the run checked: after the tasks, not before them
       const a = run.assertions || { passed: 0, failed: 0 };
       const failedTask = model.nodes.find(
         (x) =>
@@ -692,8 +696,6 @@
           kicker: "THE PATH",
           title: scenName(S.si),
           desc: sc.t.desc,
-          // the stamp says whether it works; only a path nothing checked says why it has none
-          meta: sc.proofs.length ? "" : "Nothing in this run checked it",
           stamp: { text: VERDICT[sc.status], status: sc.status },
         },
         Math.min(560, Math.max(380, span))
@@ -1072,7 +1074,7 @@
       meta
         .append("tspan")
         .text(
-          `${keptOn(n) ? "kept running" : n.idle ? "ran no steps" : fmtDur(n.duration)}${it.checks.length ? ` · ${plural(it.checks.length, "check")}` : ""}`
+          `${keptOn(n) ? "kept running" : n.v.cached ? "skipped" : n.idle ? "ran no steps" : fmtDur(n.duration)}${it.checks.length ? ` · ${plural(it.checks.length, "check")}` : ""}`
         );
       if (it.kids) {
         const label = it.open ? "Hide steps" : `${plural(it.kids, "step")} inside`;
@@ -1349,7 +1351,7 @@
           who = `What ran · ${M.start.meta}`;
           what = STEP_HOW;
           how = scen.length
-            ? `Or click any box. It ends with the ${plural(scen.length, "path")} it proved.`
+            ? `Or click any box. It ends with the ${plural(scen.length, "path")} it checked.`
             : "Or click any box.";
         } else if (k < n) {
           const parent = st.n.parent && st.n.parent.depth > 0 ? labelOf(st.n.parent) : "";
@@ -1393,7 +1395,7 @@
             );
           if (scen.length)
             links.push(
-              `<button class="st-link" data-scen="0">${svgIcon("proof")}<span>Walk the paths it proved</span></button>`
+              `<button class="st-link" data-scen="0">${svgIcon("proof")}<span>Walk the paths it checked</span></button>`
             );
         }
       } else {
@@ -1403,9 +1405,8 @@
         if (k < 0) {
           who = `Path ${S.si + 1} of ${scen.length} · ${plural(n, "step")}`;
           what = STEP_HOW;
-          how = sc.proofs.length
-            ? "A path is one route through the product: who hands what to whom. Proven: a check in this run showed it works."
-            : "A path is one route through the product: who hands what to whom. Nothing in this run checked this one.";
+          how =
+            "A path is one route through the product: who hands what to whom. Proven: a check in this run showed it works.";
         } else if (k < n) {
           who = `Step ${k + 1} of ${n} · ${st.a.title} → ${st.b.title}`;
           what = cap(st.via);
@@ -1414,9 +1415,7 @@
           what =
             sc.status === "works"
               ? "Proven: this path works."
-              : sc.status === "broken"
-                ? "Broken: a check on this path failed."
-                : "Not proven: nothing in this run checked this path.";
+              : "Broken: a check on this path failed.";
           how = "";
         }
         // one way back to the run: the first task that checked this path

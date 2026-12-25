@@ -118,15 +118,21 @@ export async function writeReport(file: string, input: ReportInput): Promise<voi
     snapshots,
     files,
     banners: redactionBanners(input.run.redactions),
+    warnings: redactionWarnings(input.run.redactions),
   };
-  const [d3, css, story, client] = await reportCode();
-  await writeFile(file, renderPage(input, payload, assets, { d3, css, story, client }), "utf8");
+  const [d3, css, shapes, story, client] = await reportCode();
+  await writeFile(
+    file,
+    renderPage(input, payload, assets, { d3, css, shapes, story, client }),
+    "utf8"
+  );
 }
 
-function reportCode(): Promise<[string, string, string, string]> {
+function reportCode(): Promise<[string, string, string, string, string]> {
   return Promise.all([
     readFile(d3Path(), "utf8"),
     readFile(assetPath("report.css"), "utf8"),
+    readFile(assetPath("shapes.js"), "utf8"),
     readFile(assetPath("story.js"), "utf8"),
     readFile(assetPath("report.js"), "utf8"),
   ]);
@@ -142,31 +148,28 @@ export async function reportTemplate(): Promise<Buffer> {
 }
 
 /**
- * Warnings shown at the top of the report, worked out here so their text is in the page only
- * when they apply.
+ * What the report says across its top: a secret is still in the run folder. Worked out here, as
+ * {@link redactionWarnings} is, so the text is in the page only when it applies.
  */
 export function redactionBanners(r: RedactionSummary | undefined): string[] {
-  const banners: string[] = [];
-  if (!r) return banners;
-  if (r.patterns > 0) {
-    banners.push(
-      "A value that looks like a token was masked by its format. Register it with ctx.secret() or mark the arg with secret(...), so it's masked as a known value."
-    );
-  }
-  if (r.files.flagged.length > 0) {
-    const files = r.files.flagged.map((f) => f.file).join(", ");
-    banners.push(
-      `A binary file in this run contains a registered secret and was not changed: ${files}.`
-    );
-  }
-  return banners;
+  if (!r || r.files.flagged.length === 0) return [];
+  const files = r.files.flagged.map((f) => f.file).join(", ");
+  return [`A binary file in this run contains a registered secret and was not changed: ${files}.`];
+}
+
+/** What the report's Errors tab warns of: nothing leaked, but something is worth fixing. */
+export function redactionWarnings(r: RedactionSummary | undefined): string[] {
+  if (!r || r.patterns === 0) return [];
+  return [
+    "A value that looks like a token was masked by its format. Register it with ctx.secret() or mark the arg with secret(...), so it's masked as a known value.",
+  ];
 }
 
 function renderPage(
   input: ReportInput,
   payload: unknown,
   assets: ReadonlyArray<{ id: string; mime: string; data: string }>,
-  code: { d3: string; css: string; story: string; client: string }
+  code: { d3: string; css: string; shapes: string; story: string; client: string }
 ): string {
   const title = `Run: ${input.name}`;
   const blobs = assets
@@ -192,6 +195,7 @@ function renderPage(
 <script id="omkit-data" type="application/json">${inertJson(payload)}</script>
 ${blobs}
 <script>${inertScript(code.d3)}</script>
+<script>${inertScript(code.shapes)}</script>
 <script>${inertScript(code.story)}</script>
 <script>${inertScript(code.client)}</script>
 </body>

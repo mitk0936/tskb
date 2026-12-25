@@ -39,6 +39,14 @@ const PATTERN_BANNER = words(
   "Register it with ctx.secret() or mark the arg with secret(...),",
   "so it's masked as a known value."
 );
+/** What the report warns of: across its top, and in its Errors tab. */
+const reportNotices = (): { banners: string[]; warnings: string[] } => {
+  const data = /<script id="omkit-data" type="application\/json">([\s\S]*?)<\/script>/.exec(
+    readReport()
+  )!;
+  const { banners, warnings } = JSON.parse(data[1]!);
+  return { banners, warnings };
+};
 const NOT_CHANGED = words("was not", "changed:");
 const binaryBanner = (files: string): string =>
   words("A binary file in this run contains a registered secret and", NOT_CHANGED, `${files}.`);
@@ -218,6 +226,17 @@ describe("files in the run folder", () => {
     await om("files-banner-pattern").run(async () => {
       console.log(`using ${githubToken()}`);
     });
-    expect(readReport()).toContain(PATTERN_BANNER);
+    // a warning for the Errors tab, not one across the top of the page
+    expect(reportNotices()).toEqual({ banners: [], warnings: [PATTERN_BANNER] });
+  });
+
+  test("a secret left in a binary file stays at the top of the report", async () => {
+    const v = secretValue();
+    await om("files-banner-binary").run(async (ctx) => {
+      await ctx.secret(v, "tok");
+      const bytes = Buffer.concat([Buffer.from([0, 1, 2, 255]), Buffer.from(v), Buffer.from([0])]);
+      fs.writeFileSync(path.join(ctx.artifactsFolder, "shot.bin"), bytes);
+    });
+    expect(reportNotices()).toEqual({ banners: [binaryBanner("shot.bin")], warnings: [] });
   });
 });

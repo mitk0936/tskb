@@ -365,6 +365,11 @@ describe("report.html", () => {
       ]);
     });
 
+    test("a cached task is one too, however long it took to find that nothing changed", async () => {
+      const cached = step({ duration: 900, v: { definedAt: "build.ts:3", cached: true } });
+      expect(await idle(cached)).toEqual([{ why: "" }]);
+    });
+
     test("is not claimed when no call of the action ran any: a short action may have none", async () => {
       expect(await idle(step(), step())).toEqual([undefined, undefined]);
     });
@@ -734,6 +739,110 @@ describe("report.html", () => {
     expect(css).toMatch(/\.map-traj\.unproven/);
   });
 
+  test("the Story tells only the paths this run checked, and calls none it didn't check proved", async () => {
+    const dir = path.resolve(import.meta.dirname, "../../../src/output/writers/report");
+    const source = await readFile(path.join(dir, "story.js"), "utf8");
+    // a path without a proof in this run never becomes one of its scenarios
+    expect(source).toMatch(/if \(!proofs\.length\) continue;[\s\S]*scen\.push\(/);
+    expect(source).not.toMatch(/unchecked|Not proven|Nothing in this run checked/);
+    // one of them may have failed, so together they are "checked", not "proved"
+    expect(source).toMatch(/plural\(scen\.length, "path"\)\} it checked/);
+  });
+
+  test("a warning is told in the Errors tab, and a cached task as skipped, not finished", async () => {
+    const dir = path.resolve(import.meta.dirname, "../../../src/output/writers/report");
+    const source = await readFile(path.join(dir, "report.js"), "utf8");
+    // with nothing failed, the tab still shows it
+    expect(source).toMatch(/if \(!model\.errors\.length && !warnings\.length\)/);
+    expect(source).toMatch(/id="go-warnings"/);
+    // the Story and the Map have no Errors tab under them: its links lead to one that has
+    expect(source).toMatch(
+      /state\.view === "map" \|\| state\.view === "story"\) setView\("timeline"\)/
+    );
+    const story = await readFile(path.join(dir, "story.js"), "utf8");
+    expect(story).toMatch(/n\.v\.cached\s*\? "Skipped, nothing changed"/);
+  });
+
+  test("a class's members stand together on its base, whether or not it is on the map itself", async () => {
+    const blocks: (
+      nodes: object[]
+    ) => { name?: string; pattern?: string; nodes: { id: string }[] }[] = await viewerFn(
+      "classBlocks",
+      { OWNER_KINDS: new Set(["class", "interface"]) }
+    );
+    const node = (id: string, line: number, code: object, pattern?: string) => ({
+      id,
+      ...(pattern ? { pattern } : {}),
+      code: { line, symbol: id, symbolKind: "method", ...code },
+    });
+    const facade = { container: "OrderFacade", containerPattern: "facade" };
+    const shown = (nodes: object[]) =>
+      JSON.parse(
+        JSON.stringify(blocks(nodes).map((b) => ({ ...b, nodes: b.nodes.map((n) => n.id) })))
+      );
+    const place = node("place", 5, facade);
+    const cancel = node("cancel", 9, facade);
+    const helper = node("helper", 2, { symbolKind: "function" });
+    const lone = node("lone", 7, { container: "Other" });
+    expect(shown([cancel, lone, helper, place])).toEqual([
+      { name: "OrderFacade", pattern: "facade", nodes: ["place", "cancel"] },
+      { nodes: ["helper", "lone"] }, // one member alone gets no base
+    ]);
+    // the class first when it is on the map too, and what it says it is before what its name says
+    const owner = node("OrderFacade", 20, { symbolKind: "class" }, "proxy");
+    expect(shown([place, owner])).toEqual([
+      { name: "OrderFacade", pattern: "proxy", nodes: ["OrderFacade", "place"] },
+    ]);
+    expect(shown([helper])).toEqual([{ nodes: ["helper"] }]);
+  });
+
+  test("a lit step keeps the signs of the folders and modules its ends live in", async () => {
+    const instKey = (end: { id: string; boundary?: string }) => `${end.id}@${end.boundary ?? ""}`;
+    const holdsAny = await viewerFn("holdsAny", { instKey });
+    const plate = { group: { name: "api" }, specs: [{ id: "a" }, { id: "b" }] };
+    expect(holdsAny(plate, new Set(["b@api"]))).toBe(true);
+    expect(holdsAny(plate, new Set(["b@worker", "c@api"]))).toBe(false); // its copy elsewhere
+    expect(holdsAny({ ...plate, group: { name: "" } }, new Set(["a@"]))).toBe(true);
+
+    const dir = path.resolve(import.meta.dirname, "../../../src/output/writers/report");
+    const source = await readFile(path.join(dir, "report.js"), "utf8");
+    const css = await readFile(path.join(dir, "report.css"), "utf8");
+    expect(css).toMatch(/\.hop-hover \.map-sign:not\(\.hop-sign\)/);
+    // they get their place on the map before any other sign
+    expect(source).toMatch(/b\.here - a\.here \|\|\s*b\.lit - a\.lit/);
+    // and let go of it with the step
+    const unlight = /function unlightStep\([\s\S]*?\n    \}/.exec(source)![0];
+    expect(unlight).toMatch(/hop-sign/);
+  });
+
+  test("a step's card links to the part it tells of", async () => {
+    const dir = path.resolve(import.meta.dirname, "../../../src/output/writers/report");
+    const source = await readFile(path.join(dir, "report.js"), "utf8");
+    // only on the step you are on: a card shown by hovering is gone before you can press it
+    expect(source).toMatch(/here\s*\?\s*`<button class="map-end-name map-end-go"/);
+    expect(source).toMatch(/goToPart\(mapLay\.byKey\.get\(/);
+    const css = await readFile(path.join(dir, "report.css"), "utf8");
+    expect(css).toMatch(/\.map-end-go \{[^}]*pointer-events: auto/);
+  });
+
+  test("only what is selected moves on the map, on a layer of its own over it", async () => {
+    const dir = path.resolve(import.meta.dirname, "../../../src/output/writers/report");
+    const source = await readFile(path.join(dir, "report.js"), "utf8");
+    const css = await readFile(path.join(dir, "report.css"), "utf8");
+    // every change of what is selected goes through applyMapFocus, which starts it over
+    const focus = /function applyMapFocus\([\s\S]*?\n    \}/.exec(source)![0];
+    expect(focus).toMatch(/mapPlay\(\);/);
+    const play = /async function mapPlay\([\s\S]*?\n    \}/.exec(source)![0];
+    expect(play).toMatch(/mapStop\(\);/);
+    expect(play).toMatch(/still\.matches \|\| document\.hidden \|\| state\.view !== "map"/);
+    // leaving the tab ends it, and so does the page being put away
+    expect(source).toMatch(/function setView\(v\) \{\s*mapStop\(\);/);
+    expect(source).toMatch(/visibilitychange/);
+    // the picked path has the packet; the dots, which redraw the whole map, are for a hovered one
+    expect(css).toMatch(/\.map-traj\.over \.map-flow \{/);
+    expect(css).not.toMatch(/\.map-traj\.focused \.map-flow/);
+  });
+
   test("on the map only paths have hues, each with a step per theme, and parts borrow the picked one's", async () => {
     const dir = path.resolve(import.meta.dirname, "../../../src/output/writers/report");
     const source = await readFile(path.join(dir, "report.js"), "utf8");
@@ -751,7 +860,8 @@ describe("report.html", () => {
     expect(source).toMatch(/classList\.contains\("dim"\) \? 1 : Math\.max\(1, FAR \/ k\)/);
     // a boundary has no colour of its own to be mistaken for a path's
     expect(source).not.toMatch(/group\.color|\bg\.color/);
-    expect(source).toMatch(/style\("--tone"/);
+    expect(source).toMatch(/classed\("on-path"/);
+    expect(css).toMatch(/\.on-path \{\s*--tone: color-mix\(in oklab, var\(--hue\)/);
     // text on a path's colour is picked by contrast, not always white
     expect(source).toMatch(/inkOn\(t\.color\)/);
   });
@@ -828,9 +938,6 @@ describe("report.html", () => {
       path.resolve(import.meta.dirname, "../../../src/output/writers/report/report.js"),
       "utf8"
     );
-    expect(source).toMatch(/"code:interface": \[/);
-    expect(source).toMatch(/"code:type": \[/);
-    expect(source).toMatch(/"code:enum": \[/);
     // members group under any owner kind, not only a class
     expect(source).toMatch(
       /const OWNER_KINDS = new Set\(\["class", "interface", "type", "enum"\]\)/

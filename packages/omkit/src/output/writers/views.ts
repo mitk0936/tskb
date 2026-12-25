@@ -63,6 +63,8 @@ export interface NodeView {
   readonly tags: readonly string[];
   readonly args: readonly unknown[];
   readonly status: string;
+  /** Set when `withCache` skipped the body because its inputs had not changed. */
+  readonly cached?: true;
   readonly startedAt: number;
   readonly endedAt: number;
   readonly duration: number;

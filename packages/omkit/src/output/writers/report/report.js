@@ -345,12 +345,15 @@
    * to show for it, while another call of the same action in this run did run some, as with a case
    * that was not selected. It succeeded, so its status alone reads like work done. `idle.why` is
    * the last line it printed. How short it was is not enough to go by: plenty of real work, and
-   * every short action without steps, takes no time either.
+   * every short action without steps, takes no time either. A task its cache skipped is one for
+   * certain: the run says so itself.
    */
   function markIdle(nodes) {
     const works = new Set(nodes.filter((n) => n.children.length).map((n) => n.v.definedAt));
     for (const n of nodes) {
-      if (n.depth === 0 || n.v.kind || n.status !== "ok" || n.duration > IDLE_MS) continue;
+      if (n.v.cached) n.idle = { why: "" };
+      if (n.idle || n.depth === 0 || n.v.kind) continue;
+      if (n.status !== "ok" || n.duration > IDLE_MS) continue;
       if (n.children.length || n.marks.length || isPoll(n.v)) continue;
       if (!n.v.definedAt || !works.has(n.v.definedAt)) continue;
       const said = n.entries.filter((i) => i.kind === "info").pop();
@@ -635,6 +638,8 @@
     app.querySelector("#zout").addEventListener("click", () => zoomBy(1 / 1.6));
     app.querySelector("#fit").addEventListener("click", fit);
     app.querySelector("#more").addEventListener("click", (ev) => openMenu(ev.currentTarget));
+    const goWarnings = app.querySelector("#go-warnings");
+    if (goWarnings) goWarnings.addEventListener("click", () => openErrors(false));
     const goErrors = app.querySelector("#go-errors");
     if (goErrors) goErrors.addEventListener("click", () => openErrors(true));
     // ── what this page is: the ⓘ by the title opens it, about the tab you are on ──
@@ -875,6 +880,7 @@
     }
 
     function setView(v) {
+      mapStop();
       // the Map tab has panels of its own: the paths to pick from at the right, the picked one below
       const panels = (state.view === "map") !== (v === "map");
       // the first time, it opens on the first path, not on all of them at once: Start walks it
@@ -2767,9 +2773,7 @@
         })),
       };
     }
-    const ISO_W = 76; // a world unit's projected width…
-    const ISO_H = 38; // …and height: the 2:1 isometric diamond
-    // declarations whose members (`Owner["member"]`) are drawn beside them
+    // declarations whose members (`Owner["member"]`) stand on one base with them
     const OWNER_KINDS = new Set(["class", "interface", "type", "enum"]);
     const STEP = 6.6; // world units between two nodes of one boundary — room for their labels and arrows
     const RAISE = 36; // how far a nested boundary's platform stands above its parent's (`z`, px)
@@ -2788,7 +2792,7 @@
     function signAt(p) {
       return `translate(${p.foot}) scale(${Math.max(1, 1 / (state.mapZoom?.k || 1))})`;
     }
-    const iso = (x, y, z = 0) => [((x - y) * ISO_W) / 2, ((x + y) * ISO_H) / 2 - z];
+    const { iso, outline, path } = omkitShapes; // the parts and the ground share one projection
     let mapG = null;
     let mapBounds = null;
     let mapLay = null;
@@ -2800,6 +2804,7 @@
         state.mapZoom = e.transform;
         if (e.sourceEvent) mapBefore = null;
         if (mapG) mapG.attr("transform", e.transform);
+        placePlay();
         const k = e.transform.k;
         el.map.classList.toggle("far", k < FAR);
         // …and the lines thicken as the map shrinks, so they never thin to a hair
@@ -2968,16 +2973,32 @@
       return { root, rootPath: dirs[0].slice(0, common).join("/") };
     }
 
-    /** A file's nodes in reading order: each class or interface, then its members, then the rest. */
-    function fileOrder(nodes) {
+    /**
+     * A file's nodes in reading order, as what stands together: `{ name, pattern, nodes }` for
+     * each class or interface two or more of them belong to (itself first, then its members), and
+     * the rest, with no `name`, last.
+     */
+    function classBlocks(nodes) {
       const byLine = [...nodes].sort((a, b) => a.code.line - b.code.line);
-      const out = [];
-      for (const c of byLine.filter((n) => OWNER_KINDS.has(n.code.symbolKind))) {
-        out.push(c);
-        for (const m of byLine) if (m.code.container === c.code.symbol) out.push(m);
+      const ownerOf = (n) =>
+        n.code.container ?? (OWNER_KINDS.has(n.code.symbolKind) ? n.code.symbol : null);
+      const blocks = new Map();
+      for (const n of byLine) {
+        const name = ownerOf(n);
+        if (name === null) continue;
+        if (!blocks.has(name)) blocks.set(name, { name, nodes: [] });
+        const block = blocks.get(name);
+        if (n.code.container) block.nodes.push(n);
+        else block.nodes.unshift(n);
       }
-      for (const n of byLine) if (!out.includes(n)) out.push(n);
-      return out;
+      const classes = [...blocks.values()].filter((b) => b.nodes.length > 1);
+      for (const b of classes) {
+        const [first] = b.nodes;
+        // what the class itself is said to be, else what its name says
+        b.pattern = (!first.code.container && first.pattern) || first.code.containerPattern;
+      }
+      const rest = byLine.filter((n) => !classes.some((b) => b.nodes.includes(n)));
+      return rest.length ? [...classes, { nodes: rest }] : classes;
     }
 
     const CELL = STEP; // one node's square
@@ -3068,29 +3089,45 @@
       };
     }
 
-    /** One file: its nodes in a row (wrapping at three), on a plate of its own when it holds several. */
+    const BASE = 14; // how high a class's base raises what stands on it, px
+    /** Nodes in a row, wrapping at three; a class's stand on a base of its own. */
+    function packBlock(b, out) {
+      const cols = Math.min(3, b.nodes.length);
+      const w = cols * CELL;
+      const d = Math.ceil(b.nodes.length / cols) * CELL;
+      return {
+        w,
+        d,
+        place(x, y) {
+          if (b.name) out.bases.push({ name: b.name, pattern: b.pattern, x, y, w, d });
+          b.nodes.forEach((n, i) =>
+            out.nodes.push({
+              spec: n,
+              x: x + (i % cols) * CELL + CELL / 2,
+              y: y + Math.floor(i / cols) * CELL + CELL / 2,
+              lift: b.name ? BASE : 0,
+            })
+          );
+        },
+      };
+    }
+
+    /** One file: its classes and what else it holds, on a plate of its own when that is several. */
     function packFile(f, out) {
-      const nodes = fileOrder(f.nodes);
-      const cols = Math.min(3, nodes.length);
-      const rows = Math.ceil(nodes.length / cols);
-      const plated = nodes.length > 1;
+      const blocks = classBlocks(f.nodes);
+      const body = shelves(blocks.map((b) => packBlock(b, out)));
+      const plated = f.nodes.length > 1;
       const inset = plated ? 0.18 : 0;
       const tab = plated ? TAB * 0.8 : 0;
-      const w = cols * CELL + inset * 2;
-      const dd = rows * CELL + inset * 2 + tab;
+      const w = body.w + inset * 2;
+      const dd = body.d + inset * 2 + tab;
+      const specs = blocks.flatMap((b) => b.nodes);
       return {
         w,
         d: dd,
         place(x, y, depth) {
-          if (plated)
-            out.plates.push({ type: "file", name: f.name, specs: nodes, x, y, w, d: dd, depth });
-          nodes.forEach((n, i) =>
-            out.nodes.push({
-              spec: n,
-              x: x + inset + (i % cols) * CELL + CELL / 2,
-              y: y + inset + tab + Math.floor(i / cols) * CELL + CELL / 2,
-            })
-          );
+          if (plated) out.plates.push({ type: "file", name: f.name, specs, x, y, w, d: dd, depth });
+          body.place(x + inset, y + inset + tab, depth);
         },
       };
     }
@@ -3104,7 +3141,7 @@
     function packContent(specs) {
       const code = specs.filter((n) => codeFile(n));
       const loose = specs.filter((n) => !codeFile(n));
-      const out = { plates: [], nodes: [], edges: [] };
+      const out = { plates: [], bases: [], nodes: [], edges: [] };
       const tree = code.length ? codeTree(code) : null;
       const packed = tree
         ? treeFolder(tree.root, `${tree.rootPath || "."}/`, out)
@@ -3125,7 +3162,7 @@
         place(x, y) {
           packed.place(0, 0);
           const at = (u, v) => [x + v, y + TU - u];
-          for (const p of out.plates) {
+          for (const p of [...out.plates, ...out.bases]) {
             const [px, py] = at(p.x + p.w, p.y);
             Object.assign(p, { x: px, y: py, w: p.d, d: p.w });
           }
@@ -3175,14 +3212,15 @@
         pad: 0,
         y0: 0,
       };
-      const out = { plates: [], edges: [], nodes: [] };
+      const out = { plates: [], bases: [], edges: [], nodes: [] };
       const lay = (g, x, y, z) => {
         const o = g.content.place(x + g.pad, y + g.y0);
         for (const p of o.plates) out.plates.push({ ...p, group: g });
+        for (const b of o.bases) out.bases.push({ ...b, group: g });
         for (const e of o.edges) out.edges.push({ points: e, group: g });
         for (const n of o.nodes) {
           const key = instKey({ id: n.spec.id, boundary: g.name || undefined });
-          const [px, py] = iso(n.x, n.y, z);
+          const [px, py] = iso(n.x, n.y, z + (n.lift || 0));
           out.nodes.push({ ...n, key, group: g, px, py });
         }
       };
@@ -3260,7 +3298,8 @@
       const trajs = trajectoriesOf();
       const lay = layoutMap(runMap, trajs);
       mapLay = lay;
-      el.map.innerHTML = `<svg></svg><div class="map-ends"></div>`;
+      mapStop();
+      el.map.innerHTML = `<svg></svg>${PLAY_HTML}<div class="map-ends"></div>`;
       el.map.classList.remove("far"); // labels are measured as they are drawn: none may be hidden
 
       const svg = d3.select(el.map).select("svg");
@@ -3281,8 +3320,8 @@
           .attr("stroke-width", 2)
           .attr("stroke-linejoin", "round")
           .attr("fill", t.color);
-      // the light comes from the left: one shading per boundary, and one for every box on them
-      shading(defs, "map-shade-box", 0.5, 0.3);
+      // the light comes from the left: one shading per boundary; the parts bring their own
+      defs.append("g").html(omkitShapes.defs);
       for (const g of lay.groups) if (g.platform) shading(defs, g.shadeId, g.w / (g.w + g.d), 0.18);
       mapG = svg.append("g");
       const floor = mapG.append("g").attr("class", "map-floor");
@@ -3295,13 +3334,13 @@
         const pg = g.platform ? drawPlatform(scene, g) : scene.append("g");
         for (const p of lay.plates.filter((p) => p.group === g).sort((a, b) => a.depth - b.depth))
           drawPlate(pg, p);
+        for (const b of lay.bases) if (b.group === g) drawBase(pg, b);
         for (const e of lay.edges)
           if (e.group === g)
             pg.append("polyline")
               .attr("class", "map-fedge")
               .attr("points", pts(e.points.map(([x, y]) => iso(x, y, g.z))));
       }
-      drawMembership(scene.append("g"), lay);
       const edges = scene.append("g");
       const steps = scene.append("g"); // their numbers, moved over the parts below
       // the unproven ones first, so they lie beneath the ones this run proved
@@ -3338,28 +3377,6 @@
     }
 
     const pts = (a) => a.map((p) => p.join(",")).join(" ");
-    const path = (a) => `M${a.map((p) => p.map((v) => v.toFixed(2)).join(",")).join("L")}Z`;
-
-    /**
-     * A rectangle of the world with rounded corners, projected: its points from the back corner
-     * round by the right, front and left ones. `r` is in world units, as the sides are.
-     */
-    function outline(x0, y0, x1, y1, z, r) {
-      const R = Math.min(r, (x1 - x0) / 2, (y1 - y0) / 2);
-      const STEPS = 6;
-      const out = [];
-      const corner = (cx, cy, from) => {
-        for (let i = 0; i <= STEPS; i++) {
-          const a = from + (i / STEPS) * (Math.PI / 2);
-          out.push(iso(cx + R * Math.cos(a), cy + R * Math.sin(a), z));
-        }
-      };
-      corner(x0 + R, y0 + R, Math.PI);
-      corner(x1 - R, y0 + R, Math.PI * 1.5);
-      corner(x1 - R, y1 - R, 0);
-      corner(x0 + R, y1 - R, Math.PI / 2);
-      return out;
-    }
 
     /** A solid under an `outline`: its side, `h` down, shaded by `shadeId`, then its top. */
     function solid(g, top, h, shadeId) {
@@ -3522,25 +3539,37 @@
     const signTip = (p) =>
       `<div class="tt">${esc(p.name)}</div><div class="ts">${p.type === "file" ? "module" : "folder"} · ${p.specs.length} part${p.specs.length === 1 ? "" : "s"}</div>`;
 
-    /** A member drawn next to its class or interface, in the same boundary: a faint line between. */
-    function drawMembership(parent, lay) {
-      const classes = new Map();
-      for (const n of lay.nodes)
-        if (n.spec.code && OWNER_KINDS.has(n.spec.code.symbolKind))
-          classes.set(`${n.group.name}\u0000${n.spec.code.file}#${n.spec.code.symbol}`, n);
-      for (const n of lay.nodes) {
-        const c = n.spec.code;
-        const owner =
-          c && c.container && classes.get(`${n.group.name}\u0000${c.file}#${c.container}`);
-        if (!owner || owner === n) continue;
-        parent
-          .append("line")
-          .attr("class", "map-member")
-          .attr("x1", owner.px)
-          .attr("y1", owner.py)
-          .attr("x2", n.px)
-          .attr("y2", n.py);
+    /**
+     * What a class's members stand on: a low base with its name along the front, and, when the
+     * class plays a pattern, a small model of that at the left corner, beside the name.
+     */
+    function drawBase(parent, b) {
+      const [x0, y0, x1, y1] = [b.x + 0.12, b.y + 0.12, b.x + b.w - 0.12, b.y + b.d - 0.12];
+      const { z } = b.group;
+      const g = parent.append("g").attr("class", "map-base");
+      g.append("g").html(omkitShapes.box(x0, y0, x1, y1, z, BASE, 0.5));
+      const shape = b.pattern && omkitShapes.of({ pattern: b.pattern });
+      const pattern = shape && omkitShapes.PATTERNS.includes(shape.key) ? shape : null;
+      if (pattern) {
+        const [x, y] = iso(x0 + 1.1, y1 - 1.1, z + BASE);
+        g.append("g")
+          .attr("class", "map-emblem")
+          .attr("transform", `translate(${x},${y}) scale(0.6)`)
+          .html(omkitShapes.draw(pattern.key));
       }
+      const [from, to] = [
+        iso(x0 + (pattern ? 2.1 : 0.7), y1 - 0.45, z + BASE),
+        iso(x1, y1 - 0.45, z + BASE),
+      ];
+      const angle = (Math.atan2(to[1] - from[1], to[0] - from[0]) * 180) / Math.PI;
+      g.append("text")
+        .attr("class", "map-base-name")
+        .attr("transform", `translate(${from}) rotate(${angle})`)
+        .text(truncate(b.name, 34));
+      const tip = `<div class="tt">${esc(b.name)}</div><div class="tmeta"><span>${pattern ? `${esc(pattern.word)} · ` : ""}what stands on it are its members</span></div>`;
+      g.on("mouseenter", (ev) => showTip(ev, tip))
+        .on("mousemove", (ev) => moveTip(ev))
+        .on("mouseleave", hideTip);
     }
 
     /**
@@ -3612,7 +3641,7 @@
 
     /** A path's lines go in `parent`, its numbered steps in `over`, which no part covers. */
     function drawTrajectory(parent, over, t, lay) {
-      const NODE_MID = (n) => shapeOf(n.spec).tall / 2 - 4; // a node's middle, above its ground point
+      const NODE_MID = (n) => omkitShapes.of(n.spec).tall / 2 - 4; // a node's middle, above its ground point
       const [g, top] = [parent, over].map((layer) =>
         layer
           .append("g")
@@ -3658,7 +3687,7 @@
         const elen = Math.hypot(ex, ey) || 1;
         const ux = ex / elen;
         const uy = ey / elen;
-        const { wide, tall } = shapeOf(b.spec);
+        const { wide, tall } = omkitShapes.of(b.spec);
         const ring = 1 / Math.hypot(ux / (wide + 8), uy / (tall / 2 + 7));
         const p0 = ca;
         const p1 = [cb[0] - ux * ring, cb[1] - uy * ring];
@@ -3814,10 +3843,20 @@
      * Room goes to the ones holding something in focus first, then to modules, then by how much
      * they hold. Sizes on screen depend on the zoom, so it is done again when that ends.
      */
+    /** Whether a folder or module holds any of the parts `keys`, in the boundary it is drawn in. */
+    function holdsAny(p, keys) {
+      return p.specs.some((s) =>
+        keys.has(instKey({ id: s.id, boundary: p.group.name || undefined }))
+      );
+    }
     function settleSigns() {
       const k = state.mapZoom?.k || 1;
-      const lit = new Set(mapLay.nodes.filter((n) => !n.el.classList.contains("dim")));
-      const taken = [...lit].flatMap((n) => {
+      const shown = mapLay.nodes.filter((n) => !n.el.classList.contains("dim"));
+      const lit = new Set(shown.map((n) => n.key));
+      // where the step you are on starts and ends is what its signs are to say: they go first
+      const step = trajectoriesOf().find((t) => t.name === state.trajFocus)?.edges[state.mapStep];
+      const ends = new Set(step ? [step.from, step.to] : []);
+      const taken = shown.flatMap((n) => {
         const { shape, name } = nodeBoxes(n, k);
         return n.el.classList.contains("crowded") ? [shape] : [shape, name];
       });
@@ -3833,14 +3872,11 @@
           taken.push({ x0: x, x1: x + r.width, y0: y, y1: y + r.height });
           for (let u = 0; u <= 1; u += 0.04) line.push(along(u).map((v) => v * k));
         });
-      const holds = (p) =>
-        p.specs.some((s) =>
-          lit.has(mapLay.byKey.get(instKey({ id: s.id, boundary: p.group.name || undefined })))
-        );
       const order = mapLay.plates
-        .map((p) => ({ p, lit: holds(p) }))
+        .map((p) => ({ p, lit: holdsAny(p, lit), here: holdsAny(p, ends) }))
         .sort(
           (a, b) =>
+            b.here - a.here ||
             b.lit - a.lit ||
             (b.p.type === "file") - (a.p.type === "file") ||
             b.p.specs.length - a.p.specs.length
@@ -3970,7 +4006,13 @@
       root.selectAll(".map-node").classed("hop-end", function () {
         return this.dataset.key === edge.from || this.dataset.key === edge.to;
       });
-      root.selectAll(".map-node.hop-end").style("--tone", t.color);
+      wearPath(t, [...(state.trajFocus === t.name ? t.steps : []), edge.from, edge.to]);
+      // the folders and modules its ends live in stay lit with them: their signs and their plates
+      const ends = new Set([edge.from, edge.to]);
+      el.map.style.setProperty("--step", t.color);
+      for (const p of mapLay.plates)
+        if (holdsAny(p, ends))
+          d3.selectAll([p.sign.node(), p.pole.node(), p.el]).classed("hop-sign", true);
       // the card stands in for the part's label, so it carries its code button: only on the step
       // you are on, as a card shown by hovering is gone before the pointer gets to it
       const here = state.trajFocus === t.name && state.mapStep === i;
@@ -3986,9 +4028,13 @@
         return `<div class="map-end${code ? " has-code" : ""}" data-key="${esc(key)}" style="--end:${t.color}">
           ${code ? button : ""}
           <div class="map-end-role"><span class="map-end-no" style="background:${t.color};color:${inkOn(t.color)}">${edge.no ?? i + 1}</span><b>${role}</b></div>
-          <div class="map-end-name">${esc(n.spec.label)}</div>
+          ${
+            here
+              ? `<button class="map-end-name map-end-go" title="Go to it on the map">${esc(n.spec.label)}${svgIcon("locate")}</button>`
+              : `<div class="map-end-name">${esc(n.spec.label)}</div>`
+          }
           <div class="map-end-where">${n.group.platform ? `in ${esc(n.group.name)}` : "outside every boundary"}</div>
-          ${concept ? `<div class="map-end-kind">${esc(conceptKind(n.spec.kind).word)}</div>` : `<div class="map-end-sym">${esc(symbolLine(n.spec))}</div>`}
+          ${concept || omkitShapes.PATTERNS.includes(n.shape.key) ? `<div class="map-end-kind">${esc(kindWord(n.spec))}</div>` : ""}${concept ? "" : `<div class="map-end-sym">${esc(symbolLine(n.spec))}</div>`}
           ${n.spec.description ? `<div class="map-end-desc">${esc(n.spec.description)}</div>` : ""}
         </div>`;
       };
@@ -4002,6 +4048,12 @@
           openLandmark(mapLay.byKey.get(b.parentNode.dataset.key), ev);
         })
       );
+      el.map.querySelectorAll(".map-end-go").forEach((b) =>
+        b.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          goToPart(mapLay.byKey.get(b.parentNode.dataset.key), ev);
+        })
+      );
       placeEnds();
       if (state.trajFocus !== t.name) return;
       const row = el.lower.querySelector(`.map-er[data-step="${i}"]`);
@@ -4010,13 +4062,21 @@
       if (reveal) row.scrollIntoView({ block: "nearest" });
     }
 
-    /** The picked path's parts wear its colour; every other one is neutral. */
+    /** The picked path's parts take a tint of its colour; every other one is neutral. */
     function tintNodes() {
       const t = trajectoriesOf().find((x) => x.name === state.trajFocus);
+      wearPath(t, t ? t.steps : []);
+    }
+    /** Tint the parts `keys` as `t`'s; how much is report.css's to say, in "map shapes". */
+    function wearPath(t, keys) {
+      const on = new Set(keys);
       d3.select(el.map)
         .selectAll(".map-node")
-        .style("--tone", function () {
-          return t && t.steps.includes(this.dataset.key) ? t.color : null;
+        .classed("on-path", function () {
+          return on.has(this.dataset.key);
+        })
+        .style("--hue", function () {
+          return on.has(this.dataset.key) ? t.color : null;
         });
     }
 
@@ -4025,6 +4085,7 @@
       tintNodes();
       root.selectAll(".map-hop.on").classed("on", false);
       root.selectAll(".hop-end").classed("hop-end", false);
+      root.selectAll(".hop-sign").classed("hop-sign", false);
       const ends = el.map.querySelector(".map-ends");
       if (ends) ends.innerHTML = "";
       el.lower.querySelectorAll(".map-er.on").forEach((x) => x.classList.remove("on"));
@@ -4098,70 +4159,6 @@
       return `<div class="tt">${esc(t.name)}</div><div class="ts">step ${no} of ${t.edges.length}</div>`;
     }
 
-    /** A box by kind: half its width and its height, px. */
-    const BOXES = {
-      code: [29, 60],
-      "code:function": [29, 60],
-      "code:action": [29, 60],
-      "code:om": [29, 60],
-      "code:class": [34, 80],
-      "code:interface": [34, 56],
-      "code:type": [30, 38],
-      "code:enum": [30, 38],
-      "code:method": [22, 46],
-      "code:getter": [22, 46],
-      "code:property": [22, 46],
-      "code:const": [29, 28],
-      "code:variable": [29, 28],
-      "code:module": [37, 49],
-      service: [26, 84],
-      process: [26, 84],
-      environment: [38, 24],
-      command: [38, 24],
-    };
-    const DRUM = { r: 29, h: 56 };
-
-    /** What shape a node is, half its width, and how tall it stands. */
-    function shapeOf(spec) {
-      const kind = spec.code ? `code:${spec.code.symbolKind}` : spec.kind;
-      const box = BOXES[kind];
-      if (box) return { kind: "box", wide: box[0], h: box[1], tall: box[1] + box[0] / 2 };
-      if (kind === "storage") return { kind, wide: DRUM.r, tall: DRUM.h + DRUM.r / 2 };
-      if (kind === "actor") return { kind, wide: 24, tall: 68 };
-      return { kind: "gem", wide: 22, tall: 66 };
-    }
-
-    /** The node's shape, standing on its shadow. Its colour is the node's `--tone`. */
-    function drawShape(g, { kind, wide, h }) {
-      g.append("ellipse")
-        .attr("class", "map-ring")
-        .attr("rx", wide + 10)
-        .attr("ry", (wide + 10) / 2);
-      const add = (cls, d) => g.append("path").attr("class", cls).attr("d", d);
-      const shadeBox = (d) => add("map-shade", d).attr("fill", "url(#map-shade-box)");
-      if (kind === "box") {
-        const s = wide / ISO_W; // half a side, in world units
-        solid(g, outline(-s, -s, s, s, h, s * 0.4), h, "map-shade-box");
-      } else if (kind === "storage") {
-        const { r, h: tall } = DRUM;
-        const ry = r / 2;
-        const side = `M${-r},${-tall} L${-r},0 A${r},${ry} 0 0 0 ${r},0 L${r},${-tall} Z`;
-        add("map-wall", side);
-        shadeBox(side);
-        for (const k of [tall / 3, (2 * tall) / 3])
-          add("map-band", `M${-r},${-k} A${r},${ry} 0 0 0 ${r},${-k}`);
-        g.append("ellipse").attr("class", "map-top").attr("cy", -tall).attr("rx", r).attr("ry", ry);
-      } else if (kind === "actor") {
-        const body = "M-24,0 C-24,-48 24,-48 24,0 A24,10 0 0 1 -24,0 Z";
-        add("map-wall", body);
-        shadeBox(body);
-        g.append("circle").attr("class", "map-top").attr("cy", -52).attr("r", 16);
-      } else {
-        add("map-top", "M0,-66 L-22,-36 L0,-6 Z");
-        add("map-wall", "M0,-66 L22,-36 L0,-6 Z");
-      }
-    }
-
     function drawMapNode(parent, n, trajs) {
       const g = parent
         .append("g")
@@ -4169,9 +4166,11 @@
         .attr("data-node", n.spec.id)
         .attr("data-key", n.key)
         .attr("transform", `translate(${n.px},${n.py})`);
-      const shape = shapeOf(n.spec);
-      drawShape(g, shape);
+      // how it looks is shapes.js's; the map only needs to know how big it is
+      const shape = omkitShapes.of(n.spec);
+      g.append("g").attr("class", "map-shape").html(omkitShapes.draw(shape.key));
       n.el = g.node();
+      n.shape = shape;
       n.tall = shape.tall;
       n.wide = shape.wide;
       // the model's label, and under it what the node is — the symbol, or its kind. From far off
@@ -4320,6 +4319,12 @@
       return known
         ? { word: known[0], hint: known[1], icon: known[2] }
         : { word: propLabel(kind || "concept"), hint: "", icon: "info" };
+    }
+    /** What a landmark is in a word: the pattern it plays, else its concept's type, else code. */
+    function kindWord(s) {
+      const shape = omkitShapes.of(s);
+      if (omkitShapes.PATTERNS.includes(shape.key)) return shape.word;
+      return isConcept(s) ? conceptKind(s.kind).word : "Code";
     }
     /** A landmark's button: code opens its code, a concept what it is. */
     function openLandmark(n, ev) {
@@ -4594,7 +4599,118 @@
       settleMap();
       restStep();
       if (!nf && state.boundaryFocus === null) mapBack();
+      mapPlay();
     }
+
+    // ── what moves: a packet along the picked path (or the step you are on), and the part it
+    // reaches. Nothing else on the map does. Both are drawn on a layer over the map: anything
+    // moving inside its svg would have the browser paint the whole map again for each frame ──
+    const [roomX, roomY, roomW, roomH] = omkitShapes.ROOM;
+    const PLAY_HTML =
+      `<div class="map-play" aria-hidden="true"><svg class="map-play-part" style="width:${roomW}px;height:${roomH}px" viewBox="${omkitShapes.ROOM.join(" ")}"></svg>` +
+      '<svg class="map-play-packet" viewBox="-20 -28 40 40"></svg></div>';
+    const PLAY_REST = 1400; // between one time through and the next, ms
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const touch = window.matchMedia("(hover: none)"); // a phone plays it once, for its battery
+    let playNo = 0; // the play that is on: raising it ends the one before
+    let endReaction = null;
+    let slow = touch.matches; // …and there, or where frames come late, a part is redrawn less often
+    /** Keep the layer over the map, however that is moved or zoomed. */
+    function placePlay() {
+      const layer = el.map.querySelector(".map-play");
+      const { x, y, k } = state.mapZoom || d3.zoomIdentity;
+      if (layer) layer.style.transform = `translate(${x}px, ${y}px) scale(${k})`;
+    }
+    function mapStop() {
+      playNo++;
+      if (endReaction) endReaction();
+      for (const a of el.map.querySelector(".map-play-packet")?.getAnimations() || []) a.cancel();
+    }
+    const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+    /** Send the packet along step `i` of `t`; done when it gets there. */
+    async function sendPacket(t, i) {
+      const line = [...el.map.querySelectorAll(".map-hop .map-edge")].find((x) => {
+        const hop = x.parentNode;
+        return +hop.dataset.step === i && hop.parentNode.dataset.traj === t.name;
+      });
+      if (!line) return; // from a part to itself: it is there already
+      const length = line.getTotalLength();
+      const SAMPLES = 24;
+      const frames = Array.from({ length: SAMPLES + 1 }, (_, s) => {
+        const v = s / SAMPLES;
+        const { x, y } = line.getPointAtLength(length * v * v * (3 - 2 * v));
+        return {
+          transform: `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`,
+          opacity: s === 0 || s === SAMPLES ? 0 : 1,
+        };
+      });
+      const packet = el.map.querySelector(".map-play-packet");
+      // about one speed whatever the distance, but never a crawl
+      const duration = Math.max(600, Math.min(1500, length * 1.6));
+      // cancelling it rejects: the play it belonged to is over, and says so itself
+      await packet.animate(frames, { duration }).finished.catch(() => {});
+    }
+    /** Have the part `key` react to what arrived; done when the packet may go on, before its end. */
+    function reactAt(key, t) {
+      if (endReaction) endReaction();
+      const n = mapLay.byKey.get(key);
+      if (!n) return Promise.resolve();
+      const { react, leave } = omkitShapes.STYLE;
+      const at = el.map.querySelector(".map-play-part");
+      const shape = n.el.querySelector(".map-shape");
+      at.style.setProperty("--hue", t.color);
+      at.style.transform = `translate3d(${n.px + roomX}px, ${n.py + roomY}px, 0)`;
+      return new Promise((goOn) => {
+        const t0 = performance.now();
+        let frame = 0;
+        let [last, drawn] = [t0, 0];
+        const draw = (now) => {
+          const p = Math.max(0, now - t0) / react;
+          if (p >= leave) goOn();
+          if (p >= 1) return endReaction();
+          if (now - last > 40) slow = true;
+          last = now;
+          if (!slow || now - drawn > 45) {
+            drawn = now;
+            at.innerHTML = omkitShapes.draw(n.shape.key, p);
+          }
+          frame = requestAnimationFrame(draw);
+        };
+        endReaction = () => {
+          endReaction = null;
+          cancelAnimationFrame(frame);
+          shape.style.visibility = "";
+          at.innerHTML = "";
+          goOn();
+        };
+        draw(t0);
+        shape.style.visibility = "hidden"; // its copy on the layer stands in for it
+      });
+    }
+    /** Play what is selected, from its start: the picked path, or the one step you are on. */
+    async function mapPlay() {
+      mapStop();
+      const me = playNo;
+      const t = trajectoriesOf().find((x) => x.name === state.trajFocus);
+      if (!t || !t.edges.length || still.matches || document.hidden || state.view !== "map") return;
+      if (state.nodeFocus || state.boundaryFocus !== null) return;
+      const steps = state.mapStep < 0 ? t.edges.map((_, i) => i) : [state.mapStep];
+      const packet = el.map.querySelector(".map-play-packet");
+      packet.innerHTML = omkitShapes.packet();
+      packet.style.setProperty("--hue", t.color);
+      placePlay();
+      await wait(350); // the map is still gliding to it
+      do {
+        for (const i of steps) {
+          if (me === playNo) await sendPacket(t, i);
+          if (me === playNo) await reactAt(t.edges[i].to, t);
+          if (me !== playNo) return;
+        }
+        await wait(PLAY_REST);
+      } while (me === playNo && !touch.matches);
+    }
+    document.addEventListener("visibilitychange", () => (document.hidden ? mapStop() : mapPlay()));
+    still.addEventListener("change", mapPlay);
 
     /** Pick one path, letting go of any other; picking it again, or `null`, draws them all. */
     function focusTrajectory(name, trajs) {
@@ -4681,6 +4797,33 @@
       if (!t) return;
       if (phone.matches) fitNodes(t.steps, 30, { top: 20, bottom: 20, side: 55 });
       else fitNodes(t.steps, 140);
+    }
+    /** Bring one part to the middle of the map, close enough to read, and ring it for a moment. */
+    function goToPart(n, ev) {
+      const svg = d3.select(el.map).select("svg");
+      if (!n || svg.empty()) return;
+      mapBefore = null;
+      const k = Math.max(FAR, Math.min(1.4, state.mapZoom?.k || 1));
+      const [w, h] = [el.map.clientWidth, el.map.clientHeight];
+      // on a phone the cards lie along the top: the middle is that of the room under them
+      const top = phone.matches ? el.map.querySelector(".map-ends").offsetHeight : 0;
+      const to = d3.zoomIdentity
+        .translate(w / 2 - k * n.px, (top + h) / 2 - k * (n.py - n.tall / 2))
+        .scale(k);
+      svg.transition().duration(350).call(mapZoom.transform, to);
+      if (!touch.matches) {
+        // no tooltip for a part that slides under the mouse: only once the mouse itself moves
+        el.map.classList.add("slid");
+        const moved = (e) => {
+          if (e.clientX === ev.clientX && e.clientY === ev.clientY) return;
+          el.map.classList.remove("slid");
+          el.map.removeEventListener("pointermove", moved);
+        };
+        el.map.addEventListener("pointermove", moved);
+      }
+      d3.select(el.map).selectAll(".map-node.found").classed("found", false);
+      n.el.classList.add("found");
+      setTimeout(() => n.el.classList.remove("found"), 1800);
     }
     function fitNodes(keys, pad, room) {
       const pts = mapLay ? keys.map((k) => mapLay.byKey.get(k)).filter(Boolean) : [];
@@ -4885,7 +5028,7 @@
             `<div class="map-tip-row"><span class="muted">${esc(propLabel(k))}</span><span>${esc(v)}</span></div>`
         )
         .join("");
-      const kind = isConcept(s) ? conceptKind(s.kind).word : s.kind;
+      const kind = kindWord(s);
       return `<div class="tt">${esc(s.label)}</div>
         <div class="tmeta"><span>${esc(kind)}</span><span class="sep">·</span><span>${where}</span></div>
         ${s.description ? `<div class="summary">${esc(s.description)}</div>` : ""}
@@ -5399,9 +5542,18 @@
           matches(e.text, e.node && e.node.v.path, e.source)
       );
     }
+    /** What the run warns of: not an error, so counted and listed apart from them. */
+    const warnings = model.data.warnings || [];
+    function warningsHtml() {
+      const list = warnings.filter((w) => matches(w));
+      if (!list.length) return "";
+      return `<div class="err-sec warning"><div class="err-sec-h">${svgIcon("alert")}Warnings <span class="muted">${list.length}</span></div>${list.map((w) => `<div class="err-warning" role="note">${esc(w)}</div>`).join("")}</div>`;
+    }
     function errorsHtml() {
-      if (!model.errors.length)
+      if (!model.errors.length && !warnings.length)
         return '<div class="muted">No errors: nothing failed, no assertion failed, and nothing wrote error output.</div>';
+      if (!model.errors.length)
+        return warningsHtml() || '<div class="muted">Nothing matches.</div>';
       const count = (t) => model.errors.filter((e) => t === "all" || e.type === t).length;
       const seg = [["all", "All"], ...ERR_TYPES.map(([k, l]) => [k, l])]
         .filter(([k]) => k === "all" || count(k))
@@ -5422,7 +5574,7 @@
       }).join("");
       return `<div class="err-bar"><div class="segs">${seg}</div>
           <button class="btn solo small ${state.errHl ? "active" : ""}" data-err-hl>${svgIcon("locate")}Highlight in graphs</button></div>
-        ${sections || '<div class="muted">Nothing matches.</div>'}`;
+        ${warningsHtml() + sections || '<div class="muted">Nothing matches.</div>'}`;
     }
     function errEntryHtml(e) {
       const open = state.errOpen.has(e.idx);
@@ -5505,8 +5657,9 @@
     }
     function openErrors(highlight) {
       state.lowerTab = "errors";
-      // the Map tab's bottom panel holds its trajectories, and its scene has no errors to light
-      if (state.view === "map") setView("timeline");
+      // the Map tab's bottom panel holds its trajectories, and its scene has no errors to light;
+      // the Story, which a report opens on, has no bottom panel at all
+      if (state.view === "map" || state.view === "story") setView("timeline");
       state.lowerShut.rest = false;
       renderLower();
       if (highlight) setErrHl(true);
@@ -5579,7 +5732,7 @@
       const tabs = [
         [
           "errors",
-          `Errors${count(serious, "bad")}${output ? ` <span class="muted tab-more">+${output} output</span>` : ""}`,
+          `Errors${count(serious, "bad")}${count(warnings.length, "warn")}${output ? ` <span class="muted tab-more">+${output} output</span>` : ""}`,
         ],
         [
           "asserts",
@@ -6569,6 +6722,10 @@
     const fails = parts.length
       ? `<span class="sep">•</span><button class="linkish ${serious ? "bad" : "warn"}" id="go-errors" title="Open the Errors tab and highlight them in the graphs">${parts.join(" · ")}</button>`
       : "";
+    const warned = (model.data.warnings || []).length;
+    const warns = warned
+      ? `<span class="sep">•</span><button class="linkish warn" id="go-warnings" title="Open the Errors tab, where it is told">${warned} warning${warned > 1 ? "s" : ""}</button>`
+      : "";
     return `
       <header class="top">
         <div class="titles">
@@ -6580,7 +6737,7 @@
           <div class="meta"><span class="dot ${ok ? "ok" : "failed"}"></span><span>${ok ? "passed" : "failed"}</span>
             <span class="sep">•</span><span>${fmtDate(run.startedAt)}</span>
             <span class="sep">•</span><span title="body ${fmtDur(run.duration)} · record ${fmtDur(model.span)}">${fmtDur(run.duration)}</span>
-            <span class="sep">•</span><span>${assertText}</span>${fails}
+            <span class="sep">•</span><span>${assertText}</span>${fails}${warns}
           </div>
           ${(model.data.banners || []).map((b) => `<div class="redaction-banner" role="note">${esc(b)}</div>`).join("")}
         </div>
@@ -6757,6 +6914,7 @@
   }
   /** …and in words. */
   function statusText(n) {
+    if (n.v.cached) return "skipped, nothing changed";
     return n.idle ? "ran no steps" : n.status;
   }
   function statusVar(s) {

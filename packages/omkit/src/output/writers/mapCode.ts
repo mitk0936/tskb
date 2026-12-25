@@ -1,6 +1,8 @@
 import { canonicalPath } from "../../foundation/canonicalPath.ts";
 import { omHash } from "../../foundation/ids.ts";
 import type { MapNodeSpec, NodeCode, StepEnd } from "../../foundation/evidence.ts";
+import type { Pattern } from "../../foundation/pattern.ts";
+import { classPattern, patternOf } from "./pattern.ts";
 import { refTarget, sourceCache, type Sources } from "./refSource.ts";
 import type { RunView } from "./views.ts";
 
@@ -26,7 +28,8 @@ export function mapCodeFailure(e: unknown, node?: string): string {
  * argument at its call site. A landmark that resolved is re-keyed to {@link codeId}, in the map
  * and in every trajectory step, so the same code declared by two trajectory files is one node:
  * its placements and sites are unioned, its first label kept, and a differing label reported
- * through `warn`. A landmark's `desc` defaults to the declaration's JSDoc summary.
+ * through `warn`. A landmark's `desc` defaults to the declaration's JSDoc summary, and its
+ * `pattern` to the one the declaration's name or type says ({@link patternOf}).
  *
  * Each file is parsed once per call. A landmark whose lookup throws stays as the run recorded
  * it, and `warn` gets {@link mapCodeFailure}; the others are still resolved. A run without a map
@@ -37,15 +40,18 @@ export async function withMapCode(run: RunView, warn: (message: string) => void)
   const src = sourceCache((await import("typescript")).default);
   const rekey = new Map<string, string>();
   const merged = new Map<string, MapNodeSpec>();
+  const said = new Map<string, Pattern>(); // by id: what the code says, for landmarks that don't
   for (const n of run.map.nodes) {
     let resolved = n;
+    let pattern: Pattern | undefined;
     try {
-      resolved = withCode(src, n);
+      ({ node: resolved, pattern } = withCode(src, n));
     } catch (e) {
       warn(mapCodeFailure(e, n.id));
     }
     const id = resolved.code ? codeId(resolved.code) : n.id;
     if (id !== n.id) rekey.set(n.id, id);
+    if (pattern) said.set(id, pattern);
     const prior = merged.get(id);
     if (prior && prior.label !== resolved.label) {
       warn(
@@ -55,13 +61,17 @@ export async function withMapCode(run: RunView, warn: (message: string) => void)
     }
     merged.set(id, prior ? merge(prior, resolved) : { ...resolved, id });
   }
+  const drawn = (n: MapNodeSpec): MapNodeSpec => {
+    const pattern = n.pattern ?? said.get(n.id);
+    return pattern === undefined ? n : { ...n, pattern };
+  };
   const end = (e: StepEnd): StepEnd => {
     const id = rekey.get(e.id) ?? e.id;
     return { ...e, id, label: merged.get(id)?.label ?? e.label };
   };
   return {
     ...run,
-    map: { ...run.map, nodes: [...merged.values()] },
+    map: { ...run.map, nodes: [...merged.values()].map(drawn) },
     trajectories: run.trajectories.map((t) => ({
       ...t,
       paths: t.paths.map((p) => ({
@@ -72,13 +82,22 @@ export async function withMapCode(run: RunView, warn: (message: string) => void)
   };
 }
 
-/** `n` with its `code`, read from the type argument of its `Code<T>(…)` call; concepts as they are. */
-function withCode(src: Sources, n: MapNodeSpec): MapNodeSpec {
-  if (n.kind !== "code" || n.definedAt === undefined) return n;
-  const code: NodeCode | undefined = refTarget(src, n.definedAt);
-  if (!code) return n;
+/**
+ * `n` with its `code`, read from the type argument of its `Code<T>(…)` call, and the pattern that
+ * code says it is; concepts as they are.
+ */
+function withCode(src: Sources, n: MapNodeSpec): { node: MapNodeSpec; pattern?: Pattern } {
+  if (n.kind !== "code" || n.definedAt === undefined) return { node: n };
+  const target = refTarget(src, n.definedAt);
+  if (!target) return { node: n };
+  const { collection, ...found } = target;
+  const containerPattern = found.container ? classPattern(found.container) : undefined;
+  const code: NodeCode = { ...found, ...(containerPattern ? { containerPattern } : {}) };
   const desc = n.desc ?? code.doc;
-  return { ...n, code, ...(desc === undefined ? {} : { desc }) };
+  return {
+    node: { ...n, code, ...(desc === undefined ? {} : { desc }) },
+    pattern: patternOf({ ...found, collection }),
+  };
 }
 
 /** Two landmarks on one id: `a` as it was, with both landmarks' sites and placements. */
@@ -87,6 +106,7 @@ function merge(a: MapNodeSpec, b: MapNodeSpec): MapNodeSpec {
   return {
     ...a,
     ...(a.desc === undefined && b.desc !== undefined ? { desc: b.desc } : {}),
+    ...(a.pattern === undefined && b.pattern !== undefined ? { pattern: b.pattern } : {}),
     sites: union(a.sites, b.sites),
     placements: union(a.placements, b.placements),
   };
