@@ -59,11 +59,6 @@ declare global {
         path: "packages/tskb/explorer-app/src/router/components";
       }>;
 
-      "tskb.explorer.app.search": Folder<{
-        desc: "Search ranking for the explorer.";
-        path: "packages/tskb/explorer-app/src/search";
-      }>;
-
       "tskb.explorer.app.workers": Folder<{
         desc: "Web Workers for the explorer SPA.";
         path: "packages/tskb/explorer-app/src/workers";

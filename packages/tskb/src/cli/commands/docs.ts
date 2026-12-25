@@ -1,9 +1,15 @@
-import Fuse from "fuse.js";
+import type { DocNode } from "../../core/graph/types.js";
+import { searchGraph } from "../../core/search/search-graph.js";
 import { loadGraph } from "../utils/graph-loader.js";
+import { parseLimit } from "../utils/limit.js";
 import { jsonOut, plainOut } from "../utils/logger.js";
+import { byPriority } from "../utils/priority.js";
+import { formatCount, formatMatch, matchInfo, type MatchInfo } from "../utils/search-results.js";
 import { createLogger } from "../../log/index.js";
 
 const log = createLogger("cli:docs");
+
+const DEFAULT_SEARCH_LIMIT = 10;
 
 interface DocEntry {
   nodeId: string;
@@ -13,51 +19,45 @@ interface DocEntry {
 }
 
 interface DocsResult {
+  /** How many docs there are, before the cut at `--limit`. */
+  total: number;
   docs: DocEntry[];
 }
 
 interface DocsSearchResult {
   query: string;
-  docs: (DocEntry & { score: number })[];
+  /** How many docs matched, before the cut at `--limit`. */
+  total: number;
+  docs: (DocEntry & MatchInfo)[];
 }
 
-interface SearchableDoc {
-  nodeId: string;
-  explains: string;
-  filePath: string;
-  priority: string;
-  content: string;
-}
+const toEntry = ({ id, explains, filePath, priority }: DocNode): DocEntry => ({
+  nodeId: id,
+  explains,
+  filePath,
+  priority,
+});
 
 /**
- * List all docs, optionally filtered by a fuzzy search query.
- * Results are sorted: constraints first, then essential, then supplementary.
+ * List all docs (constraints first, then essential, then supplementary),
+ * or search them by question, keywords or name.
  */
 export async function docs(
-  query?: string,
-  optimized: boolean = false,
-  plain: boolean = false
+  query: string | undefined,
+  limit: string | undefined,
+  optimized: boolean,
+  plain: boolean
 ): Promise<void> {
+  const max = parseLimit(limit, query ? DEFAULT_SEARCH_LIMIT : Infinity);
+
   const loadDone = log.time("Loading graph");
   const graph = loadGraph(["docs"]);
   loadDone();
 
-  const allDocs: SearchableDoc[] = Object.entries(graph.nodes.docs).map(([id, doc]) => ({
-    nodeId: id,
-    explains: doc.explains,
-    filePath: doc.filePath,
-    priority: doc.priority,
-    content: doc.content,
-  }));
-
-  const priorityOrder: Record<string, number> = { constraint: 0, essential: 1, supplementary: 2 };
-
   if (!query) {
-    allDocs.sort((a, b) => (priorityOrder[a.priority] ?? 3) - (priorityOrder[b.priority] ?? 3));
-    const result: DocsResult = {
-      docs: allDocs.map(({ content: _, ...rest }) => rest),
-    };
-    log.debug(`   ${allDocs.length} docs listed`);
+    const all = Object.values(graph.nodes.docs).sort(byPriority);
+    const result: DocsResult = { total: all.length, docs: all.slice(0, max).map(toEntry) };
+    log.debug(`   ${result.docs.length} docs listed`);
     if (plain) {
       plainOut(formatDocsListPlain(result));
     } else {
@@ -67,51 +67,17 @@ export async function docs(
   }
 
   const searchDone = log.time("Searching docs");
-  const fuse = new Fuse(allDocs, {
-    keys: [
-      { name: "nodeId", weight: 0.2 },
-      { name: "explains", weight: 0.4 },
-      { name: "content", weight: 0.3 },
-      { name: "filePath", weight: 0.1 },
-    ],
-    threshold: 0.4,
-    ignoreLocation: true,
-    minMatchCharLength: 2,
-    includeScore: true,
-    useExtendedSearch: true,
-  });
-
-  const words = query.trim().split(/\s+/);
-  const fuseQuery = words.length > 1 ? words.join(" | ") : query;
-  const fuseResults = fuse.search(fuseQuery);
-
-  const lowerWords = words.map((w) => w.toLowerCase());
-  const boosted = fuseResults.map((r) => {
-    const fields = [r.item.nodeId, r.item.explains, r.item.content, r.item.filePath].map((f) =>
-      f.toLowerCase()
-    );
-    const hasExact = lowerWords.some((w) => fields.some((f) => f.includes(w)));
-    let boostedScore = hasExact ? (r.score ?? 1) * 0.5 : (r.score ?? 1);
-    if (r.item.priority === "essential") boostedScore *= 0.7;
-    return { ...r, score: boostedScore };
-  });
-  boosted.sort((a, b) => (a.score ?? 1) - (b.score ?? 1));
+  const hits = searchGraph(graph, query, ["doc"]);
+  searchDone();
 
   const result: DocsSearchResult = {
     query,
-    docs: boosted
-      .map((r) => ({
-        nodeId: r.item.nodeId,
-        explains: r.item.explains,
-        filePath: r.item.filePath,
-        priority: r.item.priority,
-        score: Math.round((1 - (r.score ?? 1)) * 100) / 100,
-      }))
-      .filter((d) => d.score > 0.2),
+    total: hits.length,
+    docs: hits
+      .slice(0, max)
+      .map((hit) => ({ ...toEntry(hit.entry.node as DocNode), ...matchInfo(hit) })),
   };
-  searchDone();
-
-  log.debug(`   ${fuseResults.length} raw matches, returning ${result.docs.length}`);
+  log.debug(`   ${hits.length} matches, returning ${result.docs.length}`);
 
   if (plain) {
     plainOut(formatDocsSearchPlain(result));
@@ -120,21 +86,21 @@ export async function docs(
   }
 }
 
-function formatDocsListPlain(result: DocsResult): string {
-  const lines: string[] = [`Docs: ${result.docs.length} docs`, ""];
+function formatDocsListPlain({ total, docs }: DocsResult): string {
+  const lines: string[] = [`Docs: ${formatCount(docs.length, total)} docs`, ""];
 
-  for (const d of result.docs) {
+  for (const d of docs) {
     lines.push(`  id: ${d.nodeId} [${d.priority}] — ${d.explains}`);
   }
 
   return lines.join("\n").trimEnd();
 }
 
-function formatDocsSearchPlain(result: DocsSearchResult): string {
-  const lines: string[] = [`Docs: "${result.query}" — ${result.docs.length} results`, ""];
+function formatDocsSearchPlain({ query, total, docs }: DocsSearchResult): string {
+  const lines: string[] = [`Docs: "${query}" — ${formatCount(docs.length, total)} results`, ""];
 
-  for (const d of result.docs) {
-    lines.push(`  id: ${d.nodeId} [${d.priority}] [${d.score}] — ${d.explains}`);
+  for (const d of docs) {
+    lines.push(`  id: ${d.nodeId} [${d.priority}] ${formatMatch(d)} — ${d.explains}`);
   }
 
   return lines.join("\n").trimEnd();

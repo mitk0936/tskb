@@ -3,11 +3,13 @@
  */
 import { describe, it, expect } from "vitest";
 import fs from "node:fs";
-import { GRAPH_PATH, loadGraph } from "./helpers.js";
+import { GRAPH_DIR, GRAPH_PATH, loadGraph } from "./helpers.js";
 
 describe("build output", () => {
   it("should create .tskb/graph/ split files", () => {
     expect(fs.existsSync(GRAPH_PATH)).toBe(true); // GRAPH_PATH → graph/meta.json
+    // Search reads the graph itself, so the build writes no separate index for it.
+    expect(fs.readdirSync(GRAPH_DIR)).not.toContain("search-index.json");
   });
 
   it("should produce a valid graph with expected node counts", () => {

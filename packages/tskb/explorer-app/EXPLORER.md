@@ -48,7 +48,7 @@ explorer-app/src/
   graph-view/      The graph: its nodes and links, their places, and the drawing
   layout/          Which nodes are visible, and where they go
   components/      Cards, edges and boundary boxes on the map
-  search/          Ranking; runs inside workers/
+  workers/         Search off the main thread; ranking is shared with the CLI (src/core/search/)
   router/          Panel views and the parts they share
   ui/              Outline, panel shell, tooltips, theme
 ```

@@ -7,12 +7,13 @@ export function getHelpText(): string {
   tskb build <glob> [--tsconfig <path>] [--watch [--watch-path <path>]...] [--verbose]
   tskb ls [--depth <n>] [--optimized] [--plain] [--verbose]
   tskb pick <identifier> [--optimized] [--plain] [--verbose]
-  tskb search <query> [--optimized] [--plain] [--verbose]
+  tskb search <query> [--type <kind>] [--limit <n>] [--optimized] [--plain] [--verbose]
   tskb context <identifier> [--depth <n>] [--optimized] [--plain] [--verbose]
-  tskb docs [<query>] [--optimized] [--plain] [--verbose]
-  tskb flows [<query>] [--optimized] [--plain] [--verbose]
-  tskb registry [<query>] [--type <kind>] [--optimized] [--plain] [--verbose]
+  tskb docs [<query>] [--limit <n>] [--optimized] [--plain] [--verbose]
+  tskb flows [<query>] [--limit <n>] [--optimized] [--plain] [--verbose]
+  tskb registry [<query>] [--type <kind>] [--limit <n>] [--optimized] [--plain] [--verbose]
   tskb explore [--port <n>] [--no-open] [--export [path]]
+  tskb --help | -h
 
 Examples:
   # Init — scaffold tskb in a new or existing repo (interactive)
@@ -33,8 +34,9 @@ Examples:
   tskb pick "src/client"                                  # Pick a folder by path
   tskb pick "auth.AuthService"                            # Pick a module by ID
   tskb pick "jsxRuntime"                                  # Pick a term by ID
-  tskb search "auth"                                      # Fuzzy search across entire graph
-  tskb search "build command"                             # Multi-word search
+  tskb search "how does a login work?"                    # Search by question, keywords or name
+  tskb search "auth" --type doc --limit 5                 # One kind of node, first 5 results
+  tskb search -- --watch                                  # A query that starts with a dash goes after --
   tskb context "tskb.cli"                                 # Get full context for an area (depth 1)
   tskb context "tskb.cli" --depth 2                       # Deeper traversal with docs
   tskb docs                                               # List all docs sorted by priority
@@ -43,8 +45,8 @@ Examples:
   tskb flows "login"                                      # Search flows by query
   tskb registry                                           # Overview of registered nodes (counts + samples)
   tskb registry --type=term                               # List all Terms
-  tskb registry "session"                                 # Fuzzy across folders/modules/exports/files/externals/terms
-  tskb registry "session" --type=term                     # Fuzzy search scoped to one kind
+  tskb registry "session"                                 # Search folders/modules/exports/files/externals/terms
+  tskb registry "session" --type=term                     # Search one kind
 
   # Explore — open an interactive visual graph explorer in the browser
   tskb explore                                            # Serve at http://localhost:4442
@@ -54,9 +56,7 @@ Examples:
   tskb explore --export ./docs/explorer                   # Export to custom path`;
 }
 
-/**
- * Print help text and exit
- */
+/** Prints the help as an error, for a call without a command. */
 export function printHelpAndExit(): never {
   console.error(getHelpText());
   process.exit(1);

@@ -118,6 +118,26 @@ declare global {
         type: typeof import("packages/tskb/src/cli/utils/logger.js");
       }>;
 
+      "cli.utils.limit": Module<{
+        desc: "Reads the `--limit` option.";
+        type: typeof import("packages/tskb/src/cli/utils/limit.js");
+      }>;
+
+      "cli.utils.search-results": Module<{
+        desc: "The parts of a search answer that every search command shows the same way.";
+        type: typeof import("packages/tskb/src/cli/utils/search-results.js");
+      }>;
+
+      "cli.utils.priority": Module<{
+        desc: "The order docs and flows are listed in.";
+        type: typeof import("packages/tskb/src/cli/utils/priority.js");
+      }>;
+
+      "cli.utils.not-found": Module<{
+        desc: "The answer for an ID or path that matches no node, with close names to try.";
+        type: typeof import("packages/tskb/src/cli/utils/not-found.js");
+      }>;
+
       "cli.utils.resolve-node": Module<{
         desc: "Resolves an identifier (ID or path) to a graph node and helps walk its edges.";
         type: typeof import("packages/tskb/src/cli/utils/resolve-node.js");
@@ -174,7 +194,7 @@ declare global {
     interface Terms {
       globPattern: Term<"A file-matching pattern like `**/*.tskb.tsx`. Used to pick which doc files to build.">;
       tskbOutputDir: Term<"The `.tskb/` folder, which holds the build output.">;
-      searchResult: Term<"A match returned by `tskb search`. A node plus a score from 0 to 1; higher means a better match.">;
+      searchResult: Term<"A match returned by `tskb search`. A node, a score from 0 to 1 that can be compared between queries, and the query words that were found in it.">;
       resolvedVia: Term<"How `resolveNode` found a match: by exact ID, by path, or by walking up to the nearest parent folder.">;
     }
   }
@@ -197,6 +217,11 @@ const SkillGenModule = ref as tskb.Modules["cli.utils.skill-generator"];
 const CopilotGenModule = ref as tskb.Modules["cli.utils.copilot-instructions"];
 const GraphFinderModule = ref as tskb.Modules["cli.utils.graph-finder"];
 const GraphLoaderModule = ref as tskb.Modules["cli.utils.graph-loader"];
+const LimitModule = ref as tskb.Modules["cli.utils.limit"];
+const NotFoundModule = ref as tskb.Modules["cli.utils.not-found"];
+const PriorityModule = ref as tskb.Modules["cli.utils.priority"];
+const SearchGraphExport = ref as tskb.Exports["core.search.searchGraph"];
+const SearchResultsModule = ref as tskb.Modules["cli.utils.search-results"];
 const LoggerModule = ref as tskb.Modules["cli.utils.logger"];
 const LogModule = ref as tskb.Modules["log"];
 const ResolveNodeModule = ref as tskb.Modules["cli.utils.resolve-node"];
@@ -220,7 +245,8 @@ export default (
       <Li>{BuildModule} runs the full build pipeline.</Li>
       <Li>
         {SearchModule}, {PickModule}, {ContextModule}, {LsModule}, {DocsModule}, {FlowsModule} and{" "}
-        {RegistryCommandModule} answer questions about a built graph and change nothing.
+        {RegistryCommandModule} answer questions about a built graph and change nothing. All of them
+        that take a search query rank with {SearchGraphExport}.
       </Li>
       <Li>{ExploreCommandModule} opens the graph in the browser.</Li>
     </List>
@@ -232,11 +258,13 @@ export default (
       <Li>
         <strong>Graph access</strong> — {GraphFinderModule} finds the graph on disk,{" "}
         {GraphLoaderModule} loads only the node types a command asks for, and {ResolveNodeModule}{" "}
-        turns an ID or a path into a node.
+        turns an ID or a path into a node. When there is no such node, {NotFoundModule} suggests
+        close names.
       </Li>
       <Li>
         <strong>Output</strong> — {LoggerModule} prints command results. It is not the logger; that
-        is {LogModule}.
+        is {LogModule}. {SearchResultsModule}, {LimitModule} and {PriorityModule} keep the search
+        and list commands alike.
       </Li>
       <Li>
         <strong>Doc generation</strong> — {ContentBuilderModule} is the shared source of skill and

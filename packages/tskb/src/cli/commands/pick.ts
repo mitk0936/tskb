@@ -2,6 +2,7 @@ import path from "node:path";
 import type { KnowledgeGraph, AnyNode } from "../../core/graph/types.js";
 import { loadGraph } from "../utils/graph-loader.js";
 import { jsonOut, plainOut } from "../utils/logger.js";
+import { nodeNotFound } from "../utils/not-found.js";
 import { createLogger } from "../../log/index.js";
 import {
   resolveNode,
@@ -583,18 +584,7 @@ export async function pick(
   const resolved = resolveNode(graph, identifier);
 
   if (!resolved) {
-    console.log(
-      JSON.stringify(
-        {
-          error: "Node not found in graph",
-          identifier,
-          suggestion:
-            "Use a valid node ID (folder, module, export, file, term, doc) or a filesystem path. Run `tskb ls` to see available folders.",
-        },
-        null,
-        2
-      )
-    );
+    jsonOut(nodeNotFound(graph, identifier), false);
     process.exit(1);
   }
 

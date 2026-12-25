@@ -14,18 +14,20 @@ function tempDir(): string {
   return d;
 }
 
+const emptyNodes = {
+  folders: [],
+  modules: [],
+  exports: [],
+  terms: [],
+  files: [],
+  externals: [],
+  flows: [],
+  docs: [],
+};
+
 const emptyGraph = {
   metadata: { projectName: "t", generatedAt: "now" },
-  nodes: {
-    folders: [],
-    modules: [],
-    exports: [],
-    terms: [],
-    files: [],
-    externals: [],
-    flows: [],
-    docs: [],
-  },
+  nodes: emptyNodes,
   edges: [],
 } as never;
 
@@ -38,6 +40,13 @@ describe("writeSplitGraph", () => {
     for (const f of files) {
       expect(fs.statSync(path.join(graphDir, f)).mtimeMs).toBeLessThanOrEqual(metaMtime);
     }
+  });
+
+  it("writes only the graph itself, one file per node type", () => {
+    const graphDir = writeSplitGraph(emptyGraph, tempDir());
+    expect(fs.readdirSync(graphDir).sort()).toEqual(
+      [...Object.keys(emptyNodes), "edges", "meta"].map((name) => `${name}.json`).sort()
+    );
   });
 
   it("leaves no .tmp files behind", () => {
