@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.1](https://github.com/mitk0936/tskb/compare/omkit-v0.13.0...omkit-v0.13.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **omkit:** start oms in their own folder over MCP, and fix the init sample ([#91](https://github.com/mitk0936/tskb/issues/91)) ([5e39bb7](https://github.com/mitk0936/tskb/commit/5e39bb7a3cef32462977c7be777b2c7985b8712f))
+
 ## [0.13.0](https://github.com/mitk0936/tskb/compare/omkit-v0.12.0...omkit-v0.13.0) (2026-12-25)
 
 
