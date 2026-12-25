@@ -16,6 +16,10 @@ declare global {
         desc: "Battery: react to file changes as an action.";
         type: typeof import("packages/omkit/src/actions/index.js").watch;
       }>;
+      "omkit.watchDir": Export<{
+        desc: "Battery: note every file made, changed or deleted in a folder, through the folder being wiped and made again.";
+        type: typeof import("packages/omkit/src/actions/index.js").watchDir;
+      }>;
       "omkit.healthcheck": Export<{
         desc: "Battery: wait until a service reports healthy before moving on.";
         type: typeof import("packages/omkit/src/actions/index.js").healthcheck;
@@ -50,6 +54,7 @@ const CapabilityTerm = ref as tskb.Terms["capability"];
 
 const Command = ref as tskb.Exports["omkit.command"];
 const Watch = ref as tskb.Exports["omkit.watch"];
+const WatchDir = ref as tskb.Exports["omkit.watchDir"];
 const Healthcheck = ref as tskb.Exports["omkit.healthcheck"];
 const PortFree = ref as tskb.Exports["omkit.portFree"];
 const PollUntil = ref as tskb.Exports["omkit.pollUntil"];
@@ -93,6 +98,28 @@ export default (
       keeps growing. {TailLog} therefore also checks the file size on a timer (its{" "}
       <code>pollMs</code> option). Do not remove that fallback to save work: the regression tests
       with a separate writer process fail without it.
+    </P>
+    <P>
+      {TailLog} and {Watch} watch the file's folder, so they can start before the program that
+      writes the file has ever run. When the folder is missing too, they wait for it and log{" "}
+      <code>waiting for folder …</code>, so a mistyped path shows up in the log instead of as
+      silence. They do not create it: a folder that belongs to another program is that program's to
+      make, and creating it would hide the typo.
+    </P>
+    <P>
+      They wait in the same way when the folder is deleted or renamed while they follow the file,
+      and then watch the new one. {WatchDir} does so too, also when the folders above it go. A
+      watcher does not do that by itself: it stays on the folder that is gone. On Windows it then
+      repeats one event without end, or fails on older Node versions, so close it at the first sign
+      of that.
+    </P>
+    <P>
+      {TailLog} also has to notice that the file is another one, or it would go on reading at its
+      old position and lose the start of the new file; {WatchDir} has to notice the same of its
+      folder. Size does not tell, as a new file can be longer than the old one. The file's id does,
+      but not alone: Linux often gives the id of a deleted file to the next one. So once an event
+      says that something was made, deleted or renamed there, the creation time has to match as
+      well. The creation time alone will not do either: Windows gives a new file the one of the old.
     </P>
 
     <P>
