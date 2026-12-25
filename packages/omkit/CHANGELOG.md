@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.0](https://github.com/mitk0936/tskb/compare/omkit-v0.11.0...omkit-v0.12.0) (2026-12-25)
+
+
+### Features
+
+* **report:** draw the map's parts as the patterns they play ([#83](https://github.com/mitk0936/tskb/issues/83)) ([76662f2](https://github.com/mitk0936/tskb/commit/76662f229d3ad4e82877e6b5e9f9f9a476faeec2))
+
 ## [0.11.0](https://github.com/mitk0936/tskb/compare/omkit-v0.10.0...omkit-v0.11.0) (2026-12-25)
 
 
