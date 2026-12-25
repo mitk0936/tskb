@@ -443,6 +443,18 @@ describe("report.html", () => {
       ).toEqual({ callee: "buildDocs", bind: "built" });
     });
 
+    test("is the action's own name whatever characters that name has", async () => {
+      for (const binding of ["$build", "build$", "$", "_build", "строеж"]) {
+        expect(await callOn("task({ dir })", { binding })).toEqual({ callee: binding, bind: "" });
+      }
+      // the name whole, not the end of a longer one
+      const def = 'const my$build = action("x");';
+      expect(await callOn("task({ dir })", { binding: "$build", def })).toEqual({
+        callee: "task",
+        bind: "",
+      });
+    });
+
     test("stays as written for an action a function made: that function is not what was called", async () => {
       const def = "function makeTask(id: string) {\n  return action(id).run(async () => {});\n}";
       expect(await callOn("await first();", { binding: "makeTask", def })).toEqual({

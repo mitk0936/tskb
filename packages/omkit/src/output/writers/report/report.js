@@ -5961,9 +5961,9 @@
       const c = name && codeOf(n.v.definedAt);
       if (!c) return false;
       const def = c.text.split("\n").slice(c.from - c.start, c.to - c.start + 1);
-      return new RegExp(`\\b${name.replace(/\$/g, "\\$&")}\\s*(?::[^=]+)?=\\s*action\\b`).test(
-        def.join("\n")
-      );
+      return new RegExp(
+        `(?<![\\w$])${name.replace(/[^\w]/g, "\\$&")}\\s*(?::[^=]+)?=\\s*action\\b`
+      ).test(def.join("\n"));
     }
     /** The popover's tabs for `n`: what it is (prompt, source), then what went in and came out. */
     function codeTabs(n) {
