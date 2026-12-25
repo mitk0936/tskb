@@ -1,9 +1,9 @@
-import { AsyncResource } from "node:async_hooks";
-import { watch as fsWatch } from "node:fs";
 import { open, stat } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { action } from "../core/action.ts";
+import { isSameEntry, type EntryId } from "../system/fs/entryId.ts";
+import { watchFolder } from "../system/fs/watchFolder.ts";
 import { pathTag } from "./tags.ts";
 
 export interface TailLogOptions {
@@ -30,9 +30,11 @@ export interface TailLogOptions {
 /**
  * Tails a (possibly not-yet-existing) text file and streams each appended line
  * into the run's log — like `proc` streams a child's stdout, but for a file some
- * *other* process writes. Tracks a byte offset and reads only the delta, buffering
- * a partial trailing line until its newline; a shrink is treated as truncation
- * (offset resets). Daemon: runs until torn down, then flushes any partial line.
+ * *other* process writes. A missing folder is waited for too, at the start or after it
+ * was deleted, and the log says so. Tracks a byte offset and reads only the delta,
+ * buffering a partial trailing line until its newline. Starts from the top again when the
+ * file shrinks (truncation), is deleted, or is replaced by another. Daemon: runs until
+ * torn down, then flushes any partial line.
  */
 export const tailLog = action("tailLog")
   .describe({
@@ -53,6 +55,8 @@ export const tailLog = action("tailLog")
     } = opts;
     const diag = diagnostics ? (msg: string): void => console.log(`[diag] ${msg}`) : undefined;
 
+    let known: EntryId | undefined; // the file `pos` is about; another may take its path
+    let hinted = false; // an event since the last look told of a file made, deleted or renamed
     let pos = 0; // bytes consumed so far
     let pending = ""; // partial trailing line, buffered until its newline
     let decoder = new StringDecoder(encoding);
@@ -67,22 +71,54 @@ export const tailLog = action("tailLog")
       }
     };
 
-    const readDelta = async (): Promise<void> => {
-      let size: number;
+    /** Log a trailing line that never got its newline. */
+    const flush = (): void => {
+      const rest = pending.replace(/\r$/, "");
+      pending = "";
+      if (rest) console.log(rest);
+    };
+
+    /** Read from the top next, dropping stale buffers. */
+    const restart = (): void => {
+      pos = 0;
+      pending = "";
+      decoder = new StringDecoder(encoding);
+    };
+
+    /** The file's size, having restarted when it is not the file read so far. */
+    const sizeNow = async (): Promise<number | undefined> => {
+      const wasHinted = hinted;
+      hinted = false;
       try {
-        size = (await stat(file)).size;
+        const stats = await stat(file, { bigint: true });
+        if (known && !isSameEntry(known, stats, wasHinted)) {
+          diag?.(`replaced by another file at pos=${pos}, restarting from 0`);
+          flush();
+          restart();
+          known = undefined;
+        }
+        known ??= stats;
+        return Number(stats.size);
       } catch (err) {
-        diag?.(`stat failed: ${(err as NodeJS.ErrnoException).code ?? err}`);
-        return; // missing/unreadable — wait for the next event
+        const { code } = err as NodeJS.ErrnoException;
+        diag?.(`stat failed: ${code ?? err}`);
+        if (code === "ENOENT") {
+          flush();
+          restart(); // what appears here next is a new file, however long
+          known = undefined;
+        }
+        return undefined;
       }
+    };
+
+    const readDelta = async (): Promise<void> => {
+      const size = await sizeNow();
+      if (size === undefined) return; // missing/unreadable — wait for the next event
       if (size !== pos) diag?.(`read size=${size} pos=${pos}`); // quiet on idle poll ticks
 
       if (size < pos) {
-        // Truncation/rotation: restart from the top, drop stale buffers.
         diag?.(`truncated ${pos} -> ${size}, restarting from 0`);
-        pos = 0;
-        pending = "";
-        decoder = new StringDecoder(encoding);
+        restart();
       }
       if (size <= pos) return;
 
@@ -140,47 +176,42 @@ export const tailLog = action("tailLog")
       }, debounceMs);
     };
 
-    try {
-      pos = fromStart ? 0 : (await stat(file)).size;
-    } catch {
-      pos = 0;
+    if (!fromStart) {
+      try {
+        const stats = await stat(file, { bigint: true });
+        pos = Number(stats.size);
+        known = stats;
+      } catch {
+        pos = 0;
+      }
     }
 
     console.log(`tailing ${file}${fromStart ? " (from start)" : ""}`);
     diag?.(`watching dir=${dir} name=${name} startPos=${pos}`);
-    if (fromStart) pump();
     // Fallback for missed notifications. Goes through the serialized pump and reads are
     // offset-based, so a tick racing a watch-triggered read can't overlap or duplicate it.
     const poll = pollMs > 0 ? setInterval(pump, pollMs) : undefined;
-
-    const watcher = fsWatch(dir, (event, filename) => {
-      const accepted = filename === null || filename === name;
-      diag?.(`watch ${event} filename=${filename} ${accepted ? "accepted" : "ignored"}`);
-      if (accepted) schedule();
-    });
-    if (diag) {
-      // Observe only: rethrow so a watcher error stays as loud as it is without a listener.
-      watcher.on("error", (err) => {
-        diag(`watcher error: ${err.message}`);
-        throw err;
-      });
+    try {
+      await watchFolder(
+        dir,
+        (event, filename) => {
+          const accepted = filename === null || filename === name;
+          diag?.(`watch ${event} filename=${filename} ${accepted ? "accepted" : "ignored"}`);
+          if (!accepted) return;
+          if (event === "rename") hinted = true;
+          schedule();
+        },
+        {
+          signal,
+          onMissing: () => console.log(`waiting for folder ${dir}`),
+          onWatching: pump, // also the first read, with `fromStart`
+        }
+      );
+    } finally {
+      diag?.(`stop: pos=${pos} pendingChars=${pending.length}`);
+      stopped = true;
+      if (timer) clearTimeout(timer);
+      if (poll) clearInterval(poll);
+      flush();
     }
-
-    return new Promise<void>((resolveRun) => {
-      // Bound to this action's async context: the abort listener otherwise runs in the
-      // canceller's, and the flushed partial line would be attributed to that node instead.
-      const stop = AsyncResource.bind((): void => {
-        diag?.(`stop: aborted, pos=${pos} pendingChars=${pending.length}`);
-        stopped = true;
-        if (timer) clearTimeout(timer);
-        if (poll) clearInterval(poll);
-        watcher.close();
-        const tail = pending.replace(/\r$/, "");
-        pending = "";
-        if (tail) console.log(tail);
-        resolveRun();
-      });
-      if (signal.aborted) stop();
-      else signal.addEventListener("abort", stop, { once: true });
-    });
   });

@@ -1,7 +1,8 @@
-import { watch as fsWatch, type Stats } from "node:fs";
+import type { Stats } from "node:fs";
 import { stat } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
 import { action } from "../core/action.ts";
+import { watchFolder } from "../system/fs/watchFolder.ts";
 import { pathTag } from "./tags.ts";
 
 export interface FileEvent {
@@ -28,13 +29,14 @@ export interface WatchOptions {
  * Watches a single file that may not exist yet, firing callbacks on its
  * transitions. Watches the parent directory and filters by name (so a missing
  * file can be awaited), re-`stat`ing on each event to diff against last state.
+ * A missing folder is waited for too, at the start or after it was deleted.
  * Daemon: runs until the run's signal aborts, then closes the watcher.
  */
 export const watch = action("watch")
   .describe({
     summary: "Keeps an eye on one file, and notes when it appears, changes or goes away.",
   })
-  .run(({ signal, tag }, target: string, opts: WatchOptions = {}) => {
+  .run(async ({ signal, tag }, target: string, opts: WatchOptions = {}) => {
     tag(pathTag(target)); // which file, so two watches read apart in the report
     const { onMissing, onCreate, onUpdate, onDelete, debounceMs = 50 } = opts;
 
@@ -81,19 +83,28 @@ export const watch = action("watch")
       timer = setTimeout(() => void recheck(false), debounceMs);
     };
 
-    const watcher = fsWatch(dir, (_event, filename) => {
-      if (filename === null || filename === name) schedule();
-    });
+    let isInitial = true;
+    const look = (): void => {
+      void recheck(isInitial);
+      isInitial = false;
+    };
 
-    void recheck(true); // report the initial state
-
-    return new Promise<void>((resolveRun) => {
-      const stop = (): void => {
-        if (timer) clearTimeout(timer);
-        watcher.close();
-        resolveRun();
-      };
-      if (signal.aborted) stop();
-      else signal.addEventListener("abort", stop, { once: true });
-    });
+    try {
+      await watchFolder(
+        dir,
+        (_event, filename) => {
+          if (filename === null || filename === name) schedule();
+        },
+        {
+          signal,
+          onMissing: () => {
+            console.log(`waiting for folder ${dir}`);
+            look(); // the file is missing with it
+          },
+          onWatching: look,
+        }
+      );
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
   });
