@@ -152,7 +152,7 @@ The report's **Map** tab also lists "card declined" under **Not proven in this r
 **In your own project**
 
 - **Keep omkit in a folder of its own**, such as `om/`, next to your code. `omkit init` sets it up so that imports resolve from the folder above.
-- **Find your project from the om's own file**, as `root` does above. A relative `cwd` depends on who starts the om: `omkit run` starts it in its file's folder, the MCP server in the folder of `tsconfig.omkit.json`.
+- **An om starts in the folder its file is in**, from the terminal and over MCP, so relative paths start there. `root` above says the same thing in a way that also works if you run the file yourself, with `npx tsx`.
 - **If your project is CommonJS**, leave its `package.json` alone and add `om/package.json` with `{ "type": "module" }`.
 - **Run `npx omkit` with no arguments** for an interactive shell: pick an om, run it, watch it, run it again.
 

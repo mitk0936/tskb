@@ -15,9 +15,14 @@ const fixtures = path.join(here, "../../fixtures/registrations");
 // Runs land in `<root>/logs`, so give them a throwaway root rather than the repo.
 const workdir = fs.mkdtempSync(path.join(os.tmpdir(), "omkit-mcp-run-"));
 
-const fixtureFiles = ["oms/exposed.ts", "oms/hidden.ts", "oms/settles.ts", "oms/fails.ts"].map(
-  (f) => path.join(fixtures, f)
-);
+const fixtureFiles = [
+  "oms/exposed.ts",
+  "oms/hidden.ts",
+  "oms/settles.ts",
+  "oms/fails.ts",
+  "oms/where.ts",
+  "actions/where-action.ts",
+].map((f) => path.join(fixtures, f));
 
 /**
  * A real client with only `discoverRegistrations` overridden: the set comes from a real
@@ -95,6 +100,22 @@ describe("run_om", () => {
     expect(fs.realpathSync(folder).startsWith(fs.realpathSync(path.join(workdir, "logs")))).toBe(
       true
     );
+  }, 60_000);
+
+  test("an om starts in its own file's folder, as it does from a terminal", async () => {
+    open = await connect();
+    const result = await open.callTool({ name: "run_om", arguments: { name: "where" } });
+    const { value } = result.structuredContent as { value: string };
+    // Not the server's root: a relative path in an om would then mean one folder to the person
+    // who wrote it and another to the assistant that runs it.
+    expect(fs.realpathSync(value)).toBe(fs.realpathSync(path.join(fixtures, "oms")));
+  }, 60_000);
+
+  test("an action run on its own starts in the server's root, not inside omkit", async () => {
+    open = await connect();
+    const result = await open.callTool({ name: "run_om", arguments: { name: "whereAction" } });
+    const { value } = result.structuredContent as { value: string };
+    expect(fs.realpathSync(value)).toBe(fs.realpathSync(workdir));
   }, 60_000);
 
   test("a failing om reports ok:false with its failures, not a thrown error", async () => {

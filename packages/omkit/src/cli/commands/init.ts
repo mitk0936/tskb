@@ -20,9 +20,9 @@ const DEV_OM = `import { om } from "omkit";
 import { command, healthcheck } from "omkit/actions";
 
 om("dev").run(async () => {
-  command("npm run dev", { cwd: "api" }).tag("api");
-  const up = await healthcheck({ url: "http://localhost:3000" }).result;
-  if (!up.ok) return;
+  // Paths start from this file's folder, so this is the api folder next to om/.
+  command("npm run dev", { cwd: "../../api" }).tag("api");
+  await healthcheck({ url: "http://localhost:3000" }).result; // waits until it really answers
   console.log("stack is up — press Ctrl+C to stop");
 });
 `;
