@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.0](https://github.com/mitk0936/tskb/compare/omkit-v0.10.0...omkit-v0.11.0) (2026-12-25)
+
+
+### Features
+
+* **report:** grey out steps that ran nothing, title steps by their action ([#81](https://github.com/mitk0936/tskb/issues/81)) ([3387bb7](https://github.com/mitk0936/tskb/commit/3387bb78db445b457b0746f891d12a93e6fd2250))
+
 ## [0.10.0](https://github.com/mitk0936/tskb/compare/omkit-v0.9.0...omkit-v0.10.0) (2026-12-24)
 
 
