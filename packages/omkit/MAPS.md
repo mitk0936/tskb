@@ -122,7 +122,37 @@ const payments = ShopMap.at("payment-provider", {
 
 **`Concept(label, { type?, desc?, meta? })`** is everything else. `type` is open-ended. Suggested values are `actor`, `storage`, `external`, `event`, `message` and `ui`; the default is `concept`.
 
-**Identity.** A code landmark is identified by the declaration it resolves to, and a concept by its label. Each is drawn once per boundary it is placed in. If two trajectory files declare the same function in the same boundary, it is one dot on the map. If their labels differ, the first is kept and the run prints a warning. Code that really runs in two places, such as a shared formatter, is placed in both boundaries and drawn in both.
+### Patterns
+
+A landmark that plays a classic pattern is drawn as one, so a reader knows what a part does before reading its label. omkit goes by the names you already use:
+
+| Pattern     | Recognised by                                                                                |
+| ----------- | -------------------------------------------------------------------------------------------- |
+| Guard       | a function starting with `is`, `has`, `can`, `should` or `contains`                          |
+| Subscriber  | a function starting with `handle` or `on`                                                    |
+| Publisher   | a function starting with `publish`, `emit`, `raise`, `notify` or `broadcast`                 |
+| Any of them | the last word of its name: `orderQueue`, `readCache`, `scheduleReconnect`, `class RestStore` |
+| Store       | a property or constant that holds a `Map`, a `Set`, an array or a `Record`                   |
+
+Anything else is a plain box. Say it yourself with `pattern`, which also corrects a name that misleads:
+
+```ts
+Code<typeof chargeCard>("Card charger", { pattern: "retry" }); // its name doesn't say so
+Code<OrderFilter["isOpen"]>("Open flag", { pattern: "plain" }); // a name that says it wrongly
+Concept("Orders to ship", { pattern: "queue" }); // concepts take one too
+```
+
+- **Data:** `store`, `database`, `cache`, `queue`.
+- **Messages:** `publisher`, `subscriber`, `router`.
+- **Flow control:** `guard`, `filter`, `mutex`, `barrier`, `timer`, `retry`.
+- **Structure:** `facade`, `factory`, `adapter`, `proxy`, `middleware`.
+- **None of them:** `plain`.
+
+A misspelled one is a compile error, and an error that lists them when the file runs.
+
+### Identity
+
+A code landmark is identified by the declaration it resolves to, and a concept by its label. Each is drawn once per boundary it is placed in. If two trajectory files declare the same function in the same boundary, it is one dot on the map. If their labels differ, the first is kept and the run prints a warning. Code that really runs in two places, such as a shared formatter, is placed in both boundaries and drawn in both.
 
 ## Trajectories
 
@@ -211,11 +241,11 @@ With the omkit project in `om/`, `import type { OrderService } from "api/src/ord
 
 ## What the run records
 
-| File          | What's added                                                                                                                                                                                                                                                                                                                                                            |
-| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `result.json` | `map`: the boundaries (`id`, `type`, `desc`, `meta`, `definedAt`, `parent`, `children`) and every landmark once (`id`, `label`, `kind`, `desc`, `placements`, and `code` for code). `trajectories`: each with its `paths` and their `steps` (`no`, `from`, `to`, `via`). `proofs`: `trajectory`, `path`, `ok`, the proof's node, where it was proven, and its evidence. |
-| `proofs.log`  | One line per proof: `✓ Checkout · card accepted · 5 steps · 2 records`.                                                                                                                                                                                                                                                                                                 |
-| `report.html` | A **Map** tab, and proof nodes in the timeline and the flow diagram.                                                                                                                                                                                                                                                                                                    |
+| File          | What's added                                                                                                                                                                                                                                                                                                                                                                       |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `result.json` | `map`: the boundaries (`id`, `type`, `desc`, `meta`, `definedAt`, `parent`, `children`) and every landmark once (`id`, `label`, `kind`, `pattern`, `desc`, `placements`, and `code` for code). `trajectories`: each with its `paths` and their `steps` (`no`, `from`, `to`, `via`). `proofs`: `trajectory`, `path`, `ok`, the proof's node, where it was proven, and its evidence. |
+| `proofs.log`  | One line per proof: `✓ Checkout · card accepted · 5 steps · 2 records`.                                                                                                                                                                                                                                                                                                            |
+| `report.html` | A **Map** tab, and proof nodes in the timeline and the flow diagram.                                                                                                                                                                                                                                                                                                               |
 
 **Finding the code.** When the run finishes, omkit reads each `Code<T>(…)` line without type-checking it. It follows `T` through imports, re-exports, barrels and package `exports`, and maps built `dist/` files back to `src/`. A resolved landmark gets an id from its qualified symbol plus a hash of its declaring file, such as `OrderService.place-1a2b3c4d`, which is stable across runs of one checkout. If a landmark has no `desc`, it takes the first sentence of the declaration's JSDoc. When a lookup fails, the landmark keeps its label and omkit prints `omkit: map code not resolved — <id>: <reason>`. The run is still written.
 
@@ -224,17 +254,21 @@ With the omkit project in `om/`, `import type { OrderService } from "api/src/ord
 The **Map** tab draws the whole map:
 
 - **Boundaries are platforms**, and a nested one is raised inside its parent. Hover a boundary's name to read its type, `desc` and `meta`; click it to light up what it holds.
-- **Colour means a path.** Boundaries and parts are neutral, so a colour on the map is always a path; pick one and the parts it passes through take its colour. With every path drawn, hover one to see its step numbers.
+- **Colour means a path.** Boundaries and parts are neutral, so a colour on the map is always a path; pick one and the parts it passes through take a tint of it. With every path drawn, hover one to see its step numbers.
 - **Code keeps the shape of the codebase.** Folders become areas and files become plates, each named on a sign raised above it: the more parts it holds, the bigger the sign. Each landmark shows what it is: `ƒ placeOrder()`, `class OrderService`, `OrderService.place()`, or a concept's type. Its `<>` button opens the declaration.
+- **A part looks like what it does.** Each [pattern](#patterns) has a shape of its own: a queue is a conveyor, a guard a yes-or-no sign, a cache a glass case with a bolt. Hover it to read which it is.
+- **A class is a base its members stand on**, with its name along the edge and, when the class plays a pattern, a small model of it at the corner.
+- **Only what you picked moves.** A packet walks the picked path, or the step you are on, and each part reacts as it arrives: the queue shifts along, the guard lights its answer. On a phone it plays once, then rests. Nothing moves when your system asks for reduced motion.
 - **Names never lie on top of each other.** From far off, one with no room is left out until you zoom in; hover a part or a sign to read its name.
 - **A concept's ⓘ** opens an info box instead: its type, `desc` and `meta` as a list, and the paths that pass through it (click one to pick it).
 - **The trajectory list** sits at the right of the map: each trajectory with its `desc`, and its paths beneath it. Each path shows its number and its status (✓ proven, ✗ failed, ○ not proven in this run). Clicking a path shows **only that path** on the map; clicking it again, or **All paths**, overlays every path. Paths this run didn't prove come last, greyed out in the list and on the map; you can still pick one to read its steps.
 - **The picked path** is below the map: its numbered steps, and the records that proved it.
-  - Hovering a step, in the panel or on the map, lights it up and shows what it goes **from** and **to**, each with its `desc`.
+  - Hovering a step, in the panel or on the map, lights it up and shows what it goes **from** and **to**, each with its `desc`. The signs of the folders and modules both ends live in stay lit with it.
+  - On the step you are on, click a card's name to go to that part on the map: the other end is often off the screen.
   - An assert or snapshot in a proof opens the node that recorded it.
 - **Walking a path.** The tab opens on the first path. **Start**, then **Next** (or the arrow keys), goes through it a step at a time, zoomed in on each step's two ends; **Back** returns, and the walk stops at both ends of the path. **Choose a path**, beside the arrows, shows every path to pick the next one from (on a phone, in the panel below the map, which opens if it was folded).
 
-The **Story** tab tells the same paths for readers who don't need the map: **Paths it proved**, above the run, opens each path as who hands what to whom, grouped by boundary, with its verdict stamped on it, and **On the map** jumps from there to this tab with that path picked.
+The **Story** tab tells the paths this run checked, for readers who don't need the map: **Paths it proved**, above the run, opens each path as who hands what to whom, grouped by boundary, with its verdict stamped on it, and **On the map** jumps from there to this tab with that path picked.
 
 ## Laying out the files
 

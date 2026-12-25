@@ -21,7 +21,12 @@ import { LiveRenderer } from "../output/LiveRenderer.ts";
 import { writeNodeLogs } from "../output/writers/NodeLogWriter.ts";
 import { writeRollup } from "../output/writers/RollupWriter.ts";
 import { writeResult } from "../output/writers/ResultWriter.ts";
-import { redactionBanners, reportTemplate, writeReport } from "../output/writers/ReportWriter.ts";
+import {
+  redactionBanners,
+  redactionWarnings,
+  reportTemplate,
+  writeReport,
+} from "../output/writers/ReportWriter.ts";
 import { nodeRecords, type NodeRecord } from "../output/writers/nodeRecord.ts";
 import { mapCodeFailure, withMapCode } from "../output/writers/mapCode.ts";
 import type {
@@ -748,7 +753,8 @@ export class ExecutionTree {
     parts.push(JSON.stringify(this.runMap() ?? null));
     parts.push(JSON.stringify(this.runFiles.summary()));
     for (const { file } of this.artifactStore.all()) parts.push(file);
-    parts.push(...redactionBanners(this.redactionSummary()));
+    const redactions = this.redactionSummary();
+    parts.push(...redactionBanners(redactions), ...redactionWarnings(redactions));
     const unrecorded = parts.join("\n");
     return this.redactor.forms().filter((f) => !unrecorded.includes(f.bytes.toString("utf8")));
   }
@@ -808,6 +814,7 @@ export class ExecutionTree {
       tags: own.tags,
       args: own.args,
       status: node.status,
+      ...(node.cached ? { cached: true as const } : {}),
       startedAt: node.startedAt,
       endedAt: node.endedAt,
       duration: node.duration,

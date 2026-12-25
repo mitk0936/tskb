@@ -22,6 +22,12 @@ beforeAll(() => {
       "  /** Stores the order row. */", // 4
       "  insert(): void {}", // 5
       "}",
+      "export class OrderBook {", // 7
+      "  readonly open = new Map<string, string>();", // 8
+      "  readonly shipped: readonly string[] | undefined;", // 9
+      "  readonly owner = new Date();", // 10
+      "  isOpen(): boolean { return true; }", // 11
+      "}",
     ].join("\n")
   );
   fs.writeFileSync(
@@ -32,6 +38,11 @@ beforeAll(() => {
       'const write = Code<typeof writeOrder>("Write order");', // 3
       'const insert = Code<OrderRepository["insert"]>("Store order", { desc: "Mine" });', // 4
       'const nothing = Code<Missing>("Nothing");', // 5
+      'import type { OrderBook } from "./app/orders.ts";', // 6
+      'const open = Code<OrderBook["open"]>("Open orders");', // 7
+      'const shipped = Code<OrderBook["shipped"]>("Shipped orders");', // 8
+      'const owner = Code<OrderBook["owner"]>("Owner");', // 9
+      'const check = Code<OrderBook["isOpen"]>("Still open?");', // 10
     ].join("\n")
   );
   fs.writeFileSync(
@@ -148,6 +159,40 @@ describe("withMapCode", () => {
     expect(warn).toHaveBeenCalledWith(
       `omkit: map landmark ${node.id} is labelled 'Write order' and 'Writes the order'; using 'Write order'`
     );
+  });
+
+  it("says what pattern each is, by its name or by what it holds", async () => {
+    const node = (label: string, line: number): MapNodeSpec =>
+      code(`code:${line}`, label, at("checkout.trajectory.ts", line));
+    const labels = ["Store order", "Open orders", "Shipped orders", "Owner", "Still open?"];
+    const nodes = [4, 7, 8, 9, 10].map((line, i) => node(labels[i]!, line));
+    const run = await withMapCode(runWith(nodes, []), vi.fn());
+    const said = Object.fromEntries(run.map!.nodes.map((n) => [n.label, n.pattern]));
+    expect(said).toEqual({
+      "Store order": undefined,
+      "Open orders": "store",
+      "Shipped orders": "store",
+      Owner: undefined,
+      "Still open?": "guard",
+    });
+    // the class a member stands on says one too; how it was found out is not recorded
+    expect(run.map!.nodes[0]!.code!.containerPattern).toBe("database");
+    expect(run.map!.nodes[1]!.code).not.toHaveProperty("containerPattern");
+    expect(run.map!.nodes[1]!.code).not.toHaveProperty("collection");
+  });
+
+  it("takes the pattern a landmark names over the one its code says, even from a later one", async () => {
+    const check = (id: string, pattern?: "plain" | "filter"): MapNodeSpec => ({
+      ...code(id, "Still open?", at("checkout.trajectory.ts", 10)),
+      ...(pattern ? { pattern } : {}),
+    });
+    const one = await withMapCode(runWith([check("code:a", "plain")], []), vi.fn());
+    expect(one.map!.nodes[0]!.pattern).toBe("plain");
+    const two = await withMapCode(
+      runWith([check("code:a"), check("code:b", "filter")], []),
+      vi.fn()
+    );
+    expect(two.map!.nodes.map((n) => n.pattern)).toEqual(["filter"]);
   });
 
   it("leaves concepts and unresolvable code as they are", async () => {

@@ -1,3 +1,5 @@
+import type { Pattern } from "./pattern.ts";
+
 /**
  * Evidence records and proofs — plain shapes shared by `core` (which makes records and stores
  * proofs) and `maps` (which proves trajectories with them). Kept in foundation so neither has
@@ -90,6 +92,8 @@ export interface NodeCode {
   readonly symbolKind: string;
   /** The class a member belongs to. */
   readonly container?: string;
+  /** The pattern the class's name says it is (`OrderFacade`); absent when it says none. */
+  readonly containerPattern?: Pattern;
   /** The first sentence of the declaration's JSDoc. */
   readonly doc?: string;
 }
@@ -121,6 +125,11 @@ export interface MapNodeSpec {
   readonly label: string;
   /** `"code"`, or the concept's type. */
   readonly kind: string;
+  /**
+   * The pattern it is drawn as: the one the landmark names, else, once the run finalizes, the one
+   * its code's name or type says. Absent when neither does.
+   */
+  readonly pattern?: Pattern;
   readonly desc?: string;
   readonly meta?: Readonly<Record<string, string>>;
   /** `file:line` of the `Code(...)` / `Concept(...)` call. */

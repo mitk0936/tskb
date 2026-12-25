@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "vitest";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { action, om } from "../../../../src/index.ts";
@@ -10,6 +10,11 @@ afterEach(() => {
   ExecutionTree.reset();
   process.exitCode = 0;
 });
+
+/** The first action of the last run, as `result.json` has it. */
+const recorded = (): { cached?: boolean } =>
+  JSON.parse(readFileSync(path.join(ExecutionTree.last!.folder.path(), "result.json"), "utf8")).root
+    .children[0];
 
 describe("call-to-run model", () => {
   test("calling an action launches it and returns the live activity", async () => {
@@ -66,6 +71,7 @@ describe("withCache on the handle", () => {
     });
     expect(runs).toBe(1);
     expect(r1).toBe("built");
+    expect(recorded().cached).toBeUndefined();
 
     // Second run: inputs unchanged → cache hit → body skipped, resolves undefined.
     let r2: unknown;
@@ -74,6 +80,8 @@ describe("withCache on the handle", () => {
     });
     expect(runs).toBe(1); // not re-run
     expect(r2).toBeUndefined(); // cache hit → resolves undefined
+    // the record says the body was skipped, so the report doesn't tell it as work done
+    expect(recorded().cached).toBe(true);
 
     rmSync(dir, { recursive: true, force: true });
   });

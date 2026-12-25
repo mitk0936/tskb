@@ -49,6 +49,11 @@ declare global {
         desc: "Writes the run as one self-contained web page when the run ends.";
         type: typeof import("packages/omkit/src/output/writers/ReportWriter.js");
       }>;
+
+      "omkit.output.writers.pattern": Module<{
+        desc: "Tells which classic pattern a piece of code plays (a queue, a guard, a cache), by its name or by what it holds.";
+        type: typeof import("packages/omkit/src/output/writers/pattern.js");
+      }>;
     }
 
     interface Exports {
@@ -98,6 +103,7 @@ const LiveRendererExport = ref as tskb.Exports["omkit.LiveRenderer"];
 const WriteNodeLogsExport = ref as tskb.Exports["omkit.writeNodeLogs"];
 const WriteRollupExport = ref as tskb.Exports["omkit.writeRollup"];
 const NodeRecordModule = ref as tskb.Modules["omkit.output.writers.node-record"];
+const PatternModule = ref as tskb.Modules["omkit.output.writers.pattern"];
 const WriteResultExport = ref as tskb.Exports["omkit.writeResult"];
 const WriteReportExport = ref as tskb.Exports["omkit.writeReport"];
 
@@ -157,6 +163,16 @@ export default (
       page paints a loader first and swaps it out once the data is parsed. It is a convenience over
       the record, not part of it: if it cannot be written, the run keeps its verdict, its exit code,
       and its other files.
+    </P>
+
+    <P>
+      On a run with a map, {PatternModule} says which classic pattern each piece of code on it
+      plays, and the page draws the part as that. Names are trusted, because a reader trusts them
+      too, and a landmark can name its own pattern when they mislead. How the parts look is kept
+      apart from the viewer, in a script and one block of the stylesheet that hold nothing else, so
+      the style can change without touching how the map is laid out or walked. Only the path a
+      reader picked is animated, on a layer over the map: anything moving inside the drawing would
+      have the browser paint all of it again for every frame.
     </P>
 
     <Flow

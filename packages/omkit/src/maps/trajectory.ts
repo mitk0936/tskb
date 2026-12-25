@@ -200,6 +200,7 @@ function nodesOf(used: readonly Placed[], site: string | undefined): MapNodeSpec
           id,
           label: l.label,
           kind: l.kind,
+          ...(l.pattern === undefined ? {} : { pattern: l.pattern }),
           ...(l.desc === undefined ? {} : { desc: l.desc }),
           ...(l.meta === undefined ? {} : { meta: l.meta }),
           ...(l.definedAt === undefined ? {} : { definedAt: l.definedAt }),

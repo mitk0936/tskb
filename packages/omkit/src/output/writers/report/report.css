@@ -187,7 +187,7 @@ button {
 .top .meta .sep {
   color: var(--text-3);
 }
-/* A redaction warning: a token masked by its format, or a binary holding a secret. */
+/* A secret is still in the run folder, in a binary file omkit does not change. */
 .top .redaction-banner {
   margin-top: 6px;
   padding: 4px 10px;
@@ -2643,6 +2643,17 @@ mark.cs-hit.cur {
 .err-sec-h.fold .twist.open svg {
   transform: rotate(90deg);
 }
+.err-sec.warning .err-sec-h > svg {
+  color: var(--cancel);
+}
+.err-warning {
+  margin-top: 4px;
+  padding: 6px 10px;
+  border-left: 3px solid var(--cancel);
+  border-radius: 4px;
+  background: rgba(245, 158, 11, 0.12);
+  max-width: 900px;
+}
 .err-sec.output .err-sec-h > svg {
   color: var(--text-3);
 }
@@ -2935,28 +2946,149 @@ mark.cs-hit.cur {
   opacity: 0.16;
   filter: blur(18px);
 }
-/* solids: a platform or a part is one `--tone`, lit from above and from the left */
+/* ── map shapes: the whole look of the map's parts; shapes.js has only their geometry ──
+   A part is one `--tone`, lit from above and from the left. What lights up in it as something
+   arrives is `--hue`, the path's colour: never red, amber or green, which mean failed, cancelled
+   and passed. Change a rule here and every shape follows; scripts/shapes.html shows them all. */
 .map-view {
   --tone: var(--part);
+  --hue: var(--accent);
 }
+/* its faces: the lit side, the top, and a side turned from the light */
 .map-wall {
   fill: color-mix(in oklab, var(--tone) 82%, #000);
 }
 .map-top {
   fill: color-mix(in oklab, var(--tone) 78%, #fff);
 }
+.ms-dark {
+  fill: color-mix(in oklab, var(--tone) 58%, #000);
+}
 .map-shade {
   pointer-events: none;
+}
+.ms-shade {
+  stop-color: #000;
 }
 .map-node .map-wall,
 .map-node .map-top {
   transition: fill 0.2s;
 }
-.map-band {
+/* marks on it: openings, light trim, and what is lit */
+.ms-ink {
+  fill: color-mix(in oklab, var(--part) 32%, #000);
+}
+.ms-light {
+  fill: color-mix(in oklab, var(--part) 45%, #fff);
+}
+.ms-lit {
+  fill: var(--hue);
+}
+.ms-on {
+  --tone: var(--hue);
+}
+/* a part of the picked path: a tint, so that what lights up in it still stands out */
+.on-path {
+  --tone: color-mix(in oklab, var(--hue) 34%, var(--part));
+}
+.ms-held {
+  --tone: color-mix(in oklab, var(--hue) 45%, var(--part));
+}
+.ms-glyph {
+  fill: #fff;
+  font-family: var(--sans);
+  font-weight: 800;
+  text-anchor: middle;
+}
+.ms-glyph.dark {
+  fill: color-mix(in oklab, var(--part) 32%, #000);
+}
+/* lines on it, and rings that light */
+.map-band,
+.ms-line {
   fill: none;
   stroke: color-mix(in oklab, var(--tone) 70%, #fff);
   stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
+.ms-glow {
+  fill: none;
+  stroke: var(--hue);
+  stroke-width: 2.8;
+  stroke-linecap: round;
+}
+/* round bars: a padlock's bow, a clock's hands, a barrier (each as thick as its shape says) */
+.ms-rod {
+  fill: none;
+  stroke: color-mix(in oklab, var(--tone) 78%, #fff);
+  stroke-linejoin: round;
+}
+.ms-rod.back {
+  stroke: color-mix(in oklab, var(--tone) 58%, #000);
+}
+.ms-rod.ink {
+  stroke: color-mix(in oklab, var(--part) 28%, #000);
+}
+.ms-rod.light {
+  stroke: color-mix(in oklab, var(--part) 45%, #fff);
+}
+.ms-rod.lit {
+  stroke: var(--hue);
+}
+/* see-through: a glass case, and a building that isn't yours */
+.ms-glass {
+  fill: light-dark(
+    color-mix(in oklab, var(--part) 26%, transparent),
+    color-mix(in oklab, var(--part) 15%, transparent)
+  );
+  stroke: light-dark(
+    color-mix(in oklab, var(--part) 90%, #000),
+    color-mix(in oklab, var(--part) 55%, #fff)
+  );
+  stroke-width: 1.4;
+  stroke-linejoin: round;
+}
+.ms-dash {
+  fill: color-mix(in oklab, var(--part) 22%, transparent);
+  stroke: light-dark(var(--part), color-mix(in oklab, var(--part) 75%, #fff));
+  stroke-width: 1.5;
+  stroke-dasharray: 4 3;
+}
+/* the layer what moves is on, over the map and under its cards: see mapPlay in report.js. It and
+   the map are boxed off from each other, so a change in one never has the other painted again */
+.map-view > svg {
+  will-change: transform;
+  contain: strict;
+}
+.map-play {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+.map-view .map-play svg {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: hidden;
+  contain: strict;
+}
+.map-view .map-play-part {
+  --tone: color-mix(in oklab, var(--hue) 34%, var(--part));
+}
+/* it grows as the map shrinks, as the lines do */
+.map-view .map-play-packet {
+  --size: calc(1px * var(--grow, 1));
+  width: calc(40 * var(--size));
+  height: calc(40 * var(--size));
+  margin: calc(-28 * var(--size)) 0 0 calc(-20 * var(--size));
+  opacity: 0;
+}
+/* ── end of map shapes ── */
 .map-plat {
   --tone: var(--slab);
 }
@@ -3060,10 +3192,28 @@ mark.cs-hit.cur {
   stroke-linejoin: round;
   pointer-events: none;
 }
-.map-member {
-  stroke: var(--text-3);
-  stroke-width: 1.4;
-  stroke-dasharray: 2 3;
+/* what a class's members stand on, with its name along the front and a model of its pattern */
+.map-base .map-top {
+  fill: color-mix(in oklab, var(--slab-line) 24%, var(--slab-plate));
+  stroke: var(--slab-line);
+  stroke-width: 1;
+}
+.map-base .map-wall {
+  fill: color-mix(in oklab, var(--slab-line) 72%, var(--slab-plate));
+}
+.map-base-name {
+  fill: var(--text-2);
+  font: 600 22px var(--mono);
+}
+.map-emblem {
+  --tone: color-mix(in oklab, var(--part) 60%, var(--slab-line));
+}
+.map-emblem .map-wall {
+  fill: color-mix(in oklab, var(--tone) 82%, #000);
+}
+.map-emblem .map-top {
+  fill: color-mix(in oklab, var(--tone) 78%, #fff);
+  stroke: none;
 }
 .map-node {
   cursor: pointer;
@@ -3124,7 +3274,7 @@ mark.cs-hit.cur {
 .map-traj.broken .map-edge {
   stroke-dasharray: 9 8;
 }
-/* beads running along a picked or hovered path show which way it goes */
+/* beads running along a hovered path show which way it goes; a picked one has the packet */
 .map-flow {
   display: none;
   fill: none;
@@ -3135,8 +3285,7 @@ mark.cs-hit.cur {
   animation: map-dash 1.1s linear infinite;
   pointer-events: none;
 }
-.map-traj.over .map-flow,
-.map-traj.focused .map-flow {
+.map-traj.over .map-flow {
   display: inline;
 }
 @keyframes map-dash {
@@ -3197,8 +3346,9 @@ mark.cs-hit.cur {
   transition: opacity 0.15s;
 }
 .hop-hover .map-node:not(.hop-end),
-.hop-hover .map-sign,
-.hop-hover .map-pole,
+.hop-hover .map-sign:not(.hop-sign),
+.hop-hover .map-emblem,
+.hop-hover .map-pole:not(.hop-sign),
 .hop-hover .map-hop:not(.on) {
   opacity: 0.15;
 }
@@ -3207,6 +3357,15 @@ mark.cs-hit.cur {
 }
 .map-hop.on .map-edge {
   stroke-width: calc(4.2px * var(--grow, 1));
+}
+/* …and the folders and modules they live in, edged in the step's colour */
+.map-sign.hop-sign .map-sign-face,
+.map-plate.hop-sign path {
+  stroke: var(--step);
+  stroke-width: 2.5;
+}
+.map-pole.hop-sign {
+  --post: var(--step);
 }
 /* …each with a card saying what it is, in place of its small label */
 .hop-hover .map-node.hop-end {
@@ -3276,6 +3435,39 @@ mark.cs-hit.cur {
   font-weight: 700;
   line-height: 1.25;
   overflow-wrap: anywhere;
+}
+/* …which takes you to it: the step's other end is often off the screen */
+.map-end-go {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.map-end-go svg {
+  display: inline;
+  width: 14px;
+  height: 14px;
+  margin-left: 6px;
+  vertical-align: -1px;
+  color: var(--end);
+}
+.map-end-go:hover,
+.map-end-go:focus-visible {
+  color: var(--end);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+/* the map has moved under a mouse that hasn't: what is there now was not pointed at */
+.map-view.slid > svg > g {
+  pointer-events: none;
+}
+.map-node.found .map-ring {
+  stroke: var(--step);
+  stroke-width: 3;
 }
 .map-end-where {
   margin-top: 3px;

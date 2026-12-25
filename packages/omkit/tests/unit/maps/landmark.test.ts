@@ -69,6 +69,20 @@ describe("Concept", () => {
   });
 });
 
+describe("pattern", () => {
+  it("is kept on code and concepts alike, and absent when not given", () => {
+    expect(Code<typeof String>("Orders", { pattern: "queue" }).pattern).toBe("queue");
+    expect(Concept("Orders", { type: "storage", pattern: "cache" }).pattern).toBe("cache");
+    expect("pattern" in Concept("Orders")).toBe(false);
+  });
+
+  it("refuses one there is no shape for, and names those there are", () => {
+    expect(() => Code<typeof String>("Orders", { pattern: "quue" as never })).toThrow(
+      /'Orders': no pattern 'quue'.*queue.*plain/
+    );
+  });
+});
+
 describe("map.at", () => {
   it("places a group in a boundary", () => {
     const api = ShopMap.at("api", { place: Code<OrderService["place"]>("Place order") });
