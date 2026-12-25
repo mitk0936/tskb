@@ -30,7 +30,9 @@ export function format(e: LogEntry, tags?: readonly string[]): Rendered | null {
       persist: status === "failed",
     };
   }
-  if (e.level === "run") return { text: `· ${e.message}`, persist: true };
+  if (e.level === "run") {
+    return { text: `${e.source === "warning" ? "⚠" : "·"} ${e.message}`, persist: true };
+  }
   if (e.level === "error" && e.source === "error") {
     return { text: `✗ ${named(e.path, tags)} · ${firstLine(e.message)}`, persist: true };
   }

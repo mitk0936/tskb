@@ -37,6 +37,7 @@ import type {
   RedactionSummary,
   RunMap,
   RunView,
+  WarningView,
 } from "../output/writers/views.ts";
 import type {
   MapNodeSpec,
@@ -47,7 +48,7 @@ import type {
 } from "../foundation/evidence.ts";
 import { ActionRun, type NodeInit } from "./ActionRun.ts";
 import { procRegistry } from "../system/proc.ts";
-import { currentNode } from "./context.ts";
+import { currentNode, handlerOf } from "./context.ts";
 import { activeSupervisor } from "./interaction.ts";
 import type {
   DescribedArgs,
@@ -136,6 +137,8 @@ export class ExecutionTree {
   // instead and projected onto the root by `nodeView`.
   private rootArgs: readonly unknown[] = [];
   private readonly faults: Array<{ action: string; error: string }> = [];
+  /** Starts worth a look, one per line of code — see {@link checkCaller}. */
+  private readonly warnings = new Map<string, WarningView & { count: number }>();
   /** `redaction.strict` or `OMKIT_REDACT=strict`: a token-format hit fails the run. */
   private readonly strict: boolean;
   /** Plugins whose failure is already a fault — one each, however often they fail. */
@@ -313,7 +316,8 @@ export class ExecutionTree {
     if (this.phase !== "open") {
       throw new Error(`cannot launch ${spec.name}: the run is "${this.phase}", not "open"`);
     }
-    const parent = currentNode.getStore() ?? this.root;
+    const caller = currentNode.getStore();
+    const parent = caller ?? this.root;
     // An action's `secret()` args, before anything about this launch is recorded.
     const secrets = spec.meta?.secretPaths?.() ?? [];
     if (secrets.length > 0) void this.registerSecretArgs(secrets, spec.args[0]).catch(() => {});
@@ -344,6 +348,7 @@ export class ExecutionTree {
     // the action is defined, so `main` (and any parent) shows each child's script.
     const defined = spec.definedAt ? ` · defined ${spec.definedAt}` : "";
     this.append(parent, "child", "launch", `→ ${id} · ${this.logFile(nodePath)}${defined}`);
+    this.checkCaller(node, caller);
     for (const t of spec.tags) node.tag(t);
     // Arm the body now, but commit it on a microtask: this lets `withCache`/`tag` chained on
     // the returned handle (before the caller's first await) apply before the body starts.
@@ -356,6 +361,51 @@ export class ExecutionTree {
       void currentNode.run(node, () => node.commit()).then(() => settled.resolve());
     });
     return node;
+  }
+
+  /**
+   * Warn when `node` was started where the tree can't say who is waiting for it: with no caller,
+   * so it sits under `main` for want of a better place, or by a caller already marked ok.
+   *
+   * Starts that are late on purpose are left alone: by `main`, as a run stays up after its body
+   * returned, and by the caller's own `on(...)` handler. So are those of a caller that failed or
+   * was cancelled: what it had left to do was cut short, and its steps are cancelled with it.
+   */
+  private checkCaller(node: ActionRun, caller: ActionRun | undefined): void {
+    if (!caller) {
+      this.warn(
+        node,
+        this.root,
+        `omkit can't tell which step started "${node.name}", so it is listed under main and cancelling that step won't stop it. This happens when it is started by something made before the run, such as a shared queue.`
+      );
+    } else if (caller !== this.root && caller.status === "ok" && handlerOf.getStore() !== caller) {
+      this.warn(
+        node,
+        caller,
+        `"${node.name}" was started after the step that called it, "${caller.name}", had finished. Is an await missing there? If it is meant to run later, start it from an on(...) handler.`
+      );
+    }
+  }
+
+  /** Record a warning about `node` once per line of code, and log it the first time, on `log`. */
+  private warn(node: ActionRun, log: ActionRun, warning: string): void {
+    const site = node.calledAt;
+    const key = `${log === this.root}\0${site ?? node.name}`;
+    const seen = this.warnings.get(key);
+    if (seen) {
+      this.warnings.set(key, { ...seen, count: seen.count + 1 });
+      return;
+    }
+    this.warnings.set(key, { action: node.path, warning, ...(site ? { site } : {}), count: 1 });
+    this.append(log, "run", "warning", site ? `${warning} (${site})` : warning);
+  }
+
+  /** The warnings as `result.json` carries them: redacted, and a count only when it says more. */
+  private warningViews(): WarningView[] {
+    return [...this.warnings.values()].map(({ count, ...w }, i) => ({
+      ...this.once(`warning:${i}`, () => this.redactor.leaves(w, { where: "value" })),
+      ...(count > 1 ? { count } : {}),
+    }));
   }
 
   private append(node: ActionRun, level: string, source: string, message: string): void {
@@ -920,6 +970,7 @@ export class ExecutionTree {
       failures: this.faults.map((f, i) =>
         this.once(`fault:${i}`, () => this.redactor.leaves(f, { where: "failure" }))
       ),
+      ...(this.warnings.size > 0 ? { warnings: this.warningViews() } : {}),
       assertions: { passed: this.assertionsPassed, failed: this.assertionsFailed },
       startedAt: this.root.startedAt,
       endedAt: this.root.endedAt,

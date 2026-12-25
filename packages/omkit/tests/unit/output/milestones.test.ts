@@ -27,6 +27,14 @@ describe("format", () => {
     expect(r?.text).toBe("⚡ main/hc_1 [ready] · ping");
   });
 
+  test("a warning persists with a ⚠, apart from the run's own narration", () => {
+    expect(format(e("run", "warning", "is an await missing?"))).toEqual({
+      text: "⚠ is an await missing?",
+      persist: true,
+    });
+    expect(format(e("run", "run", "finished"))?.text).toBe("· finished");
+  });
+
   test("info/console entries are not milestones", () => {
     expect(format(e("info", "console", "hello"))).toBeNull();
   });
