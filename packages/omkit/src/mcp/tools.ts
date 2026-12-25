@@ -273,6 +273,10 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
    * same server cannot serve, and `get_run`'s resource links would point at nothing. The
    * client would default it to the project owning the tsconfig — the same directory in
    * practice — but "the server serves what it writes" should not rest on the two agreeing.
+   *
+   * The working directory is another matter. An om starts in its own file's folder, the
+   * client's default, so a relative path in it means the same here as from a terminal. An
+   * action has no om of its own and the host's folder is inside omkit, so it gets the root.
    */
   const launch = (entry: ToolEntry, args: Record<string, unknown>): LiveRun => {
     // An action cannot run standalone, so an action-backed tool forks omkit's shipped host
@@ -293,7 +297,8 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
     const folderName = isAction
       ? hostFolderName(entry.name, entry.file)
       : (entry.folderName ?? entry.name);
-    return ctx.runs.start(entry.name, folderName, ctx.client.run(file, { cwd: ctx.root, env }));
+    const session = ctx.client.run(file, { env, ...(isAction && { cwd: ctx.root }) });
+    return ctx.runs.start(entry.name, folderName, session);
   };
 
   server.registerTool(
