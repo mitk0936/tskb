@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.13.0](https://github.com/mitk0936/tskb/compare/omkit-v0.12.0...omkit-v0.13.0) (2026-12-25)
+
+
+### Features
+
+* **omkit:** warn of steps started after or without their caller ([#86](https://github.com/mitk0936/tskb/issues/86)) ([2182f8e](https://github.com/mitk0936/tskb/commit/2182f8ec89a425478ebd9375dd4bcc6a8b575dc6))
+
+
+### Bug Fixes
+
+* **omkit:** close Chrome when chromePage, drivePage or browser fails ([#88](https://github.com/mitk0936/tskb/issues/88)) ([0f07f6d](https://github.com/mitk0936/tskb/commit/0f07f6dd1d648c2fe3c6514eb03627c9f308cf75))
+* **omkit:** keep tailLog, watch and watchDir going when files are recreated ([#87](https://github.com/mitk0936/tskb/issues/87)) ([a867a84](https://github.com/mitk0936/tskb/commit/a867a8431f8ed2fd65ad66961c761eb5b2b92ff2))
+* **omkit:** run on(...) handlers as the step that subscribed ([#85](https://github.com/mitk0936/tskb/issues/85)) ([05a9a5c](https://github.com/mitk0936/tskb/commit/05a9a5c67c8cab157833fe7ecebb05c621999827))
+
 ## [0.12.0](https://github.com/mitk0936/tskb/compare/omkit-v0.11.0...omkit-v0.12.0) (2026-12-25)
 
 
