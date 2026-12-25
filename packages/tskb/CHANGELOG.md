@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.0](https://github.com/mitk0936/tskb/compare/tskb-v0.7.19...tskb-v0.8.0) (2026-12-25)
+
+
+### Features
+
+* **tskb:** rank search by meaning-bearing words, and read doc text ([#94](https://github.com/mitk0936/tskb/issues/94)) ([77de417](https://github.com/mitk0936/tskb/commit/77de4177fcea2edabe7251b274ee47e4c400f241))
+
 ## [0.7.19](https://github.com/mitk0936/tskb/compare/tskb-v0.7.18...tskb-v0.7.19) (2026-12-24)
 
 
