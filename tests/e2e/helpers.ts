@@ -3,7 +3,7 @@
  *
  * Provides CLI runners, paths, and a one-time graph build function.
  */
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import path from "node:path";
 import fs from "node:fs";
 
@@ -25,6 +25,16 @@ export function tskbIn(cwd: string, ...args: string[]): string {
 /** Run the tskb CLI in the fixture directory. */
 export function tskb(...args: string[]): string {
   return tskbIn(FIXTURE_DIR, ...args);
+}
+
+/** Run the tskb CLI in the fixture directory, whatever its exit code. */
+export function tskbRun(...args: string[]) {
+  const { status, stdout, stderr } = spawnSync("node", [TSKB_BIN, ...args], {
+    cwd: FIXTURE_DIR,
+    encoding: "utf-8",
+    timeout: 30_000,
+  });
+  return { status, stdout, stderr };
 }
 
 /** Read and reconstruct the KnowledgeGraph from the split .tskb/graph/ files. */

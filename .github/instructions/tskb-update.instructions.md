@@ -42,7 +42,7 @@ Before declaring new Terms, Externals, or Modules, see what already exists — r
 
 ```bash
 npx --no -- tskb registry --plain                          # overview: counts + samples per kind
-npx --no -- tskb registry "<concept>" --plain              # fuzzy across all registry kinds
+npx --no -- tskb registry "<concept>" --plain              # search all registry kinds
 npx --no -- tskb registry --type=term --plain              # all Terms (the area vocabularies)
 npx --no -- tskb registry --type=external --plain          # all Externals (npm packages, services)
 ```

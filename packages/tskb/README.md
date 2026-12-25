@@ -276,7 +276,7 @@ npx --no -- tskb explore --export ./public            # export the explorer as a
 **Querying the graph:**
 
 ```bash
-npx --no -- tskb search "<query>"                     # fuzzy search across the entire graph (incl. docs and flows)
+npx --no -- tskb search "<query>"                     # search by question, keywords or name (incl. docs and flows)
 npx --no -- tskb pick "<id-or-path>"                  # detailed info on any node (by ID or repo path)
 npx --no -- tskb context "<id-or-path>" --depth=2     # node + neighborhood + docs (BFS traversal)
 npx --no -- tskb ls --depth=4                         # folder hierarchy
@@ -285,7 +285,11 @@ npx --no -- tskb flows [<query>]                      # list or search flows
 npx --no -- tskb registry [<query>] --type=module     # discover registered nodes; --type filters by primitive
 ```
 
+A search takes a question, keywords or a name, and reads doc text too. `search` and `registry` take `--type <kind>`. With a query, `search`, `docs` and `flows` show the best 10 results and `registry` the best 20; `--limit <n>` changes that. Each result shows a score from 0 to 1 and how many of your words it matched, so a weak result looks weak.
+
 `context` is the most efficient single call: it returns a node's children, modules, exports, and every referencing doc in one shot. Constraint docs are surfaced at the top.
+
+`tskb --help` lists every command and option. When `pick` or `context` finds nothing, the answer suggests close names.
 
 **Output flags** (work on every query command):
 

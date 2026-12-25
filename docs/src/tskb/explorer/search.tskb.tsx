@@ -1,4 +1,4 @@
-import { type Module, type Export, Doc, H1, P, Flow, Step, Relation, ref } from "tskb";
+import { type Module, Doc, H1, P, Flow, Step, Relation, ref } from "tskb";
 
 // ─── Registry ─────────────────────────────────────────────────────────────────
 
@@ -10,21 +10,9 @@ declare global {
         type: typeof import("packages/tskb/explorer-app/src/workers/search.worker.js");
       }>;
 
-      "explorer.spa.search-rank": Module<{
-        desc: "Ranks graph nodes against a search query.";
-        type: typeof import("packages/tskb/explorer-app/src/search/rank.js");
-      }>;
-
       "explorer.spa.search-url": Module<{
         desc: "Keeps the search query in the page URL, so a reload or a shared link lands on the same results.";
         type: typeof import("packages/tskb/explorer-app/src/ui/search-url.js");
-      }>;
-    }
-
-    interface Exports {
-      "explorer.spa.SearchIndex": Export<{
-        desc: "Holds the searchable text of every node and returns ranked matches for a query.";
-        type: typeof import("packages/tskb/explorer-app/src/search/rank.js").SearchIndex;
       }>;
     }
   }
@@ -34,8 +22,7 @@ declare global {
 
 const RenderExport = ref as tskb.Exports["explorer.spa.ExplorerApp.render"];
 const SearchIndexChunk = ref as tskb.Terms["searchIndexChunk"];
-const SearchIndexExport = ref as tskb.Exports["explorer.spa.SearchIndex"];
-const SearchRankModule = ref as tskb.Modules["explorer.spa.search-rank"];
+const SearchIndexExport = ref as tskb.Exports["core.search.SearchIndex"];
 const SearchUrlModule = ref as tskb.Modules["explorer.spa.search-url"];
 const SearchWorkerModule = ref as tskb.Modules["explorer.spa.search-worker"];
 const SetupSearchExport = ref as tskb.Exports["explorer.spa.ExplorerApp.setupSearch"];
@@ -46,9 +33,8 @@ export default (
   <Doc explains="How does explorer search decide what to show?">
     <H1>Search</H1>
     <P>
-      {SearchIndexExport} in {SearchRankModule} ranks the matches. A word that appears in the graph
-      matches only where it appears. The fuzzy match is there for typing mistakes, and is tried only
-      for a word with no exact match. So a query that means nothing finds nothing.
+      {SearchWorkerModule} ranks the matches with the same {SearchIndexExport} as the CLI, so a
+      query ranks the same way in both.
     </P>
     <P>
       {SidebarModule} lists the matches, best first. The list is the result: it also holds docs,

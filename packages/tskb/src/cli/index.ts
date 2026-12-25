@@ -14,7 +14,8 @@ import { ls } from "./commands/ls.js";
 import { context } from "./commands/context.js";
 import { docs } from "./commands/docs.js";
 import { init } from "./commands/init.js";
-import { printHelpAndExit } from "./utils/help.js";
+import { getHelpText, printHelpAndExit } from "./utils/help.js";
+import { plainOut } from "./utils/logger.js";
 import { configure, createLogger } from "../log/index.js";
 
 const log = createLogger("cli");
@@ -31,8 +32,11 @@ function parseCliArgs() {
       optimized: { type: "boolean", default: false },
       plain: { type: "boolean", default: false },
       yes: { type: "boolean", default: false, short: "y" },
-      // registry options
+      help: { type: "boolean", default: false, short: "h" },
+      // search and registry options
       type: { type: "string" },
+      // search, docs, flows and registry options
+      limit: { type: "string" },
       // explore options
       port: { type: "string", default: "4442" },
       "no-open": { type: "boolean", default: false },
@@ -47,6 +51,19 @@ function parseCliArgs() {
 
 type CliValues = ReturnType<typeof parseCliArgs>["values"];
 
+/** Parses argv; a wrong option is explained in one line instead of a stack trace. */
+function parseCliArgsOrExit(): ReturnType<typeof parseCliArgs> {
+  try {
+    return parseCliArgs();
+  } catch (err) {
+    const code = err instanceof Error && "code" in err ? String(err.code) : "";
+    if (!code.startsWith("ERR_PARSE_ARGS_")) throw err;
+    log.error(`Error: ${(err as Error).message}`);
+    log.error("Run tskb --help to see all commands and options.");
+    process.exit(1);
+  }
+}
+
 /** A command handler: receives the positionals after the command name + option values. */
 type CommandHandler = (args: string[], values: CliValues) => Promise<void>;
 
@@ -60,6 +77,11 @@ function requireArg(value: string | undefined, ...errorLines: string[]): string 
     process.exit(1);
   }
   return value;
+}
+
+/** The words after the command name as one query, so it works without quotes too. */
+function toQuery(args: string[]): string | undefined {
+  return args.join(" ").trim() || undefined;
 }
 
 /** `build` (and its `--watch` variant) — validates the glob pattern and project name. */
@@ -85,7 +107,12 @@ const COMMANDS: Record<string, CommandHandler> = {
   build: runBuild,
   search: async (args, v) =>
     search(
-      requireArg(args[0], "Error: search command requires a query", 'Usage: tskb search "<query>"'),
+      requireArg(
+        toQuery(args),
+        "Error: search command requires a query",
+        'Usage: tskb search "<query>" [--type <kind>] [--limit <n>]'
+      ),
+      { type: v.type, limit: v.limit },
       v.optimized!,
       v.plain!
     ),
@@ -111,14 +138,14 @@ const COMMANDS: Record<string, CommandHandler> = {
       v.optimized!,
       v.plain!
     ),
-  docs: async (args, v) => docs(args[0], v.optimized!, v.plain!),
+  docs: async (args, v) => docs(toQuery(args), v.limit, v.optimized!, v.plain!),
   flows: async (args, v) => {
     const { flows } = await import("./commands/flows.js");
-    await flows(args[0], v.optimized!, v.plain!);
+    await flows(toQuery(args), v.limit, v.optimized!, v.plain!);
   },
   registry: async (args, v) => {
     const { registry } = await import("./commands/registry.js");
-    await registry(args[0], { type: v.type }, v.optimized!, v.plain!);
+    await registry(toQuery(args), { type: v.type, limit: v.limit }, v.optimized!, v.plain!);
   },
   init: async (_args, v) => init({ yes: v.yes }),
   explore: async (_args, v) => {
@@ -135,8 +162,13 @@ const COMMANDS: Record<string, CommandHandler> = {
  * Main CLI entry point: parse args, resolve the command, dispatch.
  */
 async function main() {
-  const { positionals, values } = parseCliArgs();
+  const { positionals, values } = parseCliArgsOrExit();
   configure({ verbose: values.verbose! });
+
+  if (values.help) {
+    plainOut(getHelpText());
+    return;
+  }
 
   const command = positionals[0];
   if (!command) printHelpAndExit();

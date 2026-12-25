@@ -62,7 +62,7 @@ Constraint docs define architectural rules that **MUST** be followed when workin
 - `docs/src/tskb/primitives.tskb.tsx` — What primitives does tskb provide for writing documentation?
 - `docs/src/tskb/usage.tskb.tsx` — What's the typical workflow for setting up tskb in a repo?
 
-_Plus 52 supplementary docs available via `npx --no -- tskb docs --plain`._
+_Plus 53 supplementary docs available via `npx --no -- tskb docs --plain`._
 
 ## Externals
 

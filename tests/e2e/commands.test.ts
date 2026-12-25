@@ -3,7 +3,7 @@
  * Also covers JSON output mode.
  */
 import { describe, it, expect } from "vitest";
-import { tskb, loadGraph } from "./helpers.js";
+import { tskb, tskbRun, loadGraph } from "./helpers.js";
 
 describe("ls command", () => {
   it("should list folder structure in plain mode", () => {
@@ -50,6 +50,57 @@ describe("search command", () => {
   it("should return no results for garbage query", () => {
     const output = tskb("search", "xyznonexistent", "--plain");
     expect(output).not.toContain("AuthService");
+    expect(JSON.parse(tskb("search", "xyznonexistent")).results).toEqual([]);
+  });
+
+  it("should show the priority of a doc and how much of the query it matched", () => {
+    const output = tskb("search", "service isolation", "--plain");
+    expect(output).toMatch(
+      /^id: docs\/constraint-service-isolation\.tskb\.tsx \(doc, constraint\) \[[\d.]+, 2\/2 words\]$/m
+    );
+  });
+
+  it("should tell in JSON which words matched and how many results there are", () => {
+    const { total, results } = JSON.parse(tskb("search", "service zebra"));
+    expect(total).toBeGreaterThanOrEqual(results.length);
+    expect(results[0]).toMatchObject({ matched: ["service"], words: 2 });
+    expect(results[0].score).toBeLessThan(0.7);
+  });
+
+  it("should search every word when the query is not quoted", () => {
+    expect(tskb("search", "service", "isolation")).toBe(tskb("search", "service isolation"));
+  });
+
+  it("should search one kind of node with --type", () => {
+    const { results } = JSON.parse(tskb("search", "auth", "--type=doc"));
+    expect(results.length).toBeGreaterThan(0);
+    for (const r of results) expect(r.type).toBe("doc");
+  });
+
+  it("should name the valid kinds when --type is wrong", () => {
+    const { status, stderr } = tskbRun("search", "auth", "--type=banana");
+    expect(status).toBe(1);
+    expect(stderr).toContain(
+      "--type must be one of: folder, module, export, file, external, term, flow, doc"
+    );
+  });
+
+  it("should cut the results at --limit and say how many there are", () => {
+    const { total, results } = JSON.parse(tskb("search", "auth", "--limit=2"));
+    expect(results).toHaveLength(2);
+    expect(total).toBeGreaterThan(2);
+    expect(tskb("search", "auth", "--limit=2", "--plain")).toContain(
+      `Search: "auth" — 2 of ${total} results`
+    );
+    expect(tskb("search", "auth", `--limit=${total}`, "--plain")).toContain(
+      `Search: "auth" — ${total} results`
+    );
+  });
+
+  it.each(["0", "abc", "2.5", "-1"])("should refuse --limit=%s", (limit) => {
+    const { status, stderr } = tskbRun("search", "auth", `--limit=${limit}`);
+    expect(status).toBe(1);
+    expect(stderr).toContain(`--limit must be a whole number above 0, got "${limit}"`);
   });
 });
 
@@ -126,7 +177,44 @@ describe("docs command", () => {
   });
 });
 
+describe("docs command with a query", () => {
+  const search = (...args: string[]) => JSON.parse(tskb("docs", ...args));
+
+  it("should put the doc that answers the query first", () => {
+    const { docs } = search("service isolation");
+    expect(docs[0].nodeId).toBe("docs/constraint-service-isolation.tskb.tsx");
+    expect(docs[0]).toMatchObject({ matched: ["service", "isolation"], words: 2 });
+  });
+
+  it("should not find what is only inside a tag", () => {
+    expect(search("tskb-ref")).toMatchObject({ total: 0, docs: [] });
+  });
+
+  it("should search every word when the query is not quoted", () => {
+    expect(tskb("docs", "service", "isolation")).toBe(tskb("docs", "service isolation"));
+  });
+
+  it("should cut at --limit, with a query and without", () => {
+    const all = search().docs;
+    const { total, docs } = search("service", "--limit=1");
+    expect(docs).toHaveLength(1);
+    expect(total).toBeGreaterThan(1);
+    expect(tskb("docs", "service", "--limit=1", "--plain")).toContain(
+      `Docs: "service" — 1 of ${total} results`
+    );
+    expect(search("--limit=1")).toEqual({ total: all.length, docs: all.slice(0, 1) });
+    expect(tskb("docs", "--limit=1", "--plain")).toContain(`Docs: 1 of ${all.length} docs`);
+  });
+});
+
 describe("flows command", () => {
+  it("should take --limit and tell the total", () => {
+    const { total, flows } = JSON.parse(tskb("flows", "login", "--limit=1"));
+    expect(total).toBe(1);
+    expect(flows[0]).toMatchObject({ nodeId: "auth-login", matched: ["login"], words: 1 });
+    expect(tskbRun("flows", "--limit=0").status).toBe(1);
+  });
+
   it("should list all flows", () => {
     const output = tskb("flows", "--plain");
     expect(output).toContain("auth-login");
@@ -184,6 +272,25 @@ describe("context command", () => {
 });
 
 describe("registry command", () => {
+  it("should cut a search at --limit and tell the total", () => {
+    const { total, nodes } = JSON.parse(tskb("registry", "auth", "--limit=1"));
+    expect(nodes).toHaveLength(1);
+    expect(nodes[0]).toMatchObject({ matched: ["auth"], words: 1 });
+    expect(total).toBeGreaterThan(1);
+    expect(tskb("registry", "auth", "--limit=1", "--plain")).toContain(
+      `Registry: 1 of ${total} nodes — matching "auth"`
+    );
+  });
+
+  it("should cut a list and the overview only when --limit is given", () => {
+    const list = JSON.parse(tskb("registry", "--type=export"));
+    expect(list.nodes).toHaveLength(list.total);
+    expect(JSON.parse(tskb("registry", "--type=export", "--limit=2")).nodes).toEqual(
+      list.nodes.slice(0, 2)
+    );
+    expect(JSON.parse(tskb("registry", "--limit=2")).samples.export).toHaveLength(2);
+  });
+
   it("should show an overview with all six kinds and total count", () => {
     const output = tskb("registry", "--plain");
     expect(output).toMatch(/Registry overview: \d+ nodes/);
@@ -296,6 +403,49 @@ describe("registry command", () => {
       expect(typeof node.score).toBe("number");
       expect(node.score).toBeGreaterThan(0);
     }
+  });
+});
+
+describe("clear answers at the command line", () => {
+  it.each(["--help", "-h"])("should print the help for %s", (flag) => {
+    const { status, stdout, stderr } = tskbRun(flag);
+    expect(status).toBe(0);
+    expect(stdout).toContain("tskb search <query>");
+    expect(stderr).toBe("");
+  });
+
+  it("should print the help as an error when there is no command", () => {
+    const { status, stdout, stderr } = tskbRun();
+    expect(status).toBe(1);
+    expect(stdout).toBe("");
+    expect(stderr).toContain("tskb search <query>");
+  });
+
+  it.each([
+    [["search", "auth", "--nope"], "Unknown option '--nope'"],
+    [["search", "auth", "--limit"], "--limit"],
+  ])("should explain a wrong option without a stack trace: %j", (args, message) => {
+    const { status, stderr } = tskbRun(...args);
+    expect(status).toBe(1);
+    expect(stderr).toContain(message);
+    expect(stderr).toContain("Run tskb --help");
+    expect(stderr).not.toMatch(/^\s+at /m);
+  });
+
+  it("should search for a query that starts with a dash after --", () => {
+    const { query } = JSON.parse(tskb("search", "--", "--watch"));
+    expect(query).toBe("--watch");
+  });
+
+  it.each(["pick", "context"])("should suggest close names when %s finds nothing", (command) => {
+    const { status, stdout } = tskbRun(command, "AuthServce");
+    expect(status).toBe(1);
+    const { error, didYouMean } = JSON.parse(stdout);
+    expect(error).toBe("Node not found in graph");
+    expect(didYouMean).toContain("AuthService");
+    expect(didYouMean.length).toBeLessThanOrEqual(3);
+
+    expect(JSON.parse(tskbRun(command, "xyznonexistent").stdout)).not.toHaveProperty("didYouMean");
   });
 });
 

@@ -1,8 +1,12 @@
+import { SearchIndex, type SearchEntry } from "../../../src/core/search/rank";
+import { stripHtml } from "../../../src/core/search/strip-html";
 import { createLogger } from "../log";
-import { SearchIndex, type SearchEntry } from "../search/rank";
 import type { ExplorerNode, SearchResult } from "../types";
 
 const log = createLogger("app:search-worker");
+
+/** The outline lists this many matches at most. */
+const MAX_RESULTS = 50;
 
 // ─── Protocol ────────────────────────────────────────────────────────────────
 
@@ -18,19 +22,12 @@ let index: SearchIndex | null = null;
 /** Settles once init() has loaded the index (or failed); searches wait on it. */
 let ready: Promise<void> = Promise.resolve();
 
-function stripHtml(html: string): string {
-  return html
-    .replace(/<[^>]+>/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
 function toSearchEntry(node: ExplorerNode): SearchEntry {
   const { code, html, _ghost } = node.detail ?? {};
   const content = Array.isArray(code)
     ? code.join(" ")
     : typeof html === "string"
-      ? stripHtml(html).slice(0, 3000)
+      ? stripHtml(html)
       : "";
   return {
     id: node.id,
@@ -64,9 +61,10 @@ self.addEventListener("message", (e: MessageEvent<InMessage>) => {
     // A query posted before the index is loaded (e.g. one restored from the URL
     // on page load) is answered once it is, instead of with an empty result.
     void ready.then(() => {
-      const results = (index?.search(msg.query) ?? []).map(
-        ({ id, type, label, desc, path }) => ({ id, type, label, desc, path }) as SearchResult
-      );
+      const hits = index?.search(msg.query).slice(0, MAX_RESULTS) ?? [];
+      const results = hits.map(({ entry: { id, type, label, desc, path } }) => {
+        return { id, type, label, desc, path } as SearchResult;
+      });
       const out: OutMessage = { type: "results", query: msg.query, results };
       self.postMessage(out);
     });
