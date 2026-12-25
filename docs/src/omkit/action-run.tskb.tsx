@@ -95,6 +95,14 @@ export default (
       an action has published its capability, a later failure is a separate event.
     </P>
 
+    <H2>Who started it?</H2>
+    <P>
+      A launched action belongs to the node whose code launched it, read from the async context. An{" "}
+      <code>on</code> handler runs as the node that subscribed, not the one that emitted, so a
+      recovery started from <code>on("error")</code> is not cancelled along with the node that
+      failed.
+    </P>
+
     <H2>In code</H2>
     <P>The same failing action, watched and not watched:</P>
     <Snippet

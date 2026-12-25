@@ -239,7 +239,7 @@ Calling an action returns an `Activity<Result, Events, Handle>`:
 | `result`              | `Promise<Result>`. Resolves with the return value; **rejects** with the error on failure, or `CancelledError` on cancel.                                              |
 | `ref`                 | `Promise<Handle>`. Resolves when the action calls `attach`; **rejects** on failure or cancel. Resolves `undefined` on success if nothing was attached.                |
 | `once(event)`         | `Promise<payload>`. The next emit of `event`. If the activity settles first, resolves `undefined` on success and **rejects** on failure. `once("done")` is `.result`. |
-| `on(event, handler)`  | Subscribe to every emit, including the system events `done`, `error` and `attached`.                                                                                  |
+| `on(event, handler)`  | Subscribe to every emit, including the system events `done`, `error` and `attached`. What the handler starts or prints belongs to the step that subscribed.           |
 | `tag(name)`           | Add a label. Chainable.                                                                                                                                               |
 | `withCache(...paths)` | Skip the body when these input paths are unchanged since the last success (the result is then `undefined`). Chain it before the first `await` after launching.        |
 | `cancel()`            | Abort this activity and everything it launched.                                                                                                                       |
