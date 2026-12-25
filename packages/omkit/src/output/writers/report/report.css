@@ -217,6 +217,9 @@ button {
 .dot.running {
   background: var(--running);
 }
+.dot.idle {
+  background: var(--text-3);
+}
 
 .btn-group {
   display: flex;
@@ -454,6 +457,9 @@ button {
 }
 .row .l2 .st.cancelled {
   color: var(--cancel);
+}
+.row .l2 .st.idle {
+  color: var(--text-3);
 }
 .row .l2 .dot {
   width: 7px;
@@ -762,6 +768,14 @@ button {
 }
 .flow-card text.flow-call.bad {
   fill: var(--fail);
+}
+/* it ran none of its steps: grey, and quieter than a card that did something */
+.flow-card.idle rect.box {
+  fill: var(--panel);
+  stroke: var(--line);
+}
+.flow-card.idle text.flow-title {
+  fill: var(--text-2);
 }
 .flow-card.failed rect.box {
   fill: color-mix(in srgb, var(--fail) 13%, var(--raise));
@@ -4129,6 +4143,10 @@ mark.cs-hit.cur {
 .st-mark.failed {
   color: var(--fail);
   fill: var(--fail);
+}
+.st-mark.idle {
+  color: var(--text-3);
+  fill: var(--text-3);
 }
 .st-mark.cancelled,
 .st-mark.running {

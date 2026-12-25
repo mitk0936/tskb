@@ -328,6 +328,144 @@ describe("report.html", () => {
   }
   const siteOf = (s: string) => ({ file: s.split(":")[0], line: Number(s.split(":")[1]) });
 
+  describe("a step that ran no steps, though its action has some", () => {
+    /** Steps of one run, as the viewer models them; one action's unless a test says otherwise. */
+    const step = (over: Record<string, unknown> = {}) => ({
+      v: { definedAt: "check.ts:8" },
+      depth: 2,
+      status: "ok",
+      duration: 0,
+      children: [] as unknown[],
+      marks: [] as unknown[],
+      entries: [] as unknown[],
+      ...over,
+    });
+    const worked = () => step({ duration: 9013, children: [step({ v: { kind: "intent" } })] });
+    const idle = async (...nodes: ReturnType<typeof step>[]) => {
+      const source = await readFile(
+        path.resolve(import.meta.dirname, "../../../src/output/writers/report/report.js"),
+        "utf8"
+      );
+      const from = source.indexOf("  function markIdle(");
+      expect(from).toBeGreaterThan(0);
+      const fn = source.slice(from, source.indexOf("\n  }\n", from) + 4);
+      vm.runInNewContext(`(${fn.trim()})`, { IDLE_MS: 5, isPoll: (v: any) => !!v.poll })(nodes);
+      return nodes.map((n: any) => n.idle);
+    };
+
+    test("is told apart from one that ran them, with the last thing it printed as the reason", async () => {
+      const said = (message: string) => ({ kind: "info", e: { message } });
+      const skipped = step({
+        entries: [said("checking"), said("not selected")],
+      });
+      expect(await idle(worked(), skipped, step())).toEqual([
+        undefined,
+        { why: "not selected" },
+        { why: "" },
+      ]);
+    });
+
+    test("is not claimed when no call of the action ran any: a short action may have none", async () => {
+      expect(await idle(step(), step())).toEqual([undefined, undefined]);
+    });
+
+    test("is not claimed for a step that took time, left a record, failed, or only polls", async () => {
+      const others = [
+        step({ duration: 9000 }),
+        step({ marks: [{ kind: "snapshot" }] }),
+        step({ status: "failed" }),
+        step({ status: "cancelled" }),
+        step({ v: { definedAt: "check.ts:8", poll: true } }),
+        step({ v: { definedAt: "check.ts:8", kind: "intent" } }),
+      ];
+      expect(await idle(worked(), ...others)).toEqual(Array(others.length + 1).fill(undefined));
+    });
+  });
+
+  describe("the call a step is titled by", () => {
+    /**
+     * How a step launched from `line` reads, its action bound to `binding` where it is defined:
+     * by `def`, a variable holding the action itself unless a test says otherwise.
+     */
+    const callOn = async (line: string, v: { binding?: string; kind?: string; def?: string }) => {
+      const def = v.def ?? `export const ${v.binding} = action("x")\n  .run(async () => {});`;
+      const codeOf = (site: string) =>
+        site === "def.ts:1"
+          ? { text: def, start: 1, from: 1, to: def.split("\n").length }
+          : { text: line, start: 1 };
+      const callExpr = await viewerFn("callExpr", {
+        codeOf,
+        holdsAction: await viewerFn("holdsAction", { codeOf }),
+        isLib: () => false,
+        isIntent: (x: { kind?: string }) => x.kind === "intent",
+        model: { data: { code: { "def.ts:1": { binding: v.binding } } } },
+      });
+      return { ...callExpr({ v: { calledAt: "call.ts:1", definedAt: "def.ts:1", kind: v.kind } }) };
+    };
+
+    test("is the action's own name when a wrapper's callback starts it through a parameter", async () => {
+      expect(
+        await callOn("return named(task.actionName, (args) => task(args));", {
+          binding: "buildDocs",
+        })
+      ).toEqual({ callee: "buildDocs", bind: "" });
+    });
+
+    test("is the action's call, not the call around it", async () => {
+      expect(await callOn("const r = await timed(() => build(1));", { binding: "build" })).toEqual({
+        callee: "build",
+        bind: "",
+      });
+      expect(await callOn('await intent("x", () => build(1));', { binding: "build" })).toEqual({
+        callee: "build",
+        bind: "",
+      });
+    });
+
+    test("is intent for an intent, whatever its callback calls or function it is in", async () => {
+      expect(
+        await callOn('const x = await intent("Wait", () => delay(5));', {
+          kind: "intent",
+          binding: "prepare",
+        })
+      ).toEqual({ callee: "intent", bind: "x" });
+    });
+
+    test("is the action's own name when the code calls it by another, as a parameter does", async () => {
+      expect(await callOn("task({ dir })", { binding: "buildDocs" })).toEqual({
+        callee: "buildDocs",
+        bind: "",
+      });
+      expect(
+        await callOn("const built = await task({ dir }).result;", {
+          binding: "buildDocs",
+        })
+      ).toEqual({ callee: "buildDocs", bind: "built" });
+    });
+
+    test("stays as written for an action a function made: that function is not what was called", async () => {
+      const def = "function makeTask(id: string) {\n  return action(id).run(async () => {});\n}";
+      expect(await callOn("await first();", { binding: "makeTask", def })).toEqual({
+        callee: "first",
+        bind: "",
+      });
+      expect(await callOn("named(id, () => first());", { binding: "makeTask", def })).toEqual({
+        callee: "named",
+        bind: "",
+      });
+    });
+
+    test("keeps what the call is assigned to, whatever its arguments call", async () => {
+      expect(
+        await callOn('const w = watchExit({ exited: app.once("done") });', { binding: "watchExit" })
+      ).toEqual({ callee: "watchExit", bind: "w" });
+      expect(await callOn("const w = steps.watchExit(opts());", { binding: "watchExit" })).toEqual({
+        callee: "steps.watchExit",
+        bind: "w",
+      });
+    });
+  });
+
   test("the flow marks where a step ended only when later ones started meanwhile", async () => {
     const flowEnds = await viewerFn("flowEnds", {});
     const step = (start: number, end: number) => ({ start, end });

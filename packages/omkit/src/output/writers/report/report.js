@@ -6,6 +6,7 @@
 
   const TIP_TAGS = 6; // tag chips a hover tooltip shows before "+N"
   const TREE_TAGS = 4; // …and a timeline tree row
+  const IDLE_MS = 5; // a step this short, with nothing to show, may have run none of its steps
   const ROW_H = 42;
   const BAR_Y = 6;
   const BAR_H = 20;
@@ -297,6 +298,7 @@
     for (const l of links) l.from.marks.sort((a, b) => a.t - b.t);
 
     const { acts, stepsBy } = collectActs(nodes, links, items, t0);
+    markIdle(nodes);
 
     const asserts = items.filter((i) => i.kind === "pass" || i.kind === "fail");
     const errors = collectErrors(items, nodes, run, tEnd - t0);
@@ -336,6 +338,24 @@
         return assets.get(id);
       },
     };
+  }
+
+  /**
+   * Mark the steps that ran none of their own steps: an action that returned at once with nothing
+   * to show for it, while another call of the same action in this run did run some, as with a case
+   * that was not selected. It succeeded, so its status alone reads like work done. `idle.why` is
+   * the last line it printed. How short it was is not enough to go by: plenty of real work, and
+   * every short action without steps, takes no time either.
+   */
+  function markIdle(nodes) {
+    const works = new Set(nodes.filter((n) => n.children.length).map((n) => n.v.definedAt));
+    for (const n of nodes) {
+      if (n.depth === 0 || n.v.kind || n.status !== "ok" || n.duration > IDLE_MS) continue;
+      if (n.children.length || n.marks.length || isPoll(n.v)) continue;
+      if (!n.v.definedAt || !works.has(n.v.definedAt)) continue;
+      const said = n.entries.filter((i) => i.kind === "info").pop();
+      n.idle = { why: said ? said.e.message : "" };
+    }
   }
 
   /**
@@ -937,8 +957,8 @@
       const tags = chipsHtml(n.v.tags, TREE_TAGS, 32);
       // quiet rows: a status only when it is not ok, a time only on an open parent (bars carry theirs)
       const meta = [
-        n.status !== "ok"
-          ? `<span class="st ${n.status}"><span class="dot ${n.status}"></span>${esc(n.status)}</span>`
+        n.status !== "ok" || n.idle
+          ? `<span class="st ${lookOf(n)}"><span class="dot ${lookOf(n)}"></span>${esc(statusText(n))}</span>`
           : "",
         n.children.length && open ? `<span class="du">${fmtDur(n.duration)}</span>` : "",
         quick
@@ -1430,10 +1450,16 @@
     const stepsOf = (n) => model.stepsBy.get(n.id) || [];
     const flowNode = (id) => model.byId.get(id) || model.acts.get(id);
     const stopColor = (n) =>
-      n.status === "failed" ? css("--fail") : n.act ? colorOf(n) : hueOf(n);
+      n.status === "failed"
+        ? css("--fail")
+        : n.idle
+          ? css("--text-3")
+          : n.act
+            ? colorOf(n)
+            : hueOf(n);
     const flowLineWidth = (depth) => [8, 6, 5][depth] || 4;
 
-    /** A card's two lines: how the code called it, and what it calls itself. */
+    /** A card's two lines: what the code calls it ({@link callExpr}), and what it calls itself. */
     function flowCardText(n) {
       if (n.act) return actCardText(n);
       if (!n.depth) return { title: model.data.name || displayName(n), sub: "" };
@@ -2219,7 +2245,7 @@
         .attr(
           "class",
           (n) =>
-            `flow-card d${Math.min(n.depth, 2)} ${n.act ? "act" : ""} ${n.status} ${n.id === state.selected || n.id === state.act ? "selected" : ""}`
+            `flow-card d${Math.min(n.depth, 2)} ${n.act ? "act" : ""} ${lookOf(n)} ${n.id === state.selected || n.id === state.act ? "selected" : ""}`
         )
         .attr("transform", (n) => `translate(${pos.get(n.id).x},${pos.get(n.id).y})`)
         .style("--hue", (n) => stopColor(n))
@@ -2289,10 +2315,10 @@
         } else {
           box.lines.forEach((l, i) => say("flow-title", 49, 23 + i * 16, l));
           if (sub) say("flow-call", 49, box.subY, truncate(sub, 35));
-          say("flow-meta", 49, box.foot, nodeKind(n));
+          say("flow-meta", 49, box.foot, `${nodeKind(n)}${n.idle ? ` · ${statusText(n)}` : ""}`);
           say("flow-dur", CW - 13, box.foot, fmtDur(n.duration)).attr("text-anchor", "end");
         }
-        const st = css(statusVar(n.status));
+        const st = css(statusVar(lookOf(n)));
         // ok is a small dot; only a step that went wrong gets the full badge
         if (n.status === "ok") {
           g.append("circle")
@@ -5026,7 +5052,7 @@
           <span class="icon" style="color:${color};background:${alpha(color, 0.16)}">${svgIcon(iconOf(n))}</span>
           <span class="who-t">
             <span class="nm" title="${esc(n.name)}">${esc(displayName(n))}</span>
-            <span class="who-st ${n.status}" title="${esc(n.status)}"><span class="dot ${n.status}"></span>${n.status === "ok" ? "" : `${esc(n.status)} · `}${fmtDur(n.duration)}</span>
+            <span class="who-st ${lookOf(n)}" title="${esc(statusText(n))}"><span class="dot ${lookOf(n)}"></span>${lookOf(n) === "ok" ? "" : `${esc(statusText(n))} · `}${fmtDur(n.duration)}</span>
           </span>
         </div>`;
     }
@@ -5797,7 +5823,7 @@
       const shown = n.depth === 0 ? model.data.name : displayName(n);
       const call = callOf(n);
       const meta = [
-        `<span class="dot ${n.status}"></span>${esc(n.status)}`,
+        `<span class="dot ${lookOf(n)}"></span>${esc(statusText(n))}`,
         esc(fmtDur(n.duration)),
         n.depth === 0
           ? "om"
@@ -5814,6 +5840,7 @@
       return `<div class="tt">${esc(shown)}</div>
         ${call ? `<div class="tcall">${callHtml(n, call)}</div>` : ""}
         <div class="tmeta">${meta.join('<span class="sep">·</span>')}</div>
+        ${n.idle && n.idle.why ? `<div class="summary">It printed: ${esc(truncate(firstLine(n.idle.why), 160))}</div>` : ""}
         ${v.description ? `<div class="summary">${esc(truncate(v.description.summary, 240))}</div>` : ""}
         ${chipsHtml(v.tags, TIP_TAGS, 28)}
         ${fails.length ? `<div class="tfail">${esc(truncate(String(fails[0].error).split(String.fromCharCode(10))[0], 160))}</div>` : ""}`;
@@ -5885,8 +5912,12 @@
     }
     /**
      * How the user's code launched `n`, read off the source at its call site: the variable it
-     * was bound to and the callee — `page = chromePage(…)`. Sites carry a line but no column,
-     * so this takes the first call on that line; null when the site is library source.
+     * was bound to and the callee — `page = chromePage(…)`. Sites carry a line but no column, so
+     * of several calls on that line this takes the one named like the action (`intent` for an
+     * intent). When none is, the code called it by another name, as with an action passed as a
+     * parameter (`named(x, (a) => run(a))`), and the variable holding the action names it better.
+     * An action a function made has no such variable: its first call stands as written. Null when
+     * the site is library source.
      */
     function callExpr(n) {
       const site = n.v.calledAt;
@@ -5896,16 +5927,24 @@
       const lines = c.text.split("\n");
       const line = lines[at - c.start];
       if (line == null) return null;
-      let call = null;
-      for (const m of line.matchAll(
-        /(?:^|[^\w$.])([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)\s*\(/g
-      )) {
-        if (!/^(if|for|while|switch|return|catch|function|await|typeof|new|async)$/.test(m[1])) {
-          call = { callee: m[1], index: m.index };
-          break;
-        }
-      }
-      if (!call) return null;
+      const calls = [
+        ...line.matchAll(/(?:^|[^\w$.])([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)\s*\(/g),
+      ]
+        .map((m) => ({ callee: m[1], index: m.index }))
+        .filter(
+          (x) =>
+            !/^(if|for|while|switch|return|catch|function|await|typeof|new|async)$/.test(x.callee)
+        );
+      if (!calls.length) return null;
+      const bound = (!n.v.kind && (model.data.code[n.v.definedAt] || {}).binding) || "";
+      const names = isIntent(n.v) ? ["intent", "step"] : [bound];
+      const named = calls.find((x) => names.includes(x.callee.split(".").pop()));
+      const call = named || calls[0];
+      const callee = named || !holdsAction(n, bound) ? call.callee : bound;
+      // what the line assigns is the outer call's, not that of a call inside it
+      const between = line.slice(call.index, calls[calls.length - 1].index);
+      if (call !== calls[0] || (callee !== call.callee && between.includes("=>")))
+        return { callee, bind: "" };
       const DECL = /\b(?:const|let|var)\s+([\w$]+|\{[^}]*\}|\[[^\]]*\])/;
       const prefix = line.slice(0, call.index);
       const prev = lines[at - c.start - 1] || "";
@@ -5915,7 +5954,16 @@
         (/^\s*(?:await\s+)?$/.test(prefix) && /=\s*(?:await\s*)?$/.test(prev)
           ? DECL.exec(prev)
           : null);
-      return { callee: call.callee, bind: m ? m[1].replace(/\s+/g, " ") : "" };
+      return { callee, bind: m ? m[1].replace(/\s+/g, " ") : "" };
+    }
+    /** Whether `name` is a variable holding `n`'s action itself: `const name = action(…)…`. */
+    function holdsAction(n, name) {
+      const c = name && codeOf(n.v.definedAt);
+      if (!c) return false;
+      const def = c.text.split("\n").slice(c.from - c.start, c.to - c.start + 1);
+      return new RegExp(`\\b${name.replace(/\$/g, "\\$&")}\\s*(?::[^=]+)?=\\s*action\\b`).test(
+        def.join("\n")
+      );
     }
     /** The popover's tabs for `n`: what it is (prompt, source), then what went in and came out. */
     function codeTabs(n) {
@@ -6703,7 +6751,16 @@
   function hueOf(n) {
     return css(n.branch < 0 ? "--part" : PALETTE[n.branch]);
   }
+  /** How a node's status looks: its own, or `idle` when it ran none of its steps ({@link markIdle}). */
+  function lookOf(n) {
+    return n.idle ? "idle" : n.status;
+  }
+  /** …and in words. */
+  function statusText(n) {
+    return n.idle ? "ran no steps" : n.status;
+  }
   function statusVar(s) {
+    if (s === "idle") return "--text-3";
     return s === "ok"
       ? "--ok"
       : s === "failed"

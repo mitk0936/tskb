@@ -157,16 +157,20 @@
       const sum = summaryOf(n);
       return sum && sum !== labelOf(n) ? sum : "";
     };
+    /** `idle` for a task that ran none of its steps (report.js marks them), else its status. */
+    const lookOf = (n) => (n.idle ? "idle" : n.status);
     const outcome = (n) =>
-      n.status === "ok"
-        ? `Finished in ${fmtDur(n.duration)}`
-        : n.status === "failed"
-          ? `Failed after ${fmtDur(n.duration)}`
-          : keptOn(n)
-            ? `Kept running until the run ended (${fmtDur(n.duration)})`
-            : n.status === "cancelled"
-              ? `Stopped after ${fmtDur(n.duration)}`
-              : "Still running";
+      n.idle
+        ? `Ran no steps${n.idle.why ? `: “${plain(n.idle.why).split("\n")[0]}”` : ""}`
+        : n.status === "ok"
+          ? `Finished in ${fmtDur(n.duration)}`
+          : n.status === "failed"
+            ? `Failed after ${fmtDur(n.duration)}`
+            : keptOn(n)
+              ? `Kept running until the run ended (${fmtDur(n.duration)})`
+              : n.status === "cancelled"
+                ? `Stopped after ${fmtDur(n.duration)}`
+                : "Still running";
     /** A task left running that the run stopped as it ended: a watcher, a server. */
     const keptOn = (n) =>
       n.status === "cancelled" && !!n.parent && n.endAbs >= n.parent.endAbs - 100;
@@ -989,7 +993,7 @@
         if (it.open) continue;
         const bg = g
           .append("g")
-          .attr("class", `st-node box ${it.n.status}`)
+          .attr("class", `st-node box ${lookOf(it.n)}`)
           .attr("data-k", it.k)
           .attr("transform", `translate(${it.ax},${it.ay})`);
         bg.append("rect")
@@ -1063,12 +1067,12 @@
       const meta = sel.append("text").attr("class", "st-meta-t").attr("x", 50).attr("y", my);
       meta
         .append("tspan")
-        .attr("class", `st-mark ${n.status}`)
-        .text(`${MARK[n.status] || "–"} `);
+        .attr("class", `st-mark ${lookOf(n)}`)
+        .text(`${MARK[lookOf(n)] || "–"} `);
       meta
         .append("tspan")
         .text(
-          `${keptOn(n) ? "kept running" : fmtDur(n.duration)}${it.checks.length ? ` · ${plural(it.checks.length, "check")}` : ""}`
+          `${keptOn(n) ? "kept running" : n.idle ? "ran no steps" : fmtDur(n.duration)}${it.checks.length ? ` · ${plural(it.checks.length, "check")}` : ""}`
         );
       if (it.kids) {
         const label = it.open ? "Hide steps" : `${plural(it.kids, "step")} inside`;
@@ -1351,7 +1355,7 @@
           const parent = st.n.parent && st.n.parent.depth > 0 ? labelOf(st.n.parent) : "";
           who = `Step ${k + 1} of ${n}${parent ? ` · inside “${parent}”` : ""}`;
           what = st.title;
-          how = `<span class="st-mark ${st.n.status}">${MARK[st.n.status] || "–"}</span> ${esc(outcome(st.n))}`;
+          how = `<span class="st-mark ${lookOf(st.n)}">${MARK[lookOf(st.n)] || "–"}</span> ${esc(outcome(st.n))}`;
           checks = st.checks;
           checksHead = checks.length
             ? `${checks.filter((c) => c.ok).length} of ${plural(checks.length, "check")} passed`
