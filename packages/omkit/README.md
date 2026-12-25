@@ -391,6 +391,8 @@ New readers aren't left guessing. The line over the title says what the page is 
 **Flow** shows the run as metro lines, with the code beside them.
 
 - **Stops:** each action's steps are numbered stops in start order. A step that kept running while later ones started is marked on the line where it ended. What an action did itself is a stop too, with a dashed border: calls on another action's `.ref` (calls in a row share one card), waits with `once(...)`, cancels, and the events it emitted. Only the run's own steps are open at first; unfold any card to see its steps. Snapshots, assertions and artifacts sit on the line of the step that made them.
+- **Titles:** a card is titled by the call that started it. An action the code calls by another name, such as one passed as a parameter, is titled by its own name instead (`buildDocs()`, not `task()`).
+- **Ran no steps:** a card is grey when its action returned at once without starting any step, while another call of the same action in the run did start some: a case that wasn't selected, say. Hover it for the last line it printed. The step still counts as ok.
 - **Code in the flow:** the om's own code runs down beside its line, each call level with the step it started. `<>` on any other card with steps opens its code the same way. Long stretches between calls fold to `⋯ N more lines` (click to open them), so an `intent` with a lot of inline code doesn't bury the steps around it. **Open file** above the code shows the whole file. Thin lines lead from each `.result`, `.ref`, `once(...)` or ref call back to the step it uses.
 - **Source:** the `<>` button next to an action opens its call site, its definition and its returned value, editor-style. Every code window has a find box that scrolls to the match.
 
