@@ -1,7 +1,7 @@
 {
   "name": "omkit",
   "version": "0.13.0",
-  "description": "A tiny runtime for developer workflows: typed actions that pass runtime capabilities and emit typed events, under one run and one shared log. The operational/runtime layer to tskb's knowledge layer.",
+  "description": "Prove that your software works, with a real run: start your app, use it the way a customer would, and get a report of which flows worked. In TypeScript, with an MCP server for AI assistants.",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -64,13 +64,20 @@
   },
   "keywords": [
     "typescript",
+    "testing",
+    "end-to-end",
+    "e2e",
+    "verification",
+    "proof",
+    "report",
+    "ai-agents",
+    "mcp",
+    "claude-code",
+    "workflow",
     "orchestration",
-    "actions",
-    "simulation",
-    "pipeline",
+    "playwright",
     "process",
     "watch",
-    "logging",
     "developer-tools"
   ],
   "dependencies": {

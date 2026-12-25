@@ -5,14 +5,14 @@
 [![omkit on npm](https://img.shields.io/npm/v/omkit?label=omkit)](https://www.npmjs.com/package/omkit)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 
-Two TypeScript tools that work together: one describes what your codebase **is**, the other runs what it's **doing**. Both are written so that humans and AI assistants can work from the same source of truth.
+Two TypeScript tools that work together: one describes what your codebase **is**, the other proves that it **works**. Both are written so that humans and AI assistants can work from the same source of truth.
 
 | Package                       | What it is                                                                                                                                                                | Docs                                                   |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
 | [**tskb**](./packages/tskb)   | The **knowledge layer**. A typed, compiler-checked knowledge graph of your architecture, written in `.tskb.tsx` files, queryable from the CLI, explorable in the browser. | [packages/tskb/README.md](./packages/tskb/README.md)   |
-| [**omkit**](./packages/omkit) | The **operational layer**. Dev workflows (start servers, wait for health, drive a browser, tear it all down) written as TypeScript, with each run recorded to disk.       | [packages/omkit/README.md](./packages/omkit/README.md) |
+| [**omkit**](./packages/omkit) | The **operational layer**. Workflows in TypeScript that start your app, use it the way a customer would, and leave a report of which flows worked.                        | [packages/omkit/README.md](./packages/omkit/README.md) |
 
-This repo uses both on itself: tskb documents the repo in [docs/](./docs), and omkit runs its dev stack from [om/](./om).
+This repo uses both on itself: tskb documents the repo in [docs/](./docs), and omkit runs its dev stack and proves its own runtime from [om/](./om).
 
 ---
 
@@ -56,23 +56,34 @@ npx --no -- tskb explore    # open the visual explorer
 
 [![npm version](https://badge.fury.io/js/omkit.svg)](https://www.npmjs.com/package/omkit)
 
-> **Humans orchestrate. Runs narrate. AI assistants follow along.**
+> **Prove that your software works, with a real run.**
 
-![An omkit run report: the timeline of a run, and the selected action's details as a timeline of what it did](./references/omkit/report-timeline.png)
+![An omkit run report: the path "Checkout: card accepted", stamped Proven, drawn as a customer paying by card, the checkout storing the paid order, and the customer being told it is paid](./references/omkit/report-proven.png)
 
-- **Workflows are plain TypeScript.** You write `await`, `if`, and loops instead of YAML or `concurrently` + `wait-on` + shell glue.
-- **Steps pass typed values to each other.** For example, a live browser page or a port, rather than strings scraped from stdout.
-- **Every run is recorded.** Each run gets a folder with `result.json`, per-step logs, a verdict, and a self-contained `report.html`: a timeline, a flow view with your code beside each step, and the details of every action. A human or an assistant can check what actually happened instead of guessing.
-- **Prove the paths through your system (beta).** Declare a map of your system and the trajectories a request takes through it; proofs in a run mark each path proven or not, and the report's Map tab draws them step by step.
-- **Works over MCP.** Assistants can list, start, poll, and stop your workflows directly.
+- **Prove the flows that matter (beta).** Describe how a checkout can go, then let a run prove each path with the checks it makes. The report shows which paths were proven, which broke, and what was checked.
+- **It runs the real thing.** A workflow, called an **om**, starts your servers, waits until they answer, drives a browser if you need one, and stops it all again. You can use it for just that, as a dev stack.
+- **It is plain TypeScript.** You write `await`, `if` and loops, not YAML. Steps hand each other typed values, such as a live browser page or a port.
+- **Every run is recorded.** Each one leaves a folder with a report you open in a browser, a machine-readable result, and logs. A person or an assistant can check what happened instead of guessing.
+- **It works over MCP.** An assistant can list your workflows, run them, and read the results.
 
 ```ts
-om("dev").run(async () => {
-  command("npm run dev", { cwd: "api" }).tag("api");
-  await healthcheck({ url: "http://localhost:3000" }).once("healthy"); // wait until it actually serves
-  const page = chromePage("app", await browser().ref, { url: "http://localhost:3000" });
+om("checkout").run(async ({ assert, snapshot }) => {
+  const shop = command("npm start", { cwd: "../../shop" }).tag("shop");
+  await healthcheck({ url: "http://localhost:4000" }).result; // waits until it really answers
+
+  await fetch("http://localhost:4000/checkout?card=valid");
+  const stored = await fetch("http://localhost:4000/orders").then((r) => r.json());
+
+  // `Checkout` describes the ways a checkout can go; this run proves one of them
+  Checkout.proof("card accepted", [
+    assert(stored.length === 1, "the order is stored"),
+    await snapshot("orders", stored),
+  ]);
+  shop.cancel(); // nothing is left running, so the run ends
 });
 ```
+
+The [quick start](./packages/omkit/README.md#quick-start) builds this example from an empty folder.
 
 👉 **Concepts and API:** [packages/omkit/README.md](./packages/omkit/README.md)
 👉 **How this repo uses it (dev stack, arguments, logs, MCP):** [om/README.md](./om/README.md)
