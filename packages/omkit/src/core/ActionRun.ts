@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { defer, type Deferred } from "../foundation/Deferred.ts";
 import { events, type Emitter, type EventHandler } from "../foundation/events.ts";
 import { CancelledError } from "../foundation/CancelledError.ts";
@@ -225,7 +226,10 @@ export class ActionRun<
     // failed) still receives the failure: the emitter snapshots the last "error" payload
     // and replays it to a new listener.
     if (key === "error") this.observed = true;
-    this.emitter.listen(key, handler);
+    // Emitting runs handlers in the emitting node's scope. Bound to the scope that subscribed
+    // instead, as a `.result.catch(fn)` is: what a handler starts or prints is the listener's,
+    // and the abort of a node that just failed can't cancel the recovery its failure started.
+    this.emitter.listen(key, AsyncLocalStorage.bind(handler));
   }
 
   once<K extends keyof InstanceEvents<Events, Result>>(

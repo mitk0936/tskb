@@ -287,7 +287,10 @@ export interface Activity<
    * after the launching call; calling it once the body has started throws.
    */
   withCache(...paths: string[]): Activity<Result | undefined, Events, Handle, Summary>;
-  /** Subscribe to every emit of a declared/system event (`done`/`error`/`attached`). */
+  /**
+   * Subscribe to every emit of a declared/system event (`done`/`error`/`attached`). The handler
+   * runs as the node that subscribed: an action it starts is that node's child, not the emitter's.
+   */
   on<K extends keyof InstanceEvents<Events, Result>>(
     key: K,
     handler: EventHandler<InstanceEvents<Events, Result>[K]>
