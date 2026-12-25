@@ -349,6 +349,7 @@ flakyJob().result.catch((err) => console.warn("job failed, carrying on", err));
 - **Success keeps the stack alive.** When the om body returns, the daemons it started keep running until Ctrl+C or `ctx.cancel()`.
 - **Teardown is graceful.** Ctrl+C or `cancel()` aborts every signal, kills processes, unblocks waits, and always writes the run record. Nodes get a 5-second grace period to settle.
 - **Write abort-aware daemons.** A daemon should stop when `signal` fires. Check `signal.aborted` before adding the listener, or a cancel that lands earlier is missed.
+- **Misplaced starts are warned of.** An action started after the step that called it had finished (usually a missing `await`), or by something made before the run, such as a shared queue, gets a warning: in the terminal, in the report's Errors tab, and under `warnings` in `result.json`. The run still passes. To start something later on purpose, do it from an `.on(...)` handler.
 
 ## The run record
 

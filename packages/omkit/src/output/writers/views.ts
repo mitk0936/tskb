@@ -167,9 +167,25 @@ export interface RedactionSummary {
   };
 }
 
+/**
+ * A start worth a look: omkit could not tie the step to one still at work, so its place in the
+ * tree may mislead. It says nothing of the step's own outcome, and does not fail the run.
+ */
+export interface WarningView {
+  /** Path of the step that was started — the first one, when several. */
+  readonly action: string;
+  readonly warning: string;
+  /** `file:line` of the call that started it. */
+  readonly site?: string;
+  /** How many starts this line made that way, when more than one. */
+  readonly count?: number;
+}
+
 export interface RunView {
   readonly ok: boolean;
   readonly failures: ReadonlyArray<{ action: string; error: string }>;
+  /** Starts worth a look, one per line of code; absent when there are none. */
+  readonly warnings?: readonly WarningView[];
   readonly assertions: { readonly passed: number; readonly failed: number };
   readonly startedAt: number;
   readonly endedAt: number;

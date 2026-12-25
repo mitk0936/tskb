@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import type { LogEntry } from "../../foundation/LogEntry.ts";
 import { isTextMime } from "../../foundation/mime.ts";
 import { JSON_CAP } from "../scan/scanRunFolder.ts";
-import type { ArtifactView, NodeView, RedactionSummary, RunView } from "./views.ts";
+import type { ArtifactView, NodeView, RedactionSummary, RunView, WarningView } from "./views.ts";
 
 /**
  * `report.html` — the run as one self-contained page: the run view, every log entry, the
@@ -118,7 +118,10 @@ export async function writeReport(file: string, input: ReportInput): Promise<voi
     snapshots,
     files,
     banners: redactionBanners(input.run.redactions),
-    warnings: redactionWarnings(input.run.redactions),
+    warnings: [
+      ...redactionWarnings(input.run.redactions),
+      ...(input.run.warnings ?? []).map((w) => startWarning(w, root)),
+    ],
   };
   const [d3, css, shapes, story, client] = await reportCode();
   await writeFile(
@@ -163,6 +166,13 @@ export function redactionWarnings(r: RedactionSummary | undefined): string[] {
   return [
     "A value that looks like a token was masked by its format. Register it with ctx.secret() or mark the arg with secret(...), so it's masked as a known value.",
   ];
+}
+
+/** A step's start the run warns of, with the line that made it, relative to the project root. */
+function startWarning({ warning, site, count }: WarningView, projectDir: string): string {
+  const where = site && path.relative(projectDir, site).split(path.sep).join("/");
+  const place = [where, count && `${count} times`].filter(Boolean).join(", ");
+  return place ? `${warning} (${place})` : warning;
 }
 
 function renderPage(

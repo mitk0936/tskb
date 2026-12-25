@@ -8,3 +8,9 @@ import type { ActionRun } from "./ActionRun.ts";
  * compose without threading anything by hand.
  */
 export const currentNode = new AsyncLocalStorage<ActionRun>();
+
+/**
+ * The node whose `on(...)` handler is running, as well as {@link currentNode}. A handler is meant
+ * to run later, so a step it starts once that node has finished was not left behind by mistake.
+ */
+export const handlerOf = new AsyncLocalStorage<ActionRun | undefined>();

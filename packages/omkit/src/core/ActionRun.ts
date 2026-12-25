@@ -13,7 +13,7 @@ import {
   type ProofSink,
   type SnapshotRecord,
 } from "../foundation/evidence.ts";
-import { currentNode } from "./context.ts";
+import { currentNode, handlerOf } from "./context.ts";
 import { traceHandle, REF_CALL_CAP } from "./refTrace.ts";
 import { createProc } from "../system/proc.ts";
 import { FolderCache } from "../system/fs/FolderCache.ts";
@@ -229,7 +229,9 @@ export class ActionRun<
     // Emitting runs handlers in the emitting node's scope. Bound to the scope that subscribed
     // instead, as a `.result.catch(fn)` is: what a handler starts or prints is the listener's,
     // and the abort of a node that just failed can't cancel the recovery its failure started.
-    this.emitter.listen(key, AsyncLocalStorage.bind(handler));
+    const asListener: typeof handler = (payload, meta) =>
+      handlerOf.run(currentNode.getStore(), handler, payload, meta);
+    this.emitter.listen(key, AsyncLocalStorage.bind(asListener));
   }
 
   once<K extends keyof InstanceEvents<Events, Result>>(
