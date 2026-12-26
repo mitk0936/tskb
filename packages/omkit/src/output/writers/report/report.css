@@ -113,42 +113,6 @@ button {
   display: none !important;
 }
 
-/* ── loader ─────────────────────────────────────────────── */
-#loader {
-  position: fixed;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  background: var(--bg);
-  z-index: 100;
-}
-.loader-card {
-  display: grid;
-  justify-items: center;
-  gap: 14px;
-}
-.loader-spin {
-  width: 42px;
-  height: 42px;
-  border-radius: 50%;
-  border: 3px solid var(--line);
-  border-top-color: var(--accent);
-  animation: spin 0.9s linear infinite;
-}
-.loader-title {
-  font-size: 16px;
-  font-weight: 600;
-}
-.loader-step {
-  color: var(--text-3);
-  font-size: 12px;
-}
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
 /* ── shell ──────────────────────────────────────────────── */
 #app {
   height: 100vh;
@@ -953,6 +917,170 @@ button {
 }
 .flow-l.call.hot {
   background: color-mix(in srgb, var(--hue) 38%, var(--panel));
+}
+/* the text that stands where the code does: rows measured beforehand, each on its own line */
+.flow-text {
+  box-sizing: border-box;
+  height: 100%;
+  padding: 4px 6px 4px 10px;
+  border-left: 4px solid var(--hue);
+  font: 13px/19px var(--sans);
+  color: var(--text);
+  cursor: pointer;
+  user-select: text;
+}
+.flow-text.intro {
+  cursor: default;
+}
+.flow-text:not(.intro).hot {
+  background: color-mix(in srgb, var(--hue) 14%, var(--panel));
+}
+.flow-text.intro .about {
+  font-size: 14px;
+  line-height: 21px;
+}
+.flow-view .flow-t {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  white-space: pre;
+  overflow: hidden;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+}
+.flow-view .flow-t.fact {
+  display: flex;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--text-2);
+}
+.flow-t.fact b {
+  flex: none;
+  font-weight: 600;
+  color: var(--text-3);
+}
+.flow-t.fact a {
+  color: var(--accent);
+}
+.flow-view .flow-t:is(.said, .path, .verdict) {
+  font-weight: 600;
+  color: var(--text-2);
+}
+.flow-view .flow-t.verdict {
+  line-height: 21px;
+}
+.flow-view .flow-t.ok:is(.said, .verdict)::first-letter,
+.flow-view .flow-t.ok.path::first-letter {
+  color: var(--ok);
+}
+.flow-view .flow-t.failed {
+  color: var(--fail);
+}
+.flow-view .flow-t.cancelled::first-letter {
+  color: var(--cancel);
+}
+.flow-view .flow-t:is(.quote, .more) {
+  color: var(--text-2);
+}
+.flow-view button.flow-t {
+  cursor: pointer;
+}
+.flow-view button.flow-t.path.ok {
+  color: var(--accent);
+}
+.flow-view button.flow-t:is(:hover, :focus-visible) {
+  text-decoration: underline;
+}
+/* how the run ended: the card its line leads to */
+.flow-ended {
+  box-sizing: border-box;
+  height: 100%;
+  padding: 11px 14px;
+  border: 1.5px solid var(--hue);
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--hue) 9%, var(--panel));
+  font: 13px/19px var(--sans);
+  color: var(--text-2);
+}
+.flow-view .flow-t.ended {
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 24px;
+  color: var(--text);
+}
+.flow-ended .flow-t.path,
+.flow-ended .flow-t.more {
+  line-height: 21px;
+}
+.flow-view .flow-ended .flow-t.first {
+  margin-top: 10px;
+}
+.flow-result text {
+  font: 700 14px var(--sans);
+}
+/* the flow is a run's first page: its details open with a step, its logs and checks with a tab */
+@media (min-width: 1101px) {
+  #app.is-flow:not(.with-details) .main {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #app.is-flow:not(.with-details) :is(.details, .split-x) {
+    display: none;
+  }
+}
+#app.is-flow .details .details-close {
+  display: grid;
+}
+#app.is-flow:has(.lower.shut) {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+#app.is-flow .lower.shut {
+  grid-template-rows: auto;
+}
+#app.is-flow .lower.shut :is(.body, .filter),
+#app.is-flow:has(.lower.shut) .split-y {
+  display: none;
+}
+#app.is-flow .lower.shut .tabs {
+  border-bottom: 0;
+}
+#app.is-flow .lower-fold {
+  display: grid;
+  flex: none;
+  margin-left: 6px;
+}
+#app.is-flow .lower-fold svg {
+  transform: rotate(90deg);
+}
+#app.is-flow .shut .lower-fold svg {
+  transform: rotate(-90deg);
+}
+/* two views of one thing, in the same corner of the tabs that have them */
+.view-switch {
+  position: absolute;
+  top: 8px;
+  right: 44px;
+  z-index: 6;
+}
+.view-switch[hidden] {
+  display: none;
+}
+.view-switch .btn {
+  padding: 5px 12px;
+  font-size: 12.5px;
+}
+@media (max-width: 700px) {
+  /* clear of the first card and the heading that stays at the top */
+  .view-switch {
+    top: auto;
+    right: auto;
+    bottom: 12px;
+    left: 12px;
+    box-shadow: var(--shadow);
+  }
 }
 .flow-l em {
   flex: none;
@@ -3876,19 +4004,6 @@ mark.cs-hit.cur {
 .map-badge.unproven {
   color: var(--text-3);
 }
-.map-all {
-  border: 1px solid var(--line);
-  background: transparent;
-  color: var(--text-2);
-  border-radius: 6px;
-  padding: 2px 8px;
-  font: 600 11px var(--sans);
-  cursor: pointer;
-}
-.map-all.active {
-  background: var(--raise);
-  color: var(--text);
-}
 
 /* ── a proof node's evidence in the details panel ── */
 .proof-e {
@@ -3900,6 +4015,197 @@ mark.cs-hit.cur {
 }
 .proof-e.bad {
   color: var(--fail);
+}
+
+/* ── a path as a diagram, over the map (diagram.js) ── */
+.map-view.under {
+  visibility: hidden;
+}
+@media (min-width: 701px) {
+  .timeline.is-map .view-switch {
+    right: 10px;
+  }
+}
+.diagram-view {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: radial-gradient(var(--line-soft) 1px, transparent 1.4px) 0 0 / 22px 22px var(--panel);
+}
+.diagram-view[hidden] {
+  display: none;
+}
+.dg-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  user-select: none;
+}
+.dg-svg:active {
+  cursor: grabbing;
+}
+.dg-card > rect {
+  fill: color-mix(in srgb, var(--path) 12%, var(--panel));
+  stroke: var(--path);
+  stroke-width: 1.5;
+}
+.dg-kicker {
+  fill: var(--text-2);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+.dg-title {
+  fill: var(--text);
+  font-size: 17px;
+  font-weight: 700;
+}
+.dg-desc {
+  fill: var(--text-2);
+  font-size: 13px;
+}
+.dg-stamp {
+  --verdict: var(--text-2);
+}
+.dg-stamp.proven {
+  --verdict: var(--ok);
+}
+.dg-stamp.failed {
+  --verdict: var(--fail);
+}
+.dg-stamp rect {
+  fill: color-mix(in srgb, var(--verdict) 16%, var(--panel));
+  stroke: var(--verdict);
+}
+.dg-stamp text {
+  fill: var(--verdict);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+.dg-frame rect {
+  fill: color-mix(in srgb, var(--slab) 55%, transparent);
+  stroke: var(--slab-line);
+  stroke-opacity: 0.45;
+}
+.dg-frame-t {
+  fill: var(--text-3);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.dg-shape {
+  fill: var(--panel);
+  stroke: var(--kind, var(--slab-line));
+  stroke-width: 1.5;
+}
+.dg-rim {
+  fill: none;
+  stroke: var(--kind);
+  stroke-width: 1.5;
+}
+/* what a part is, in its own colour; in a path this run didn't prove everything is grey */
+.dg-part.actor {
+  --kind: var(--p1);
+}
+.dg-part.storage {
+  --kind: var(--p2);
+}
+.dg-part.environment {
+  --kind: var(--p3);
+}
+.dg-svg.unproven .dg-part {
+  --kind: var(--text-3);
+}
+.dg-part.actor .dg-shape,
+.dg-part.storage .dg-shape,
+.dg-part.environment .dg-shape {
+  fill: color-mix(in srgb, var(--kind) 20%, var(--panel));
+}
+.dg-part-t {
+  fill: var(--text);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.dg-part-s {
+  fill: var(--text-2);
+  font-size: 12px;
+}
+.dg-edge {
+  fill: none;
+  stroke: var(--text-3);
+  stroke-width: 1.6;
+}
+.dg-tip {
+  fill: var(--text-3);
+}
+.dg-label rect {
+  fill: var(--panel);
+  stroke: var(--line);
+}
+.dg-row {
+  cursor: pointer;
+}
+.dg-row circle {
+  fill: var(--text-3);
+}
+.dg-no {
+  fill: var(--panel);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+.dg-via {
+  fill: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+/* walking it: the step you are on in the path's colour, the ones before it lit, the rest dimmed */
+.dg-edge,
+.dg-label,
+.dg-part {
+  transition: opacity 0.25s;
+}
+.dg-svg.stepping .dg-edge,
+.dg-svg.stepping .dg-label {
+  opacity: 0.18;
+}
+.dg-svg.stepping .dg-part {
+  opacity: 0.35;
+}
+.dg-svg.stepping .dg-edge.lit {
+  opacity: 0.6;
+}
+.dg-svg.stepping .dg-label.lit,
+.dg-svg.stepping .dg-part.lit,
+.dg-svg.stepping .now {
+  opacity: 1;
+}
+.dg-edge.now {
+  stroke: var(--path);
+  stroke-width: 2.6;
+}
+.dg-tip.now,
+.dg-mover,
+.dg-row.now circle {
+  fill: var(--path);
+}
+.dg-label.now rect {
+  stroke: var(--path);
+  stroke-width: 1.5;
+}
+.dg-row.now .dg-via {
+  fill: var(--text);
+  font-weight: 700;
+}
+.dg-part.now .dg-shape {
+  stroke: var(--path);
+  stroke-width: 2.6;
+}
+.map-checked {
+  display: block;
+  margin: 6px 4px 0;
+  font-size: 12px;
+  text-align: left;
 }
 
 /* ── the map on a small screen: pick a path below it, then go through its steps ── */
@@ -4125,715 +4431,14 @@ mark.cs-hit.cur {
   }
 }
 
-/* ── story view (spike: story.js) ─────────────────────────── */
-#app.is-story {
-  grid-template-rows: auto minmax(0, 1fr);
-}
-#app.is-story .bottom,
-#app.is-story .split-y,
-#app.is-story .details,
-#app.is-story .split-x,
-#app.is-story .legend-btn,
-#app.is-story .details-btn {
-  display: none;
-}
-#app.is-story .main {
-  grid-template-columns: minmax(0, 1fr);
-}
-.story-view {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
-.story-view > * {
-  flex: none;
-}
-.story-view > .st-canvas {
-  flex: 1 1 0;
-}
-.story-view [hidden] {
-  display: none !important;
-}
-.st-head {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px 12px;
-  align-items: center;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--line);
-}
-.st-back {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font: inherit;
-  font-size: 13px;
-  color: var(--accent);
-  background: none;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  height: 32px;
-  padding: 0 10px 0 6px;
-  cursor: pointer;
-}
-.st-back:hover {
-  border-color: var(--line);
-  background: var(--panel-2);
-}
-.st-back svg {
-  width: 15px;
-  height: 15px;
-}
-.st-sep {
-  color: var(--text-3);
-}
-.st-of {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  margin-left: auto;
-  font-size: 12.5px;
-  color: var(--text-3);
-}
-.st-of .btn {
-  border-radius: 8px;
-}
-.st-of .btn:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-.st-here {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 13px;
-  font-weight: 600;
-  height: 32px;
-}
-.st-here svg {
-  width: 15px;
-  height: 15px;
-  color: var(--accent);
-}
-/* the run's way to its paths, and a path's to the map: the head's one button each, at its end */
-.st-jump,
-.st-onmap {
-  margin-left: auto;
-  border: 1px solid var(--line) !important;
-  border-radius: 8px;
-  background: var(--panel-2);
-  height: 32px;
-  gap: 7px;
-}
-.st-jump:hover,
-.st-onmap:hover {
-  border-color: var(--accent) !important;
-}
-.st-of + .st-onmap {
-  margin-left: 0;
-}
-.st-jump > svg:last-child {
-  width: 14px;
-  height: 14px;
-}
-.st-count {
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--ok);
-  background: color-mix(in srgb, var(--ok) 14%, transparent);
-  border-radius: 9px;
-  padding: 1px 7px;
-}
-.st-pick {
-  font: inherit;
-  font-size: 13px;
-  color: var(--text);
-  background: var(--panel-2);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  height: 32px;
-  padding: 0 8px;
-  max-width: 100%;
-}
-.st-canvas {
-  position: relative;
-  min-height: 0;
-  overflow: hidden;
-  background: radial-gradient(var(--line-soft) 1px, transparent 1.4px) 0 0 / 22px 22px;
-}
-.st-svg {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  cursor: grab;
-  user-select: none;
-}
-.st-svg:active {
-  cursor: grabbing;
-}
-/* the bar under the diagram */
-.st-ctl {
-  display: flex;
-  align-items: center;
-  gap: 10px 14px;
-  padding: 12px 16px;
-  border-top: 1px solid var(--line);
-  background: var(--panel-2);
-}
-.st-ctl > .btn {
-  border-radius: 8px;
-  flex: none;
-}
-.st-ctl > .btn + .btn {
-  margin-left: 0;
-}
-.st-next {
-  background: var(--accent) !important;
-  border-color: var(--accent) !important;
-  color: #fff !important;
+/* the one button to press next */
+.btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
   min-width: 92px;
   justify-content: center;
   gap: 4px;
-}
-.st-ctl > .btn:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-.st-cap {
-  flex: 1 1 auto;
-  min-width: 0;
-  padding-left: 6px;
-}
-.st-who {
-  font-size: 12px;
-  color: var(--text-3);
-}
-.st-what {
-  font-size: 16px;
-  font-weight: 600;
-  line-height: 1.35;
-}
-.st-how {
-  margin-top: 2px;
-  font-size: 13px;
-  color: var(--text-2);
-}
-.st-how:empty {
-  display: none;
-}
-.st-bad {
-  margin-top: 4px;
-  color: var(--fail);
-}
-.st-mark.ok {
-  color: var(--ok);
-  fill: var(--ok);
-}
-.st-mark.failed {
-  color: var(--fail);
-  fill: var(--fail);
-}
-.st-mark.idle {
-  color: var(--text-3);
-  fill: var(--text-3);
-}
-.st-mark.cancelled,
-.st-mark.running {
-  color: var(--cancel);
-  fill: var(--cancel);
-}
-.st-what code,
-.st-how code,
-.st-checks code {
-  font-family: var(--mono);
-  font-size: 0.9em;
-  background: var(--raise);
-  padding: 0 4px;
-  border-radius: 4px;
-}
-.st-tog {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font: inherit;
-  color: var(--text-2);
-  background: none;
-  border: 0;
-  padding: 0;
-  cursor: pointer;
-  text-decoration: underline dotted;
-  text-underline-offset: 3px;
-}
-.st-tog:hover {
-  color: var(--text);
-}
-.st-tog svg {
-  width: 13px;
-  height: 13px;
-}
-.st-links {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 6px;
-  flex: 0 1 auto;
-  max-width: 46%;
-}
-.st-links:empty {
-  display: none;
-}
-.st-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font: inherit;
-  font-size: 12.5px;
-  color: var(--accent);
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 99px;
-  padding: 3px 10px;
-  cursor: pointer;
-  max-width: 100%;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.st-link:hover {
-  border-color: var(--accent);
-}
-/* the words in a box of their own: a flex button's bare text cannot end in "…" */
-.st-link > span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.st-link svg {
-  width: 13px;
-  height: 13px;
-  flex: none;
-}
-.st-checks {
-  border-top: 1px solid var(--line);
-  padding: 10px 16px 12px;
-  max-height: 24vh;
-  overflow: auto;
-}
-.st-checks ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: 4px 18px;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
-}
-.st-checks li {
-  display: grid;
-  grid-template-columns: 16px minmax(0, 1fr);
-  gap: 6px;
-  font-size: 13px;
-}
-.st-checks li b {
-  color: var(--ok);
-}
-.st-checks li.bad b {
-  color: var(--fail);
-}
-.st-checks li.snap b {
-  color: var(--text-3);
-}
-/* the diagram: execution */
-.st-node .st-shape,
-.st-node.card > rect,
-.st-node.end > rect {
-  fill: var(--panel);
-  stroke: var(--slab-line);
-  stroke-width: 1.5;
-}
-.st-node.card > rect {
-  fill: color-mix(in srgb, var(--accent) 12%, var(--panel));
-  stroke: var(--accent);
-}
-/* what `.describe()` says besides the summary: its name in a column, what it says beside it */
-.st-prop {
-  fill: var(--text-2);
-  font-size: 12px;
-}
-.st-prop-k {
-  fill: var(--text-3);
-  font-size: 11.5px;
-  font-weight: 600;
-}
-.st-prop.url {
-  fill: var(--accent);
-  text-decoration: underline;
-}
-.st-pathrow {
-  cursor: pointer;
-}
-.st-pathrow rect {
-  fill: transparent;
-}
-.st-pathrow:hover rect {
-  fill: var(--accent-soft);
-}
-.st-pathrow-m {
-  font-size: 12.5px;
-  font-weight: 700;
-  fill: var(--cancel);
-}
-.st-pathrow.works .st-pathrow-m {
-  fill: var(--ok);
-}
-.st-pathrow.broken .st-pathrow-m {
-  fill: var(--fail);
-}
-.st-pathrow-t {
-  fill: var(--text);
-  font-size: 12.5px;
-  font-weight: 500;
-}
-.st-pathrow:hover .st-pathrow-t {
-  fill: var(--accent);
-  text-decoration: underline;
-}
-.st-stamp rect {
-  fill: color-mix(in srgb, var(--cancel) 16%, var(--panel));
-  stroke: var(--cancel);
-}
-.st-stamp text {
-  fill: var(--cancel);
-  font-size: 12.5px;
-  font-weight: 700;
-}
-.st-stamp.works rect {
-  fill: color-mix(in srgb, var(--ok) 16%, var(--panel));
-  stroke: var(--ok);
-}
-.st-stamp.works text {
-  fill: var(--ok);
-}
-.st-stamp.broken rect {
-  fill: color-mix(in srgb, var(--fail) 16%, var(--panel));
-  stroke: var(--fail);
-}
-.st-stamp.broken text {
-  fill: var(--fail);
-}
-.st-node.frame .st-shape {
-  fill: color-mix(in srgb, var(--slab) 60%, transparent);
-  stroke: color-mix(in srgb, var(--hue) 55%, var(--slab-line));
-  stroke-dasharray: 5 4;
-}
-.st-node.box.failed .st-shape,
-.st-node.frame.failed .st-shape {
-  stroke: var(--fail);
-}
-.st-node.end.ok > rect {
-  fill: color-mix(in srgb, var(--ok) 14%, var(--panel));
-  stroke: var(--ok);
-}
-.st-node.end.failed > rect {
-  fill: color-mix(in srgb, var(--fail) 14%, var(--panel));
-  stroke: var(--fail);
-}
-.st-node.end.cancelled > rect {
-  stroke: var(--cancel);
-}
-.st-rule {
-  stroke: var(--line);
-  stroke-dasharray: 3 4;
-}
-.st-tile {
-  fill: color-mix(in srgb, var(--hue) 18%, transparent);
-}
-.st-ico {
-  fill: none;
-  stroke: var(--hue);
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.st-kicker {
-  fill: var(--accent);
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-}
-.st-start-t {
-  fill: var(--text);
-  font-size: 17px;
-  font-weight: 700;
-}
-.st-start-s {
-  fill: var(--text-2);
-  font-size: 13px;
-}
-/* the result card: its verdict in its colour */
-.st-node.end.ok .st-start-t,
-.st-node.end.ok .st-kicker {
-  fill: var(--ok);
-}
-.st-node.end.failed .st-start-t,
-.st-node.end.failed .st-kicker {
-  fill: var(--fail);
-}
-.st-node.end.cancelled .st-start-t,
-.st-node.end.cancelled .st-kicker {
-  fill: var(--cancel);
-}
-.st-node-t {
-  fill: var(--text);
-  font-size: 13.5px;
-  font-weight: 600;
-}
-.st-node-s,
-.st-meta-t {
-  fill: var(--text-3);
-  font-size: 12px;
-}
-/* a task's string name, under the title its binding gave it */
-.st-node-n {
-  fill: var(--text-3);
-  font-size: 11.5px;
-}
-/* a task's tags, under its title, as they are written */
-.st-chip rect {
-  fill: var(--raise);
-  stroke: var(--line);
-}
-.st-chip text {
-  fill: var(--text-2);
-  font-size: 11px;
-  font-weight: 500;
-}
-/* what a task says it does, under its title */
-.st-node-d {
-  fill: var(--text-2);
-  font-size: 12px;
-}
-.st-more rect {
-  fill: var(--panel-2);
-  stroke: var(--line);
-  stroke-dasharray: 3 2;
-}
-.st-more text {
-  fill: var(--text-3);
-  font-size: 11.5px;
-  font-weight: 600;
-}
-.st-more path {
-  fill: none;
-  stroke: var(--text-3);
-  stroke-width: 1.6;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.st-more:hover rect {
-  stroke: var(--accent);
-  stroke-dasharray: none;
-}
-.st-more:hover text {
-  fill: var(--accent);
-}
-.st-more:hover path {
-  stroke: var(--accent);
-}
-/* the diagram: paths */
-.st-frame rect {
-  fill: color-mix(in srgb, var(--slab) 55%, transparent);
-  stroke: var(--slab-line);
-  stroke-opacity: 0.45;
-}
-.st-frame-t {
-  fill: var(--text-3);
-  font-size: 12.5px;
-  font-weight: 600;
-}
-.st-node.actor .st-shape {
-  fill: color-mix(in srgb, var(--p1) 22%, var(--panel));
-  stroke: var(--p1);
-}
-.st-node.storage .st-shape {
-  fill: color-mix(in srgb, var(--p2) 20%, var(--panel));
-  stroke: var(--p2);
-}
-.st-node.storage .st-rim {
-  fill: none;
-  stroke: var(--p2);
-  stroke-width: 1.5;
-}
-.st-node.environment .st-shape {
-  fill: color-mix(in srgb, var(--p3) 20%, var(--panel));
-  stroke: var(--p3);
-}
-.st-label rect {
-  fill: var(--panel);
-  stroke: var(--line);
-}
-.st-label circle {
-  fill: var(--text-3);
-}
-.st-label-n {
-  fill: var(--panel);
-  font-size: 10.5px;
-  font-weight: 700;
-}
-.st-label-t {
-  fill: var(--text-2);
-  font-size: 12.5px;
-  font-weight: 500;
-}
-.st-row.now circle {
-  fill: var(--accent);
-}
-.st-row.now .st-label-t {
-  fill: var(--text);
-  font-weight: 700;
-}
-/* lines, and stepping through them */
-.st-edge {
-  fill: none;
-  stroke: var(--text-3);
-  stroke-width: 1.6;
-}
-.st-tip {
-  fill: var(--text-3);
-}
-.st-tip.now {
-  fill: var(--accent);
-}
-.st-mover {
-  fill: var(--accent);
-}
-.st-svg .st-edge,
-.st-svg .st-label,
-.st-svg .st-node {
-  transition: opacity 0.25s;
-}
-.st-svg.stepping .st-edge,
-.st-svg.stepping .st-label {
-  opacity: 0.18;
-}
-.st-svg.stepping .st-node {
-  opacity: 0.35;
-}
-.st-svg.stepping .st-node.card:not(.end),
-.st-svg.stepping .st-node.lit,
-.st-svg.stepping .st-edge.lit,
-.st-svg.stepping .st-label.lit {
-  opacity: 1;
-}
-.st-svg.stepping .st-edge.lit:not(.now) {
-  opacity: 0.6;
-}
-.st-svg .st-edge.now {
-  opacity: 1;
-  stroke: var(--accent);
-  stroke-width: 2.6;
-}
-.st-svg .st-label.now {
-  opacity: 1;
-}
-.st-svg .st-label.now rect {
-  stroke: var(--accent);
-  stroke-width: 1.5;
-}
-.st-svg .st-node.now {
-  opacity: 1;
-}
-.st-svg .st-node.now .st-shape,
-.st-svg .st-node.card.now > rect,
-.st-svg .st-node.end.now > rect {
-  stroke: var(--accent);
-  stroke-width: 2.6;
-  stroke-dasharray: none;
-  filter: drop-shadow(0 0 8px color-mix(in srgb, var(--accent) 45%, transparent));
-}
-.st-svg .st-node.frame.now .st-shape {
-  stroke-width: 2;
-  filter: none;
-}
-@media (max-width: 860px) {
-  .st-ctl {
-    flex-wrap: wrap;
-  }
-  .st-links {
-    flex-direction: row;
-    flex-wrap: wrap;
-    max-width: none;
-    align-items: center;
-    min-width: 0;
-  }
-}
-/* a phone: what happened on top, the buttons along the bottom edge (where they stay put while the
-   words above change height), and the links beside them in one row that scrolls */
-@media (max-width: 700px) {
-  .st-ctl {
-    gap: 8px;
-    padding: 10px 12px;
-  }
-  .st-cap {
-    order: -1;
-    flex: 1 1 100%;
-    padding-left: 0;
-  }
-  .st-what {
-    font-size: 15px;
-  }
-  .st-links {
-    flex: 1 1 0;
-    flex-wrap: nowrap;
-    justify-content: flex-start;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-  .st-link {
-    flex: none;
-  }
-  /* a path's head on one row: back, the path to pick (it cuts its own name short), and which */
-  .st-head {
-    flex-wrap: nowrap;
-    gap: 6px;
-    padding: 8px 10px;
-  }
-  .st-back {
-    flex: none;
-    padding: 0 8px;
-  }
-  .st-sep,
-  .st-onmap span {
-    display: none;
-  }
-  .st-onmap {
-    flex: none;
-    padding-inline: 8px;
-  }
-  .st-pick {
-    flex: 1 1 0;
-    min-width: 0;
-  }
-  .st-of {
-    flex: none;
-    gap: 2px;
-  }
-  /* the picker says which path; its room goes to the name */
-  .st-of > span {
-    display: none;
-  }
-  .st-of .btn {
-    padding-inline: 7px;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .st-svg .st-edge,
-  .st-svg .st-label,
-  .st-svg .st-node {
-    transition: none;
-  }
 }
 
 /* ── what this page is: the line over the title, the ⓘ panel, and each tab's first-visit card ── */
@@ -5030,11 +4635,8 @@ mark.cs-hit.cur {
   line-height: 1.45;
   color: var(--text-2);
 }
-#app.is-story .tab-intro {
-  top: 66px; /* under the run's head */
-}
 .timeline.is-flow .tab-intro {
-  top: 40px; /* under the legend's ⓘ */
+  top: 48px; /* under the switch and the legend's ⓘ */
 }
 .ti-head {
   display: flex;
@@ -5087,7 +4689,9 @@ mark.cs-hit.cur {
   .ti-btns .btn {
     height: 30px;
   }
-  #app.is-story .tab-intro {
-    top: 56px;
+  /* what the run did, at the top, is not to be covered */
+  .timeline.is-flow .tab-intro {
+    top: auto;
+    bottom: 58px;
   }
 }

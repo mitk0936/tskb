@@ -5,6 +5,7 @@ import { createInterface } from "node:readline";
 import { newUuid, shortId } from "../../foundation/ids.ts";
 import { isArchive, isTextMime, mimeOf } from "../../foundation/mime.ts";
 import { PLACEHOLDER, type Redactor } from "../../foundation/Redactor.ts";
+import { isPackedReport } from "./packedReport.ts";
 import {
   isRewriteTemp,
   REWRITE_TMP_MARK,
@@ -18,7 +19,7 @@ export interface FileScan {
   redacted: string[];
   /** Binary files holding a registered value: never changed, so only reported. */
   flagged: Array<{ file: string; label: string }>;
-  /** Compressed archives: a byte search can't see inside them. */
+  /** Compressed archives, and other runs' reports: a byte search can't see inside them. */
   unscanned: string[];
   /** Text files a rewrite could not replace (Windows: someone had them open). */
   skipped: Array<{ file: string; reason: string }>;
@@ -35,8 +36,9 @@ type Rename = (from: string, to: string) => Promise<void>;
 /**
  * Take every secret the redactor knows out of these files. Text is rewritten in place, through a
  * temporary file, and JSON (`.json`, `.har`) also gets the key-name layer; binary files are
- * searched for every registered value and its encoded forms, and only reported; archives are
- * listed as unscanned. A file that can't be read or replaced is reported as skipped.
+ * searched for every registered value and its encoded forms, and only reported; archives and
+ * other runs' reports are listed as unscanned. A file that can't be read or replaced is reported
+ * as skipped.
  */
 export async function scanFiles(
   files: readonly string[],
@@ -45,7 +47,7 @@ export async function scanFiles(
 ): Promise<FileScan> {
   const scan: FileScan = { redacted: [], flagged: [], unscanned: [], skipped: [] };
   for (const file of files) {
-    if (isArchive(file)) {
+    if (isArchive(file) || (await isPackedReport(file))) {
       scan.unscanned.push(file);
       continue;
     }
@@ -155,19 +157,27 @@ export async function searchText(
   forms: ReadonlyArray<{ label: string; text: string }>
 ): Promise<string | undefined> {
   if (forms.length === 0) return undefined;
-  const placeholders = new RegExp(PLACEHOLDER.source, "g");
   const input = createReadStream(file, { encoding: "utf8" });
   const lines = createInterface({ input, crlfDelay: Infinity });
   try {
     for await (const line of lines) {
-      const bare = line.replace(placeholders, "\u0000");
-      for (const form of forms) if (bare.includes(form.text)) return form.label;
+      const label = searchLine(line, forms);
+      if (label !== undefined) return label;
     }
     return undefined;
   } finally {
     lines.close();
     input.destroy(); // let go of the file now: on Windows an open handle blocks its rewrite
   }
+}
+
+/** The label of the first of `forms` in `line`, outside omkit's placeholders. */
+export function searchLine(
+  line: string,
+  forms: ReadonlyArray<{ label: string; text: string }>
+): string | undefined {
+  const bare = line.replace(new RegExp(PLACEHOLDER.source, "g"), "\u0000");
+  return forms.find((form) => bare.includes(form.text))?.label;
 }
 
 /**

@@ -110,6 +110,7 @@ const WriteReportExport = ref as tskb.Exports["omkit.writeReport"];
 const ActionRunExport = ref as tskb.Exports["omkit.ActionRun"];
 const ExecutionTreeModule = ref as tskb.Modules["omkit.core.execution-tree"];
 const RunFolderTerm = ref as tskb.Terms["run-folder"];
+const D3External = ref as tskb.Externals["d3"];
 
 // ─── Documentation ────────────────────────────────────────────────────────────
 
@@ -156,13 +157,20 @@ export default (
     </P>
     <P>
       Last, {WriteReportExport} turns the same run view and history into <code>report.html</code>, a
-      page a human opens instead of reading logs. It inlines everything: the data as one JSON block
-      (including each action's source, cut from its file with the TypeScript parser so the popover
-      shows the whole definition), each image as its own base64 block (decoded only when shown, so
-      the page parses in time proportional to the log, not the screenshots), d3, and the viewer. The
-      page paints a loader first and swaps it out once the data is parsed. It is a convenience over
-      the record, not part of it: if it cannot be written, the run keeps its verdict, its exit code,
-      and its other files.
+      page a human opens instead of reading logs. It opens on the run told in words, for a reader
+      who has never seen it, and the same steps can be read beside the code that ran them.
+    </P>
+    <P>
+      The page inlines everything: the data (including each action's source, cut from its file with
+      the TypeScript parser so the popover shows the whole definition), each image as its own block
+      (decoded only when shown, so the page opens in time proportional to the log, not the
+      screenshots), the parts of {D3External} the viewer uses, and the viewer. The data, the code
+      and the styles are compressed, because a report is attached and sent around, and the source it
+      carries repeats itself. A small plain script paints a loader, unpacks them in the browser and
+      starts the viewer. So the page can't be searched as text, by a person or by omkit itself:
+      anything that has to look inside it does so before it is packed, or reads the other files,
+      which hold the same run. It is a convenience over the record, not part of it: if it cannot be
+      written, the run keeps its verdict, its exit code, and its other files.
     </P>
 
     <P>

@@ -1,14 +1,15 @@
 import fs from "node:fs";
 import path from "node:path";
+import { readable } from "../../../support/read-report.ts";
 
-/** Every file under `dir`, recursively, as `[relative path, text]`. */
+/** Every file under `dir`, recursively, as `[relative path, text]`; a report's text unpacked. */
 export function filesUnder(dir: string): Array<[string, string]> {
   const out: Array<[string, string]> = [];
   const walk = (at: string): void => {
     for (const entry of fs.readdirSync(at, { withFileTypes: true })) {
       const abs = path.join(at, entry.name);
       if (entry.isDirectory()) walk(abs);
-      else out.push([path.relative(dir, abs), fs.readFileSync(abs, "latin1")]);
+      else out.push([path.relative(dir, abs), readable(abs).toString("latin1")]);
     }
   };
   walk(dir);

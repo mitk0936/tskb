@@ -8,6 +8,7 @@ import { z } from "zod";
 import { action, om, intent } from "../../../src/index.ts";
 import { Boundary, Code, Concept, Map } from "../../../src/maps/index.ts";
 import { ExecutionTree } from "../../../src/core/ExecutionTree.ts";
+import { unpackReport } from "../../support/read-report.ts";
 
 // A 1×1 transparent PNG — enough bytes to prove an image travels into the page as base64.
 const PNG = Buffer.from(
@@ -58,10 +59,9 @@ interface Payload {
 }
 
 async function readReport(): Promise<{ html: string; payload: Payload }> {
-  const html = await readFile(path.join(ExecutionTree.last!.folder.path(), "report.html"), "utf8");
-  const match = /<script id="omkit-data" type="application\/json">([\s\S]*?)<\/script>/.exec(html);
-  expect(match).not.toBeNull();
-  return { html, payload: JSON.parse(match![1]!) as Payload };
+  return unpackReport(
+    await readFile(path.join(ExecutionTree.last!.folder.path(), "report.html"), "utf8")
+  );
 }
 
 describe("report.html", () => {
@@ -305,7 +305,7 @@ describe("report.html", () => {
     // the proof's details carry a jump to `<trajectory> · <path>` on the Map tab
     expect(source).toMatch(/data-map-path=/);
     expect(source).toMatch(/function showPathOnMap\(name\)/);
-    // only the list (a path's row, All paths) sets which paths are drawn:
+    // only a path's row and "Choose a path" set which paths are drawn:
     // a click on the map's floor, a node or a step leaves `trajFocus` alone
     const mapClicks = source.slice(
       source.indexOf("function renderMap()"),
@@ -739,28 +739,30 @@ describe("report.html", () => {
     expect(css).toMatch(/\.map-traj\.unproven/);
   });
 
-  test("the Story tells only the paths this run checked, and calls none it didn't check proved", async () => {
+  test("the page opens on the Flow, the first of its tabs, then the Map and the Timeline", async () => {
     const dir = path.resolve(import.meta.dirname, "../../../src/output/writers/report");
-    const source = await readFile(path.join(dir, "story.js"), "utf8");
-    // a path without a proof in this run never becomes one of its scenarios
-    expect(source).toMatch(/if \(!proofs\.length\) continue;[\s\S]*scen\.push\(/);
-    expect(source).not.toMatch(/unchecked|Not proven|Nothing in this run checked/);
-    // one of them may have failed, so together they are "checked", not "proved"
-    expect(source).toMatch(/plural\(scen\.length, "path"\)\} it checked/);
+    const source = await readFile(path.join(dir, "report.js"), "utf8");
+    const tabs = [...source.matchAll(/<button class="btn[^"]*" data-view="(\w+)"/g)].map(
+      (m) => m[1]
+    );
+    expect(tabs).toEqual(["flow", "map", "timeline"]);
+    expect(source).toMatch(/\n    setView\("flow"\);\n    renderDetails\(\);/);
+    // "What is this page?" tells about each of them, and about no other
+    const info = source.slice(
+      source.indexOf("const TAB_INFO"),
+      source.indexOf("function aboutHtml")
+    );
+    expect([...info.matchAll(/^ {4}(\w+): \{/gm)].map((m) => m[1])).toEqual(tabs);
   });
 
-  test("a warning is told in the Errors tab, and a cached task as skipped, not finished", async () => {
+  test("a warning is told in the Errors tab", async () => {
     const dir = path.resolve(import.meta.dirname, "../../../src/output/writers/report");
     const source = await readFile(path.join(dir, "report.js"), "utf8");
     // with nothing failed, the tab still shows it
     expect(source).toMatch(/if \(!model\.errors\.length && !warnings\.length\)/);
     expect(source).toMatch(/id="go-warnings"/);
-    // the Story and the Map have no Errors tab under them: its links lead to one that has
-    expect(source).toMatch(
-      /state\.view === "map" \|\| state\.view === "story"\) setView\("timeline"\)/
-    );
-    const story = await readFile(path.join(dir, "story.js"), "utf8");
-    expect(story).toMatch(/n\.v\.cached\s*\? "Skipped, nothing changed"/);
+    // the Map has no Errors tab under it: its links lead to a tab that has
+    expect(source).toMatch(/state\.view === "map"\) setView\("timeline"\)/);
   });
 
   test("a class's members stand together on its base, whether or not it is on the map itself", async () => {

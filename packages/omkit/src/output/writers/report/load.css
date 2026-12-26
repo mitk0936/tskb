@@ -1,0 +1,67 @@
+/* omkit run report — what shows while load.js unpacks the page: these few styles are plain in it */
+:root {
+  --load-bg: #0b1020;
+  --load-text: #e6eaf5;
+  --load-text-2: #8793b6;
+  --load-line: #222c4d;
+  --load-accent: #3b82f6;
+}
+:root[data-theme="light"] {
+  --load-bg: #f4f6fb;
+  --load-text: #182033;
+  --load-text-2: #66718f;
+  --load-line: #dde2ee;
+  --load-accent: #2563eb;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --load-bg: #f4f6fb;
+    --load-text: #182033;
+    --load-text-2: #66718f;
+    --load-line: #dde2ee;
+    --load-accent: #2563eb;
+  }
+}
+#loader {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: var(--load-bg);
+  color: var(--load-text);
+  font:
+    13px/1.4 system-ui,
+    -apple-system,
+    "Segoe UI",
+    Roboto,
+    sans-serif;
+  z-index: 100;
+}
+.loader-card {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  padding: 0 20px;
+  text-align: center;
+}
+.loader-spin {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  border: 3px solid var(--load-line);
+  border-top-color: var(--load-accent);
+  animation: spin 0.9s linear infinite;
+}
+.loader-title {
+  font-size: 16px;
+  font-weight: 600;
+}
+.loader-step {
+  color: var(--load-text-2);
+  font-size: 12px;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

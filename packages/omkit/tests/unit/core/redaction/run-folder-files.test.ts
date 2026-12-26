@@ -1,10 +1,12 @@
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { om } from "../../../../src/index.ts";
 import { ExecutionTree } from "../../../../src/core/ExecutionTree.ts";
+import { Redactor } from "../../../../src/foundation/Redactor.ts";
+import { readable, unpackReport } from "../../../support/read-report.ts";
 import type { RunView } from "../../../../src/output/writers/views.ts";
 import { filesContaining, githubToken, withEnv } from "./helpers.ts";
 
@@ -25,7 +27,7 @@ const secretValue = (): string => `files-${randomUUID()}`;
 const lastFolder = (): string => ExecutionTree.last!.folder.path();
 const readResult = (): RunView =>
   JSON.parse(fs.readFileSync(path.join(lastFolder(), "result.json"), "utf8")) as RunView;
-const readReport = (): string => fs.readFileSync(path.join(lastFolder(), "report.html"), "utf8");
+const readReport = (): string => readable(path.join(lastFolder(), "report.html")).toString("utf8");
 const sha = (file: string): string =>
   createHash("sha256").update(fs.readFileSync(file)).digest("hex");
 const binaryWith = (v: string): Buffer =>
@@ -41,10 +43,9 @@ const PATTERN_BANNER = words(
 );
 /** What the report warns of: across its top, and in its Errors tab. */
 const reportNotices = (): { banners: string[]; warnings: string[] } => {
-  const data = /<script id="omkit-data" type="application\/json">([\s\S]*?)<\/script>/.exec(
-    readReport()
-  )!;
-  const { banners, warnings } = JSON.parse(data[1]!);
+  const { banners, warnings } = unpackReport(
+    fs.readFileSync(path.join(lastFolder(), "report.html"), "utf8")
+  ).payload;
   return { banners, warnings };
 };
 const NOT_CHANGED = words("was not", "changed:");
@@ -178,6 +179,65 @@ describe("files in the run folder", () => {
     expect(sha(path.join(lastFolder(), "shot.bin"))).toBe(before);
     expect(run.ok).toBe(true);
     expect(readReport()).toContain(binaryBanner("shot.bin"));
+  });
+
+  test("the canary: a secret only the report holds fails the run and is taken out of it", async () => {
+    // the code the report shows, let through as it is: standing in for a path omkit missed
+    const text = Redactor.prototype.text;
+    const spy = vi.spyOn(Redactor.prototype, "text").mockImplementation(function (
+      this: Redactor,
+      ...[value, info]: Parameters<Redactor["text"]>
+    ) {
+      return info?.where === "source" ? value : text.call(this, value, info);
+    });
+    const v = ["planted-in", "-source-7c21"].join("");
+    try {
+      await om("files-report-canary").run(async (ctx) => {
+        const HARDCODED = "planted-in-source-7c21";
+        await ctx.secret(HARDCODED, "tok");
+      });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(readReport()).toContain("‹secret:tok›");
+    expect(filesContaining(lastFolder(), v)).toEqual([]);
+    const missed = {
+      action: "redaction",
+      error: "redaction missed a registered secret in report.html (tok)",
+    };
+    expect(readResult().ok).toBe(false);
+    expect(readResult().failures).toEqual([missed]);
+    // and the page itself says the run failed, and why
+    const { run } = unpackReport(
+      fs.readFileSync(path.join(lastFolder(), "report.html"), "utf8")
+    ).payload;
+    expect(run).toMatchObject({ ok: false, failures: [missed] });
+  });
+
+  test("another run's report left in the folder is listed as not scanned, as an archive is", async () => {
+    const v = secretValue();
+    await om("files-first").run(async () => {});
+    const other = fs.readFileSync(path.join(lastFolder(), "report.html"));
+    ExecutionTree.reset();
+    await om("files-nested").run(async (ctx) => {
+      await ctx.secret(v, "tok");
+      const kept = path.join(ctx.artifactsFolder, "before.html");
+      fs.writeFileSync(kept, other);
+      ctx.artifact("the run before", kept);
+      fs.writeFileSync(path.join(ctx.artifactsFolder, "page.html"), `<p>${v}</p>`);
+    });
+    expect(readResult().redactions.files).toMatchObject({
+      redacted: ["page.html"],
+      unscanned: ["before.html"],
+    });
+    expect(fs.readFileSync(path.join(lastFolder(), "before.html")).equals(other)).toBe(true);
+    // its compressed text says nothing to a reader, so the page doesn't hold it
+    const { files } = unpackReport(
+      fs.readFileSync(path.join(lastFolder(), "report.html"), "utf8")
+    ).payload;
+    const nested = files.find((f: { name: string }) => f.name === "the run before");
+    expect(nested).toMatchObject({ omitted: "another run's report" });
+    expect(nested.text).toBeUndefined();
   });
 
   test("in strict mode a flagged binary fails the run", async () => {

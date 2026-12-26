@@ -1,9 +1,13 @@
+import { existsSync } from "node:fs";
 import { open, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import { gzip } from "node:zlib";
 import type { LogEntry } from "../../foundation/LogEntry.ts";
 import { isTextMime } from "../../foundation/mime.ts";
+import { isPackedReport, PACKED_MARK } from "../scan/packedReport.ts";
 import { JSON_CAP } from "../scan/scanRunFolder.ts";
 import type { ArtifactView, NodeView, RedactionSummary, RunView, WarningView } from "./views.ts";
 
@@ -12,10 +16,12 @@ import type { ArtifactView, NodeView, RedactionSummary, RunView, WarningView } f
  * snapshot payloads, the run's images (as base64), d3, and the viewer itself, all inlined so
  * the file opens straight from disk, survives being zipped or attached, and needs no server.
  *
- * Heavy by design. Images are kept out of the main JSON — each sits in its own inert
+ * The run, the code and the styles are packed: gzipped, as base64, for a log is mostly the same
+ * words again. `load.js`, plain in the page, unpacks them in the browser behind a loader. The file
+ * can't be searched for what it holds, so its text is checked for secrets before it is packed
+ * ({@link ReportInput.check}). Images are kept out of the run's JSON — each sits in its own inert
  * `<script type="text/plain">` block the viewer decodes only when it shows that image — so the
- * page's one `JSON.parse` stays proportional to the log, not to the screenshots. The viewer
- * paints a loader first and swaps it out once the data is parsed.
+ * page's one parse stays proportional to the log, not to the screenshots.
  */
 
 /** Snapshot payloads larger than this are embedded as truncated text, not parsed JSON. */
@@ -59,6 +65,11 @@ export interface ReportInput {
    * and cookies); `undefined` when it doesn't parse. Used before the page's preview is cut.
    */
   readonly redactJson?: (text: string) => string | undefined;
+  /**
+   * The last look for secrets: given all the text of the run the page holds, before it is packed
+   * (nothing can be found in it afterwards), returns it without them.
+   */
+  readonly check?: (text: string) => string;
 }
 
 /** One file shown in the report: a curated artifact, or an image found in the run folder. */
@@ -84,6 +95,13 @@ interface ReportFile {
   readonly omitted?: string;
 }
 
+/** An image in the page, in a `<script>` block of its own with this id. */
+interface Asset {
+  readonly id: string;
+  readonly mime: string;
+  readonly data: Buffer;
+}
+
 interface ReportSnapshot {
   readonly seq: number;
   readonly name: string;
@@ -99,7 +117,7 @@ interface ReportSnapshot {
 
 /** Writes `report.html` for a finished run. */
 export async function writeReport(file: string, input: ReportInput): Promise<void> {
-  const assets: Array<{ id: string; mime: string; data: string }> = [];
+  const assets: Asset[] = [];
   const files = await collectFiles(input, assets);
   const snapshots = await collectSnapshots(input);
   const root = await projectRoot(input.folder);
@@ -123,22 +141,39 @@ export async function writeReport(file: string, input: ReportInput): Promise<voi
       ...(input.run.warnings ?? []).map((w) => startWarning(w, root)),
     ],
   };
-  const [d3, css, shapes, story, client] = await reportCode();
-  await writeFile(
-    file,
-    renderPage(input, payload, assets, { d3, css, shapes, story, client }),
-    "utf8"
-  );
+  const check = input.check ?? ((text: string) => text);
+  const page = {
+    title: check(`Run: ${input.name}`),
+    data: check(JSON.stringify(payload)),
+    assets,
+    code: await reportCode(),
+  };
+  await writeFile(file, await renderPage(page), "utf8");
 }
 
-function reportCode(): Promise<[string, string, string, string, string]> {
-  return Promise.all([
-    readFile(d3Path(), "utf8"),
-    readFile(assetPath("report.css"), "utf8"),
-    readFile(assetPath("shapes.js"), "utf8"),
-    readFile(assetPath("story.js"), "utf8"),
-    readFile(assetPath("report.js"), "utf8"),
+/** The page's own scripts, in the order they load: `report.js` uses the ones before it. */
+const SCRIPTS = ["shapes.js", "text.js", "words.js", "diagram.js", "report.js"];
+
+interface PageCode {
+  /** What the page carries as it is, to show it is loading and to unpack the rest. */
+  readonly load: { readonly css: string; readonly script: string };
+  readonly css: string;
+  /** d3, then {@link SCRIPTS}, as one script. */
+  readonly script: string;
+}
+
+async function reportCode(): Promise<PageCode> {
+  const read = (file: string): Promise<string> => readFile(file, "utf8");
+  const [loadCss, load, css, ...scripts] = await Promise.all([
+    ...["load.css", "load.js", "report.css"].map((name) => read(assetPath(name))),
+    read(d3Path()),
+    ...SCRIPTS.map((name) => read(assetPath(name))),
   ]);
+  return {
+    load: { css: loadCss!, script: load! },
+    css: css!,
+    script: scripts.join("\n;\n"),
+  };
 }
 
 /**
@@ -147,7 +182,8 @@ function reportCode(): Promise<[string, string, string, string, string]> {
  * a word in this code says nothing about the run.
  */
 export async function reportTemplate(): Promise<Buffer> {
-  return Buffer.from((await reportCode()).join("\n"), "utf8");
+  const { load, css, script } = await reportCode();
+  return Buffer.from([load.css, load.script, css, script].join("\n"), "utf8");
 }
 
 /**
@@ -175,23 +211,42 @@ function startWarning({ warning, site, count }: WarningView, projectDir: string)
   return place ? `${warning} (${place})` : warning;
 }
 
-function renderPage(
-  input: ReportInput,
-  payload: unknown,
-  assets: ReadonlyArray<{ id: string; mime: string; data: string }>,
-  code: { d3: string; css: string; shapes: string; story: string; client: string }
-): string {
-  const title = `Run: ${input.name}`;
-  const blobs = assets
-    .map((a) => `<script type="text/plain" id="${a.id}" data-mime="${a.mime}">${a.data}</script>`)
-    .join("\n");
+interface Page {
+  readonly title: string;
+  /** The run, as JSON. */
+  readonly data: string;
+  readonly assets: readonly Asset[];
+  readonly code: PageCode;
+}
+
+const gz = promisify(gzip);
+/** A part of the page `load.js` unpacks. Base64 holds no `<`, so nothing in it can end the block. */
+async function packed(attrs: string, content: string | Buffer): Promise<string> {
+  const data = (await gz(content, { level: 9 })).toString("base64");
+  return `<script type="text/plain" ${attrs} data-gz>${data}</script>`;
+}
+
+async function renderPage({ title, data, assets, code }: Page): Promise<string> {
+  const images = assets.map((a) => {
+    const attrs = `id="${a.id}" data-mime="${a.mime}"`;
+    // the others are compressed already
+    return a.mime === "image/svg+xml"
+      ? packed(attrs, a.data)
+      : `<script type="text/plain" ${attrs}>${a.data.toString("base64")}</script>`;
+  });
+  const parts = await Promise.all([
+    packed('id="omkit-css"', code.css),
+    packed('id="omkit-data"', data),
+    packed('id="omkit-code"', code.script),
+    ...images,
+  ]);
   return `<!doctype html>
-<html lang="en">
+<html lang="en" ${PACKED_MARK}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(title)}</title>
-<style>${code.css}</style>
+<style>${code.load.css}</style>
 </head>
 <body>
 <div id="loader" role="status" aria-live="polite">
@@ -202,21 +257,14 @@ function renderPage(
   </div>
 </div>
 <div id="app" hidden></div>
-<script id="omkit-data" type="application/json">${inertJson(payload)}</script>
-${blobs}
-<script>${inertScript(code.d3)}</script>
-<script>${inertScript(code.shapes)}</script>
-<script>${inertScript(code.story)}</script>
-<script>${inertScript(code.client)}</script>
+${parts.join("\n")}
+<script>${code.load.script}</script>
 </body>
 </html>
 `;
 }
 
-async function collectFiles(
-  input: ReportInput,
-  assets: Array<{ id: string; mime: string; data: string }>
-): Promise<ReportFile[]> {
+async function collectFiles(input: ReportInput, assets: Asset[]): Promise<ReportFile[]> {
   const out: ReportFile[] = [];
   const seen = new Set<string>();
   let budget = IMAGES_TOTAL_CAP;
@@ -245,9 +293,11 @@ async function collectFiles(
       } else {
         budget -= size;
         const id = `asset-${assets.length + 1}`;
-        assets.push({ id, mime: meta.mime, data: (await readFile(abs)).toString("base64") });
+        assets.push({ id, mime: meta.mime, data: await readFile(abs) });
         out.push({ ...base, size, asset: id });
       }
+    } else if (await isPackedReport(abs)) {
+      out.push({ ...base, size, omitted: "another run's report" });
     } else if (isTextMime(meta.mime)) {
       const start = (await jsonStart(abs, size, meta.mime, input)) ?? (await textStart(abs, size));
       const redact = input.redact;
@@ -794,16 +844,6 @@ function mb(bytes: number): string {
   return `${Math.round(bytes / 1024 / 1024)} MB`;
 }
 
-/** JSON safe to sit inside a `<script>` block: no `</script>`, no `<!--`. */
-function inertJson(value: unknown): string {
-  return JSON.stringify(value).replace(/</g, "\\u003c");
-}
-
-/** JS safe to sit inside a `<script>` block. */
-function inertScript(code: string): string {
-  return code.replace(/<\/script/gi, "<\\/script");
-}
-
 function escapeHtml(s: string): string {
   return s.replace(
     /[&<>"]/g,
@@ -816,8 +856,13 @@ function assetPath(name: string): string {
   return fileURLToPath(new URL(`./report/${name}`, import.meta.url));
 }
 
-/** d3's UMD bundle — the package's `exports` hide `dist/`, so go via its resolved entry. */
+/**
+ * The parts of d3 the page uses, which the build bundles next to its scripts. Run from source, all
+ * of d3: the package's `exports` hide its UMD bundle in `dist/`, so go via its resolved entry.
+ */
 function d3Path(): string {
+  const parts = assetPath("d3.js");
+  if (existsSync(parts)) return parts;
   const entry = createRequire(import.meta.url).resolve("d3");
   return path.join(path.dirname(entry), "..", "dist", "d3.min.js");
 }
