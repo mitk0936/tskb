@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.14.0](https://github.com/mitk0936/tskb/compare/omkit-v0.13.1...omkit-v0.14.0) (2026-12-26)
+
+
+### Features
+
+* **omkit:** open the report on a readable flow, and pack the page ([#96](https://github.com/mitk0936/tskb/issues/96)) ([f85fa3b](https://github.com/mitk0936/tskb/commit/f85fa3b24eaabfd482620bc8272ff38caa98e76f))
+
 ## [0.13.1](https://github.com/mitk0936/tskb/compare/omkit-v0.13.0...omkit-v0.13.1) (2026-12-25)
 
 

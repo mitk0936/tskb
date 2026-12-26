@@ -1,6 +1,6 @@
 {
   "name": "omkit",
-  "version": "0.13.1",
+  "version": "0.14.0",
   "description": "Prove that your software works, with a real run: start your app, use it the way a customer would, and get a report of which flows worked. In TypeScript, with an MCP server for AI assistants.",
   "type": "module",
   "main": "./dist/index.js",
