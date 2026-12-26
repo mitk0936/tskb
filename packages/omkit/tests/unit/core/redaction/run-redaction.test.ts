@@ -5,6 +5,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { om, action, intent } from "../../../../src/index.ts";
 import { ExecutionTree } from "../../../../src/core/ExecutionTree.ts";
+import { readable } from "../../../support/read-report.ts";
 import type { RunView } from "../../../../src/output/writers/views.ts";
 import { filesContaining, githubToken, withEnv } from "./helpers.ts";
 
@@ -135,7 +136,7 @@ describe("the run record is redacted", () => {
       const HARDCODED = "hardcoded-src-secret-4d1f";
       console.log(HARDCODED.length);
     });
-    const report = fs.readFileSync(path.join(lastFolder(), "report.html"), "utf8");
+    const report = readable(path.join(lastFolder(), "report.html")).toString("utf8");
     expect(report).toContain("‹secret:X_SRC_TOKEN›");
     expect(report).not.toContain(["hardcoded-src", "-secret-4d1f"].join(""));
   });

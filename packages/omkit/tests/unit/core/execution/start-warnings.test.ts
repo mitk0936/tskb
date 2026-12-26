@@ -4,6 +4,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { afterEach, describe, expect, test } from "vitest";
 import { action, om } from "../../../../src/index.ts";
 import { ExecutionTree } from "../../../../src/core/ExecutionTree.ts";
+import { unpackReport } from "../../../support/read-report.ts";
 import type { RunView } from "../../../../src/output/writers/views.ts";
 
 afterEach(() => {
@@ -21,9 +22,7 @@ const lastFile = (name: string): string =>
 const readResult = (): RunView => JSON.parse(lastFile("result.json")) as RunView;
 /** The lines the report's Errors tab lists under Warnings. */
 const reportWarnings = (): string[] => {
-  const page = lastFile("report.html");
-  const data = /<script id="omkit-data" type="application\/json">([\s\S]*?)<\/script>/.exec(page)!;
-  return (JSON.parse(data[1]!) as { warnings: string[] }).warnings;
+  return unpackReport(lastFile("report.html")).payload.warnings as string[];
 };
 
 const build = action("build").run(async () => {});

@@ -2,7 +2,14 @@ import path from "node:path";
 import type { Redactor } from "../../foundation/Redactor.ts";
 import type { RedactionSummary } from "../writers/views.ts";
 import { rewriteTextFile } from "./rewriteText.ts";
-import { listFiles, scanFiles, searchFile, searchText, type FileScan } from "./scanRunFolder.ts";
+import {
+  listFiles,
+  scanFiles,
+  searchFile,
+  searchLine,
+  searchText,
+  type FileScan,
+} from "./scanRunFolder.ts";
 
 /** A registered secret found in a file: the file (relative to the run folder) and its label. */
 export interface SecretHit {
@@ -79,7 +86,7 @@ export class RunFiles {
     forms: ReturnType<Redactor["forms"]>
   ): Promise<SecretHit[]> {
     const hits: SecretHit[] = [];
-    const texts = forms.map(({ label, bytes }) => ({ label, text: bytes.toString("utf8") }));
+    const texts = asText(forms);
     for (const file of files) {
       const label = await searchText(file, texts).catch(() => undefined);
       if (label === undefined) continue;
@@ -87,6 +94,20 @@ export class RunFiles {
       await rewriteTextFile(file, (line) => this.redactor.scrub(line));
     }
     return hits;
+  }
+
+  /**
+   * The same for text on its way into `file`, which will hold it compressed: once it is written,
+   * a search of the file finds nothing. Returns the text without the hit.
+   */
+  searchUnwritten(
+    file: string,
+    text: string,
+    forms: ReturnType<Redactor["forms"]>
+  ): { text: string; hit?: SecretHit } {
+    const label = searchLine(text, asText(forms));
+    if (label === undefined) return { text };
+    return { text: this.redactor.scrub(text), hit: { file: this.rel(file), label } };
   }
 
   /** Binary files holding a registered value, relative to the folder. */
@@ -124,3 +145,6 @@ export class RunFiles {
     return path.relative(this.folder, abs).split(path.sep).join("/");
   }
 }
+
+const asText = (forms: ReturnType<Redactor["forms"]>): Array<{ label: string; text: string }> =>
+  forms.map(({ label, bytes }) => ({ label, text: bytes.toString("utf8") }));

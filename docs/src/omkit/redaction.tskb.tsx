@@ -115,5 +115,10 @@ export default (
       names the file and the secret's label, never the value, and the value is taken out of the
       file. A missed path fails the run where people can see it, instead of leaking without a word.
     </P>
+    <P>
+      The report is compressed, so a search of the file on disk would find nothing in it. Its text
+      is searched before {WriteReportExport} packs it. Another run's report that an om left in the
+      folder can't be searched, so {ScanRunFolderModule} lists it as not scanned.
+    </P>
   </Doc>
 );

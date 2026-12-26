@@ -711,14 +711,12 @@ export class ExecutionTree {
     // the hits; projections are cached, so the next call only picks up the new faults.
     this.runView();
     this.recordStrictFaults();
-    await this.writeVerdict(at, entries);
-    // result.json and report.html are omkit's too. On a hit they are written again, now with
-    // the failure in them, and the secret is taken back out of the new pair.
-    const missed = await this.searchVerdict(at);
+    // result.json and report.html are omkit's too: a secret in one is taken out as they are
+    // written. On a hit they are written again, now with the failure in them.
+    const missed = await this.writeVerdict(at, entries);
     if (missed.length > 0) {
       for (const hit of missed) this.recordMissed(hit);
       await this.writeVerdict(at, entries);
-      await this.searchVerdict(at);
     }
 
     // Only now let go of the process hooks — a Ctrl+C during the writes must still be
@@ -736,11 +734,14 @@ export class ExecutionTree {
     if (!this.verdictOk()) process.exitCode = 1;
   }
 
-  /** `result.json` and `report.html`, from the run as it stands. */
+  /**
+   * `result.json` and `report.html`, from the run as it stands, with the canary over both. Returns
+   * the secrets it found and took out.
+   */
   private async writeVerdict(
     at: (name: string) => string,
     entries: readonly LogEntry[]
-  ): Promise<void> {
+  ): Promise<SecretHit[]> {
     const plain = this.runView();
     // Finding the map's code is best effort — a parser failure must not cost the run its record.
     const run = await withMapCode(plain, this.originalLog).catch((e: unknown) => {
@@ -748,6 +749,12 @@ export class ExecutionTree {
       return plain;
     });
     await writeResult(at("result.json"), run);
+    const forms = this.canaryForms();
+    const missed = await this.runFiles.search([at("result.json")], forms);
+    // The page also carries fixed code (d3, its scripts), whose words can end up in the run's own
+    // text too: a form found in that code says nothing, so the page is not searched for it.
+    const code = forms.length > 0 && (await reportTemplate().catch(() => null));
+    const pageForms = code ? forms.filter((f) => !code.includes(f.bytes)) : forms;
     // The page is a convenience over the record above — a failure to build it must not
     // cost the run its verdict, its exit code, or its other files.
     try {
@@ -759,29 +766,23 @@ export class ExecutionTree {
         artifacts: this.curatedArtifactsWithNode(),
         redact: (text, where) => this.redactor.text(text, { where }),
         redactJson: (text) => redactJsonText(text, this.redactor),
+        // the page is packed, so it is searched before it is written
+        check: (text) => {
+          const { hit, text: clean } = this.runFiles.searchUnwritten(
+            at("report.html"),
+            text,
+            pageForms
+          );
+          if (hit) missed.push(hit);
+          return clean;
+        },
       });
     } catch (e) {
       this.originalLog(
         `omkit: report.html not written — ${e instanceof Error ? e.message : String(e)}`
       );
     }
-  }
-
-  /**
-   * The canary over `result.json` and `report.html`. The page also carries fixed code (d3, its
-   * scripts); a form found in that code is not looked for in the page.
-   */
-  private async searchVerdict(at: (name: string) => string): Promise<SecretHit[]> {
-    const forms = this.canaryForms();
-    if (forms.length === 0) return [];
-    const code = await reportTemplate().catch(() => Buffer.alloc(0));
-    return [
-      ...(await this.runFiles.search([at("result.json")], forms)),
-      ...(await this.runFiles.search(
-        [at("report.html")],
-        forms.filter((f) => !code.includes(f.bytes))
-      )),
-    ];
+    return missed;
   }
 
   /**

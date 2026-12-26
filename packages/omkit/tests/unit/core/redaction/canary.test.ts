@@ -8,6 +8,7 @@ import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { runOm, tsxLoader } from "../../../../src/client/runner.ts";
 import { readVerdictAt } from "../../../../src/mcp/verdict.ts";
+import { readable } from "../../../support/read-report.ts";
 import type { LogEntry } from "../../../../src/foundation/LogEntry.ts";
 import type { RunView } from "../../../../src/output/writers/views.ts";
 
@@ -52,7 +53,7 @@ function setup() {
   return { dir, values, env, forbidden: [...new Set(forbidden)] };
 }
 
-/** Every file under `dir` whose bytes hold any of `needles`, with the first one found. */
+/** Every file under `dir` holding any of `needles`, with the first one found; reports unpacked. */
 function leaks(dir: string, needles: readonly string[]): string[] {
   const found: string[] = [];
   const walk = (at: string): void => {
@@ -60,7 +61,7 @@ function leaks(dir: string, needles: readonly string[]): string[] {
       const abs = path.join(at, entry.name);
       if (entry.isDirectory()) walk(abs);
       else {
-        const bytes = fs.readFileSync(abs);
+        const bytes = readable(abs);
         const hit = needles.find((n) => bytes.includes(Buffer.from(n, "utf8")));
         if (hit) found.push(`${path.relative(dir, abs)}: ${hit}`);
       }
@@ -99,7 +100,7 @@ async function checkRecord(folder: string, forbidden: readonly string[]): Promis
     answer: "‹secret:prompt›",
     code: "‹secret:CANARY_HARDCODED_TOKEN›",
   });
-  const read = (name: string): string => fs.readFileSync(path.join(folder, name), "utf8");
+  const read = (name: string): string => readable(path.join(folder, name)).toString("utf8");
   expect(read("main.log")).toContain("id ‹acme-id›");
   expect(read("main.log")).toContain("late ‹secret:late›");
   expect(read("network.har")).toContain("‹redacted:key›");

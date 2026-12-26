@@ -1,6 +1,6 @@
-/* omkit run report — the viewer. Runs in the browser against the JSON block the writer
- * inlined (`#omkit-data`) and the global `d3`. Plain script: the build only minifies it
- * (scripts/copy-assets.mjs), and the writer pastes it into report.html. */
+/* omkit run report — the viewer. Runs in the browser against the run's data
+ * (`window.omkitData`, which load.js unpacks) and the global `d3`. Plain script: the build only
+ * minifies it (scripts/copy-assets.mjs), and the writer packs it into report.html. */
 (function () {
   "use strict";
 
@@ -583,6 +583,7 @@
     const LOWER_TABS = ["errors", "asserts", "logs", "events", "snapshots"];
     const state = {
       view: "timeline",
+      flowMode: "read", // the flow in words, or beside its code ("code"): it always opens in words
       selected: model.root.id,
       collapsed: new Set(),
       quickRows: false, // quick steps as rows of their own, not ticks on their parent's bar
@@ -594,11 +595,13 @@
       lowerTab: firstTab(),
       errOutputOpen: false, // error output is mostly noise: its section starts folded
       // on a phone the bottom panel starts folded to its heading, but for the map's: paths are picked there
-      lowerShut: { map: false, rest: true },
+      // …and in the flow, a run's first page, on any screen: what it did comes first
+      lowerShut: { map: false, flow: true, rest: true },
       filter: "",
       pin: null,
       trajFocus: null, // the one path picked on the Map tab, by name; null draws them all
       mapStep: -1, // the step of it you are on, from 0; -1 shows the whole path
+      mapMode: "map", // a picked path on the map, or alone as a "diagram"
       nodeFocus: null, // …or a node, by id (every placement of it)
       boundaryFocus: null, // …or a boundary, by name
       mapZoom: null,
@@ -617,7 +620,7 @@
       chart: app.querySelector(".chart"),
       flow: app.querySelector(".flow-view"),
       map: app.querySelector(".map-view"),
-      story: app.querySelector(".story-view"),
+      diagram: app.querySelector(".diagram-view"),
       details: app.querySelector(".details"),
       lower: app.querySelector(".lower"),
     };
@@ -625,6 +628,9 @@
     tip.className = "tip";
     tip.hidden = true;
     document.body.appendChild(tip);
+
+    const text = window.omkitText;
+    const words = window.omkitWords({ model, promptOf, propLabel });
 
     let W = 600; // chart pixel width
     let baseX = d3.scaleLinear();
@@ -642,12 +648,26 @@
     if (goWarnings) goWarnings.addEventListener("click", () => openErrors(false));
     const goErrors = app.querySelector("#go-errors");
     if (goErrors) goErrors.addEventListener("click", () => openErrors(true));
+    // ── a tab's two views of one thing: the flow in words or in code, a path on the map or alone ──
+    const SWITCH = { flow: (mode) => setFlowMode(mode), map: (mode) => setMapMode(mode) };
+    app.querySelectorAll("[data-switch] [data-mode]").forEach((b) =>
+      b.addEventListener("click", () => {
+        const { switch: which } = b.parentNode.dataset;
+        SWITCH[which](b.dataset.mode);
+      })
+    );
+    function markSwitch(which, mode) {
+      app.querySelectorAll(`[data-switch="${which}"] [data-mode]`).forEach((b) => {
+        b.classList.toggle("active", b.dataset.mode === mode);
+        b.setAttribute("aria-pressed", String(b.dataset.mode === mode));
+      });
+    }
     // ── what this page is: the ⓘ by the title opens it, about the tab you are on ──
     const info = app.querySelector("#om-info");
     const about = app.querySelector("#about");
     const toggleAbout = (open) => {
       if (open) {
-        about.innerHTML = aboutHtml(model, state.view, !!story);
+        about.innerHTML = aboutHtml(model, state.view);
         if (!intro.hidden) putIntroAway(); // the panel says it all, and more
       }
       about.hidden = !open;
@@ -686,7 +706,7 @@
       intro.dataset.view = v;
       intro.innerHTML = `<div class="ti-head">${svgIcon("info")}<b>${tab.name}</b><span>${esc(tab.kind)}</span></div>
         <p>${esc(tab.short)}</p>
-        <div class="ti-btns"><button class="btn solo" data-intro-more>How to read it</button><button class="btn solo st-next" data-intro-ok>Got it</button></div>`;
+        <div class="ti-btns"><button class="btn solo" data-intro-more>How to read it</button><button class="btn solo primary" data-intro-ok>Got it</button></div>`;
     }
     function putIntroAway() {
       try {
@@ -826,7 +846,7 @@
       redrawX();
     }
     function zoomBy(k) {
-      if (state.view === "story") return story && story.zoomBy(k);
+      if (asDiagram()) return diagram.zoomBy(k);
       mapBefore = null;
       if (state.view === "map")
         return d3.select(el.map).select("svg").transition().duration(200).call(mapZoom.scaleBy, k);
@@ -842,8 +862,8 @@
       sel.transition().duration(200).call(z.scaleBy, k, [cx, 0]);
     }
     function fit() {
-      if (state.view === "story") return story && story.fit();
       if (state.view === "flow") return fitFlow();
+      if (asDiagram()) return diagram.fit();
       if (state.view === "map") return fitMap();
       const { z, sel } = activeZoom();
       sel.transition().duration(250).call(z.transform, d3.zoomIdentity);
@@ -893,17 +913,19 @@
         .forEach((b) => b.classList.toggle("active", b.dataset.view === v));
       el.body.hidden = v !== "timeline";
       el.head.hidden = v !== "timeline";
+      app.classList.toggle("is-flow", v === "flow");
       el.timeline.classList.toggle("is-flow", v === "flow");
       el.timeline.classList.toggle("is-map", v === "map");
       el.flow.hidden = v !== "flow";
+      app.querySelector('[data-switch="flow"]').hidden = v !== "flow";
+      markSwitch("flow", state.flowMode);
       el.map.hidden = v !== "map";
-      el.story.hidden = v !== "story";
-      app.classList.toggle("is-story", v === "story");
       app.querySelector("#details-btn span").textContent = v === "map" ? "Paths" : "Details";
       showDetails(false);
       showIntro(v);
-      if (!about.hidden) about.innerHTML = aboutHtml(model, v, !!story);
+      if (!about.hidden) about.innerHTML = aboutHtml(model, v);
       foldLower(); // before the map is fitted: the room it has depends on it
+      syncDiagram();
       renderAll();
       if (panels) {
         closeCode();
@@ -1442,6 +1464,9 @@
       AY: 25,
       BAR: 12,
       CODE: [300, 760], // a code column is as wide as its longest line, within these
+      SAY_UP: 10, // half a line of that text: its first line is centred on its stop
+      SAY: 480, // …and the text that takes its place no wider than this: a line easy to read
+      INTRO: 360, // the least the run's own column is, with no code to size it
       FILE: 24, // the line above the code that names its file
       LH: 18,
     };
@@ -1449,6 +1474,8 @@
     let flowView = null; // the drawn layout: { svg, pos, lanes, bounds, … }
     let flowT = null; // the transform to keep across a redraw
     const flowCode = new Set(); // parents whose code is open under their card
+    let flowSwitched = null; // the last switch of view: the step it held, and where that left the flow
+    let flowSlid = null; // …and the slide that made room for the details panel
     let flowCodeInit = false;
     const flowShut = new Set(); // parents whose steps are folded away
     const flowWide = new Set(); // runs of code lines unfolded by a click
@@ -1465,8 +1492,15 @@
             : hueOf(n);
     const flowLineWidth = (depth) => [8, 6, 5][depth] || 4;
 
-    /** A card's two lines: what the code calls it ({@link callExpr}), and what it calls itself. */
-    function flowCardText(n) {
+    /**
+     * A card's two lines. In the code view: what the code calls it ({@link callExpr}), and what it
+     * calls itself. In words: its title, and its string name.
+     */
+    function flowCardText(n, mode = state.flowMode) {
+      if (mode === "read") {
+        const name = words.codeName(n);
+        return { title: words.title(n), sub: name && `(${name})` };
+      }
       if (n.act) return actCardText(n);
       if (!n.depth) return { title: model.data.name || displayName(n), sub: "" };
       const c = callOf(n);
@@ -1478,27 +1512,92 @@
         : { title: call, sub: c.callee === dn ? "" : dn };
     }
     /**
-     * Where each part of an action's card sits, top down, and so how tall it is: its title (one or
-     * two lines), the call under it, its tags, then its kind and duration. Nothing is pinned to the
-     * bottom, so a short card has no gap and the tags never sit on the kind.
+     * Where each part of an action's card sits, top down, and so how tall it is: its title, the
+     * name under it, its tags, then its last line. It is as tall as the taller of its two
+     * versions, in words and in code, and its last line stays at the bottom: switching between
+     * them moves neither the card nor its duration.
      */
-    function flowCardBox(n) {
+    function flowCardBox(n, mode = state.flowMode) {
       if (n.act) return { h: FLOW.ACT };
-      const { title, sub } = flowCardText(n);
-      const lines = wrapFlowTitle(title, 25);
-      let y = 23 + (lines.length - 1) * 16; // the last title line's baseline
-      const subY = sub ? (y += 15) : null;
-      const tagsY = n.v.tags && n.v.tags.length ? y + 9 : null; // the chips' top
-      if (tagsY != null) y = tagsY + 16;
-      const foot = y + 18;
-      return { lines, sub, subY, tagsY, foot, h: Math.max(FLOW.CH, foot + 12) };
+      const version = (mode) => {
+        const { title, sub } = flowCardText(n, mode);
+        const lines = wrapFlowTitle(title, 25, mode === "read" ? 3 : 2);
+        let y = 23 + (lines.length - 1) * 16; // the last title line's baseline
+        const subY = sub ? (y += 15) : null;
+        const tagsY = n.v.tags && n.v.tags.length ? y + 9 : null; // the chips' top
+        if (tagsY != null) y = tagsY + 16;
+        return { lines, sub, subY, tagsY, h: Math.max(FLOW.CH, y + 30) };
+      };
+      const h = Math.max(version("read").h, version("code").h);
+      return { ...version(mode), h, foot: h - 12 };
     }
-    /** Two lines at most, broken at a space whenever there is one: a call is never cut mid-name. */
-    function wrapFlowTitle(s, max) {
-      if (s.length <= max) return [s];
-      const cut = s.lastIndexOf(" ", max);
-      if (cut < 1) return [truncate(s, max)];
-      return [s.slice(0, cut), truncate(s.slice(cut + 1), max)];
+    /** At most `most` lines, broken at a space whenever there is one: a call is never cut mid-name. */
+    function wrapFlowTitle(s, max, most) {
+      const lines = [];
+      while (s.length > max && lines.length < most - 1) {
+        const cut = s.lastIndexOf(" ", max);
+        if (cut < 1) break;
+        lines.push(s.slice(0, cut));
+        s = s.slice(cut + 1);
+      }
+      return [...lines, truncate(s, max)];
+    }
+    /** An act's one line, as its card has room for it. */
+    function flowActTitle(n, mode = state.flowMode) {
+      const { title } = flowCardText(n, mode);
+      const many =
+        mode === "code" && n.act.op === "ref" && n.act.rows.length > 1
+          ? ` · ${n.act.count} calls`
+          : "";
+      return truncate(title + many, n.act.op === "ref" || n.act.op === "once" ? 28 : 34);
+    }
+
+    // ── the flow's text: what stands beside a stop when its code doesn't ──
+    const MARKS = { ok: "✓", failed: "✗", cancelled: "■", idle: "–", running: "…" };
+    const FLOW_SAY = { about: 4, quote: 2, paths: 3 }; // the most lines of each
+    /**
+     * What a step is for and what came of it, as rows with their heights: `{ rows, h }`. A wait or
+     * a call has none, for its card says it all, unless the card had to cut it: the card in words,
+     * whichever is showing, for the code view leaves room for this text as well.
+     */
+    function flowTextBlock(n, width) {
+      const rows = [];
+      const say = (cls, s, most, more) => {
+        const bold = cls === "said" || cls === "path";
+        for (const line of text.wrap(s, 13, width, bold ? 600 : 400, most))
+          rows.push({ cls, text: line, h: 19, ...more });
+      };
+      const title = words.title(n);
+      if (n.act) {
+        if (flowActTitle(n, "read") !== title) say("about", title, 3);
+      } else {
+        const shown = flowCardBox(n, "read").lines.join(" ");
+        const about = words.about(n);
+        if (shown !== title) say("about", title, 3);
+        if (about) say("about", about, FLOW_SAY.about);
+        const { status, text: said, quote } = words.outcome(n);
+        const paths = words.proved(n);
+        const proof = n.v.kind === "proof";
+        // a proof's title is its path already: its outcome is what leads there
+        say("said", `${MARKS[status]} ${said}`, 2, {
+          status,
+          ...(proof && paths[0] && { path: paths[0].name }),
+        });
+        if (quote) say("quote", `“${quote}”`, FLOW_SAY.quote);
+        if (!proof) {
+          for (const p of paths.slice(0, FLOW_SAY.paths))
+            rows.push({
+              cls: "path",
+              text: text.clip(`${p.ok ? "✓ Proves" : "✗ Breaks"} “${p.label}”`, 13, width, 600),
+              h: 19,
+              status: p.ok ? "ok" : "failed",
+              path: p.name,
+            });
+          const more = paths.length - FLOW_SAY.paths;
+          if (more > 0) say("more", `+${more} more path${more === 1 ? "" : "s"}`, 1);
+        }
+      }
+      return { rows, h: rows.reduce((h, r) => h + r.h, 0) };
     }
     /** A tag chip in SVG, matching the HTML `.chip`; returns its group and width. */
     function svgChip(parent, x, label) {
@@ -1563,6 +1662,78 @@
       const more = rows.length > 14 ? `<div class="ts">+${rows.length - 14} more</div>` : "";
       return `<div class="tt">${esc(title)}</div><div class="summary">${what}</div>${list}${more}
         <div class="tmeta">${fmtRel(n.start)}</div>`;
+    }
+    /**
+     * The run's own text, at the top of its line where its code would start: what it is for, how
+     * it went, with a way to the step that failed, and what else it says of itself (what it needs
+     * and changes; some oms say a lot, so each has two lines here and all of it in the details).
+     */
+    function flowIntro(width) {
+      const rows = [];
+      for (const line of text.wrap(words.about(model.root), 14, width, 400, 6))
+        rows.push({ cls: "about", text: line, h: 21 });
+      const { status, title, line, facts: numbers, failedStep } = words.run();
+      for (const said of text.wrap(`${MARKS[status]} ${title} · ${numbers}`, 13, width, 600, 3))
+        rows.push({ cls: "verdict", text: said, h: 21, status });
+      if (failedStep)
+        for (const why of text.wrap(line, 13, width, 600, 2))
+          rows.push({ cls: "said", text: why, h: 20, status, to: failedStep.id });
+      const facts = words.facts(model.root);
+      const names = facts.map((f) => f.key);
+      const keyW = Math.min(width * 0.4, text.widest(names, 13, 600) + 14);
+      for (const { key, text: value, url } of facts) {
+        const lines = url
+          ? [text.clip(value, 13, width - keyW, 400)]
+          : text.wrap(value, 13, width - keyW, 400, 2);
+        lines.forEach((line, i) =>
+          rows.push({
+            cls: "fact",
+            key: i ? "" : key,
+            keyW,
+            text: line,
+            h: 20,
+            ...(url && { url }),
+          })
+        );
+      }
+      return { rows, h: rows.reduce((h, r) => h + r.h, 0) };
+    }
+    /**
+     * The card the run's line ends in: how it ended, why, its numbers, and the paths it checked,
+     * each a way to the Map. The first ten of them; the Map lists them all.
+     */
+    function flowResult() {
+      const width = FLOW.CW - 32;
+      const { status, title, line, facts, failedStep } = words.run();
+      const rows = [{ cls: "ended", text: `${MARKS[status]} ${title}`, h: 26, status }];
+      const say = (cls, s, more) => {
+        for (const l of text.wrap(s, 13, width, cls === "said" ? 600 : 400, 3))
+          rows.push({ cls, text: l, h: 19, ...more });
+      };
+      if (failedStep) say("said", line, { status, to: failedStep.id });
+      else say("about", line);
+      say("about", facts);
+      const { paths } = words;
+      const most = paths.length > 10 ? 10 : paths.length;
+      paths.slice(0, most).forEach((p, i) =>
+        rows.push({
+          cls: "path",
+          text: text.clip(`${p.ok ? "✓" : "✗"} ${p.label}`, 13, width, 600),
+          h: 21,
+          status: p.ok ? "ok" : "failed",
+          path: p.name,
+          ...(!i && { first: true }),
+        })
+      );
+      if (paths.length > most)
+        rows.push({
+          cls: "more",
+          text: `+${paths.length - most} more on the map`,
+          h: 21,
+          view: "map",
+        });
+      const h = rows.reduce((sum, r) => sum + r.h, 0) + (paths.length ? 10 : 0) + 24;
+      return { rows, h, status };
     }
     let codeChar = 0;
     /** How wide `code`'s column has to be for its longest line to show, with what trails it. */
@@ -1732,8 +1903,9 @@
     /**
      * A parent's code cut at its calls: for each step, the lines since the last call, then the call.
      * A line that already ran (a loop), or sits elsewhere in the file, is repeated on its own.
+     * `tidy` leaves long runs folded even where the reader opened them.
      */
-    function cutCode(n) {
+    function cutCode(n, tidy) {
       const d = flowSource(n);
       const html = highlight(d.code.text);
       const raw = d.code.text.split("\n");
@@ -1764,7 +1936,7 @@
         while (a <= b && blank(a)) a++;
         while (b >= a && blank(b)) b--;
         const out = [];
-        const fold = b - a + 1 > head + tail + 2 && !flowWide.has(key);
+        const fold = b - a + 1 > head + tail + 2 && (tidy || !flowWide.has(key));
         // a line that comes back to a step, or starts one further in, stays in sight
         const hides = (l) =>
           fold && l >= a + head && l <= b - tail && !uses.has(l) && !inner.has(l);
@@ -1883,6 +2055,7 @@
       if (m.list.length === 1 && one.g) return openGallery(one.g);
       select(one.node.id);
       state.lowerTab = one.g ? "snapshots" : "asserts";
+      state.lowerShut[lowerKind()] = false;
       renderLower();
     }
 
@@ -1910,14 +2083,20 @@
       const bodyH = (n) => flowCardBox(n).h;
       const cardH = bodyH;
       const GX = HEAD + RAIL;
+      const read = state.flowMode === "read";
+      const texts = [];
 
+      // Both views are laid out here, each with the room the other needs as well: a stop stands
+      // where its card, its code and its text all fit, so switching between them moves nothing.
       const lay = (n, x, y) => {
         const h = cardH(n);
         pos.set(n.id, { x, y, h });
-        if (!stepsOf(n).length || flowShut.has(n.id)) return y + h;
-        const code = flowCode.has(n.id) && flowSource(n) ? cutCode(n) : null;
-        const colW = code ? codeWidth(code) : CW;
+        // the run's own line is there without steps too: it leads to how it ended
+        if ((n.depth && !stepsOf(n).length) || flowShut.has(n.id)) return y + h;
+        const code = flowCode.has(n.id) && flowSource(n) ? cutCode(n, read) : null;
+        const colW = Math.max(code ? codeWidth(code) : CW, n.depth ? 0 : FLOW.INTRO);
         const cx = x + colW + GX;
+        const sayW = Math.min(colW, FLOW.SAY);
         const lane = {
           parent: n,
           x: cx - RAIL,
@@ -1947,7 +2126,13 @@
           return y0 === top ? top : y0 + 14;
         };
         let cy = y;
-        const top0 = y + h + 8 + FLOW.FILE;
+        const top0 = y + h + 8 + (code ? FLOW.FILE : 14);
+        let said = top0; // where the text has got to
+        if (!n.depth) {
+          const t = flowIntro(sayW - 20);
+          texts.push({ ...t, n, x, y: y + h + 14, w: sayW });
+          said = y + h + 14 + t.h + 22;
+        }
         lane.ends = flowEnds(stepsOf(n));
         // "N ended" sits under its stop: what comes next on the line starts below it, and a
         // step's start time, over its number, clears it too
@@ -1955,25 +2140,32 @@
           const s = lane.stops[lane.stops.length - 1];
           if (s && lane.ends.has(lane.stops.length - 1)) cy = Math.max(cy, s.y + 54 + gap);
         };
-        let read = top0; // where the code has got to
+        let written = top0; // where the code has got to
         const hosts = new Map(); // a step → its block of code, for the parts chained onto it
         const kids = stepsOf(n);
         kids.forEach((k, i) => {
           const c = code && code.cuts.get(k.id);
-          if (code && !i) cy = top0; // the code starts under the card, and its steps with it
+          const t = flowTextBlock(k, sayW - 20);
+          if (!i) cy = top0; // the code and the text start under the card, and the steps with them
           clearEnd(own[mi] && own[mi].t < k.start ? 0 : 32 - AY);
           if (mi < own.length && own[mi].t < k.start)
             cy = markUntil(k.start, i ? cy : Math.max(cy, lane.y0 + 14 - FLOW.MH / 2));
+          if (t.h) cy = Math.max(cy, said + FLOW.SAY_UP - AY);
           if (c && c.chain) {
             const host = hosts.get(c.chain);
             if (host) host.chained.push(k);
           } else if (c) {
-            cy = Math.max(cy, read + (c.at + 0.5) * FLOW.LH + 6 - AY);
+            cy = Math.max(cy, written + (c.at + 0.5) * FLOW.LH + 6 - AY);
             const top = cy + AY - (c.at + 0.5) * FLOW.LH;
             const block = { lane, k, rows: c.rows, at: c.at, again: c.again, y: top, chained: [] };
             codes.push(block);
             hosts.set(k.id, block);
-            read = top + c.rows.length * FLOW.LH + 8;
+            written = top + c.rows.length * FLOW.LH + 8;
+          }
+          if (t.h) {
+            // its first line level with the stop
+            texts.push({ ...t, n: k, lane, x, y: cy + AY - FLOW.SAY_UP, w: sayW });
+            said = cy + AY - FLOW.SAY_UP + t.h + 14;
           }
           const bottom = lay(k, cx, cy);
           lane.stops.push({
@@ -1982,18 +2174,25 @@
             y: cy + AY,
             top: cy,
             bottom,
-            codeTop: c && !c.chain ? cy + AY - (c.at + 0.5) * FLOW.LH : cy,
+            codeTop: !read && c && !c.chain ? cy + AY - (c.at + 0.5) * FLOW.LH : cy,
           });
           cy = bottom + GY;
         });
         lane.bottom = cy - GY;
         clearEnd(GY);
         lane.bottom = Math.max(lane.bottom, cy - GY);
-        if (mi < own.length) lane.bottom = markUntil(Infinity, cy) - 14;
+        if (!kids.length) lane.bottom = Math.max(top0, said) - GY;
+        if (mi < own.length) lane.bottom = markUntil(Infinity, Math.max(cy, lane.bottom)) - 14;
+        if (!n.depth) {
+          const top = lane.bottom + GY;
+          lane.result = { ...flowResult(), top, y: top + AY };
+          lane.bottom = top + lane.result.h;
+        }
         if (code && code.tail.length) {
-          codes.push({ lane, rows: code.tail, y: read });
-          lane.bottom = Math.max(lane.bottom, read + code.tail.length * FLOW.LH);
-        } else if (code) lane.bottom = Math.max(lane.bottom, read - 8);
+          codes.push({ lane, rows: code.tail, y: written });
+          lane.bottom = Math.max(lane.bottom, written + code.tail.length * FLOW.LH);
+        } else if (code) lane.bottom = Math.max(lane.bottom, written - 8);
+        lane.bottom = Math.max(lane.bottom, said - 14);
         lanes.push(lane);
         return Math.max(y + h, lane.bottom);
       };
@@ -2009,9 +2208,13 @@
       };
       const wireLayer = flowG.append("g");
       const railLayer = flowG.append("g");
-      drawFlowCode(railLayer, codes);
-      drawFlowUses(railLayer, codes);
+      if (read) drawFlowTexts(railLayer, texts);
+      else {
+        drawFlowCode(railLayer, codes);
+        drawFlowUses(railLayer, codes);
+      }
       for (const lane of lanes) drawFlowLine(railLayer, lane);
+      drawFlowResult(railLayer, lanes[0]);
       drawFlowCards([...pos.keys()].map(flowNode), cardH, bodyH);
       flowView.wires = wireLayer;
       drawFlowWires(null);
@@ -2063,7 +2266,7 @@
           .attr("d", d)
           .attr("stroke", color)
           .attr("stroke-width", width);
-      const first = lane.stops[0];
+      const first = lane.stops[0] || lane.result;
       line(
         first.y - lane.y0 < 1
           ? `M${p.x + CW},${lane.y0}H${lane.x}`
@@ -2072,7 +2275,7 @@
         w
       );
       lane.stops.forEach((s, i) => {
-        const next = lane.stops[i + 1];
+        const next = lane.stops[i + 1] || lane.result;
         const c = stopColor(s.k);
         const seg = s.k.status === "failed" && broke ? css("--fail") : depth ? laneHue : hueOf(s.k);
         if (next) {
@@ -2093,7 +2296,7 @@
       });
       for (const [i, list] of lane.ends) drawFlowEnd(g, lane, lane.stops[i].y + 44, list);
       // marks past the last stop: the line goes on down to them
-      const lastY = lane.stops[lane.stops.length - 1].y;
+      const lastY = (lane.result || lane.stops[lane.stops.length - 1]).y;
       const tailY = Math.max(lastY, ...lane.marks.map((m) => m.y));
       if (tailY > lastY) line(`M${lane.x},${lastY}V${tailY}`, laneHue, Math.max(2, w - 3), "tail");
       const mark = g
@@ -2240,6 +2443,15 @@
         .attr("stroke", (w) => colorOf(w.n.act.op === "cancel" ? w.n : w.n.act.to));
     }
 
+    /**
+     * How a card is marked: as its step ended, but failed when a check in it did, even one that
+     * let the step go on. The run's own has the run's verdict.
+     */
+    function flowLook(n) {
+      if (n.act) return n.status;
+      const { status } = n.depth ? words.outcome(n) : words.run();
+      return status === "failed" ? status : lookOf(n);
+    }
     function drawFlowCards(nodes, cardH, bodyH) {
       const { CW, AY } = FLOW;
       const { pos, svg } = flowView;
@@ -2309,24 +2521,27 @@
         const g = d3.select(this);
         const say = (cls, x, y, text) =>
           g.append("text").attr("class", cls).attr("x", x).attr("y", y).text(text);
-        const { title, sub } = flowCardText(n);
+        const read = state.flowMode === "read";
         const box = flowCardBox(n);
         if (n.act) {
           // an act is one line: what it called, waited on or emitted; the rest is in its tooltip
-          const many = n.act.op === "ref" && n.act.rows.length > 1 ? ` · ${n.act.count} calls` : "";
           const dur = n.act.op === "ref" || n.act.op === "once" ? fmtDur(n.duration) : "";
-          say("flow-title", 49, 29, truncate(title + many, dur ? 28 : 34));
+          say("flow-title", 49, 29, flowActTitle(n));
           if (dur) say("flow-dur", CW - 13, 29, dur).attr("text-anchor", "end");
           if (n.status === "ok") return;
         } else {
           box.lines.forEach((l, i) => say("flow-title", 49, 23 + i * 16, l));
-          if (sub) say("flow-call", 49, box.subY, truncate(sub, 35));
-          say("flow-meta", 49, box.foot, `${nodeKind(n)}${n.idle ? ` · ${statusText(n)}` : ""}`);
+          if (box.sub) say("flow-call", 49, box.subY, truncate(box.sub, 35));
+          const foot = read
+            ? words.foot(n)
+            : `${nodeKind(n)}${n.idle ? ` · ${statusText(n)}` : ""}`;
+          say("flow-meta", 49, box.foot, foot);
           say("flow-dur", CW - 13, box.foot, fmtDur(n.duration)).attr("text-anchor", "end");
         }
-        const st = css(statusVar(lookOf(n)));
+        const look = flowLook(n);
+        const st = css(statusVar(look));
         // ok is a small dot; only a step that went wrong gets the full badge
-        if (n.status === "ok") {
+        if (n.status === "ok" && look !== "failed") {
           g.append("circle")
             .attr("cx", CW - 17)
             .attr("cy", 19)
@@ -2336,7 +2551,7 @@
         }
         const badge = g.append("g").attr("transform", `translate(${CW - 19},${n.act ? 23 : 19})`);
         badge.append("circle").attr("r", 8).attr("fill", st);
-        const ic = { ok: "check", failed: "x", cancelled: "stop" }[n.status] || "play";
+        const ic = { ok: "check", failed: "x", cancelled: "stop" }[look] || "play";
         badge
           .append("path")
           .attr("d", ICON[ic])
@@ -2367,7 +2582,7 @@
       // <> : a parent hasCode its code beside its line; a leaf opens the source popover as before
       const hasCode = (n) => stepsOf(n).length > 0 && !!flowSource(n);
       const cb = card
-        .filter((n) => !n.act && (hasCode(n) || hasPopup(n)))
+        .filter((n) => state.flowMode === "code" && !n.act && (hasCode(n) || hasPopup(n)))
         .append("g")
         .attr("class", (n) => `flow-code code-btn ${flowCode.has(n.id) ? "on" : ""}`)
         .attr("transform", `translate(${CW - 60},10)`)
@@ -2451,13 +2666,12 @@
       return d.textContent.trim();
     }
     /** The file an open parent's code is from, above it: opens the whole of it. */
-    function drawFlowFile(layer, lane) {
+    function drawFlowFile(layer, lane, y) {
       const { site } = flowSource(lane.parent);
-      const p = flowView.pos.get(lane.parent.id);
       layer
         .append("foreignObject")
         .attr("x", lane.colX)
-        .attr("y", p.y + p.h + 5)
+        .attr("y", y - FLOW.FILE - 3)
         .attr("width", lane.colW)
         .attr("height", FLOW.FILE)
         .append("xhtml:div")
@@ -2470,6 +2684,119 @@
           openFile(lane.parent, site, ev);
         });
     }
+    /**
+     * The run's text, in place of its code: each step's level with its stop. It lights up with its
+     * card, as a call does, and a click on it selects the step; a path in it opens on the map.
+     */
+    function drawFlowTexts(layer, texts) {
+      for (const t of texts) {
+        const hue = t.n.depth ? stopColor(t.n) : css("--accent");
+        const g = layer.append("g").attr("class", "flow-say");
+        if (t.lane)
+          g.append("path")
+            .attr("class", "flow-join")
+            .attr("data-step", t.n.id)
+            .attr("d", `M${t.x + t.w},${t.y + FLOW.SAY_UP}H${t.lane.x}`)
+            .attr("stroke", hue);
+        g.append("foreignObject")
+          .attr("x", t.x)
+          .attr("y", t.y - 4)
+          .attr("width", t.w)
+          .attr("height", t.h + 8)
+          .append("xhtml:div")
+          .attr("class", `flow-text${t.n.depth ? "" : " intro"}`)
+          .attr("data-step", t.n.id)
+          .style("--hue", hue)
+          .html(t.rows.map(flowRowHtml).join(""))
+          .on("click", (ev) => {
+            if (followRow(ev) || ev.target.closest("a") || !t.n.depth) return;
+            selectStep(t.n);
+          })
+          .on("mouseenter", () => markFlowStep(t.n, true))
+          .on("mouseleave", () => markFlowStep(t.n, false));
+      }
+    }
+    /** The end of the run's line, in both views: a stop of its own, and the card saying how it went. */
+    function drawFlowResult(layer, lane) {
+      const r = lane && lane.result;
+      if (!r) return;
+      const hue = css({ ok: "--ok", failed: "--fail", cancelled: "--cancel" }[r.status]);
+      const g = layer.append("g").attr("class", "flow-result").style("--hue", hue);
+      g.append("path")
+        .attr("class", "flow-rail")
+        .attr("d", `M${lane.x},${r.y}H${lane.cardX - 9}`)
+        .attr("stroke", hue)
+        .attr("stroke-width", 6);
+      g.append("circle").attr("cx", lane.x).attr("cy", r.y).attr("r", 14).attr("fill", hue);
+      g.append("text")
+        .attr("x", lane.x)
+        .attr("y", r.y + 5)
+        .attr("text-anchor", "middle")
+        .attr("fill", inkOn(hue))
+        .text(MARKS[r.status]);
+      g.append("foreignObject")
+        .attr("x", lane.cardX)
+        .attr("y", r.top)
+        .attr("width", FLOW.CW)
+        .attr("height", r.h)
+        .append("xhtml:div")
+        .attr("class", "flow-ended")
+        .html(r.rows.map(flowRowHtml).join(""))
+        .on("click", followRow);
+    }
+    /** Go where a row of text leads: a path on the map, a step of the flow, another tab. */
+    function followRow(ev) {
+      const at = ev.target.closest("[data-path], [data-to], [data-tab-to]");
+      if (!at) return false;
+      if (at.dataset.path) showPathOnMap(at.dataset.path);
+      else if (at.dataset.to) flowTo(flowNode(at.dataset.to));
+      else setView(at.dataset.tabTo);
+      return true;
+    }
+    /** The step being read: the first on screen, or the last one passed when its text fills it. */
+    function flowHeld() {
+      const t = d3.zoomTransform(flowView.svg.node());
+      let [passed, first] = [
+        { id: model.root.id, y: -Infinity },
+        { id: null, y: flowView.canvas.clientHeight * 0.8 },
+      ];
+      for (const [id, p] of flowView.pos) {
+        const y = p.y * t.k + t.y;
+        if (y < 0 && y > passed.y) passed = { id, y };
+        if (y >= 0 && y < first.y) first = { id, y };
+      }
+      return first.id || passed.id;
+    }
+    /** One row of that text; a path or a step in it is a button that leads there. */
+    function flowRowHtml(r) {
+      const cls = `flow-t ${r.cls}${r.status ? ` ${r.status}` : ""}${r.first ? " first" : ""}`;
+      const at = `class="${cls}" style="height:${r.h}px"`;
+      if (r.path && runMap)
+        return `<button ${at} data-path="${esc(r.path)}" title="See this path on the map">${esc(r.text)}</button>`;
+      if (r.view && runMap) return `<button ${at} data-tab-to="${r.view}">${esc(r.text)}</button>`;
+      if (r.to)
+        return `<button ${at} data-to="${esc(r.to)}" title="Go to this step">${esc(r.text)}</button>`;
+      const value = r.url
+        ? `<a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.text)}</a>`
+        : esc(r.text);
+      return `<div ${at}>${r.key !== undefined ? `<b style="width:${r.keyW}px">${esc(r.key)}</b>` : ""}${value}</div>`;
+    }
+    /**
+     * Show the flow in words (`"read"`) or beside its code (`"code"`). Both are one layout, so it
+     * stays exactly where it was, on a phone too. Only code the reader unfolded makes them differ:
+     * then one step is held in place instead (`flowHeld`).
+     */
+    function setFlowMode(mode) {
+      if (mode === state.flowMode) return;
+      hideTip();
+      const where = () => d3.zoomTransform(flowView.svg.node());
+      // straight back again: the same step as before, so the view is where it was
+      const id = flowSwitched && flowSwitched.at === String(where()) ? flowSwitched.id : flowHeld();
+      flowInPlace({ id }, () => (state.flowMode = mode));
+      flowSwitched = { id, at: String(where()) };
+      markSwitch("flow", mode);
+    }
+
     /** The code of an open parent, under its card: each call level with the stop it starts. */
     function drawFlowCode(layer, codes) {
       const { LH } = FLOW;
@@ -2480,7 +2807,7 @@
         const CODE = lane.colW;
         if (!named.has(lane)) {
           named.add(lane);
-          drawFlowFile(layer, lane);
+          drawFlowFile(layer, lane, c.y);
         }
         const hue = c.k && stopColor(c.k);
         const g = layer.append("g").attr("class", "flow-src").datum(c);
@@ -2705,10 +3032,11 @@
         const key = tall ? s.k.id : "-";
         if (p.key !== key) {
           p.key = key;
-          const c = tall && lane.code && lane.code.cuts.get(s.k.id);
+          const coded = lane.code && state.flowMode === "code";
+          const c = tall && coded && lane.code.cuts.get(s.k.id);
           const row = c && c.rows[c.at];
           p.head.innerHTML = `<button class="flow-name" title="Back up to it"><b>${esc(flowCardText(lane.parent).title)}</b></button>${
-            lane.code
+            coded
               ? `<button class="flow-open code-btn" title="Open the whole file" aria-label="Open the whole file">${svgIcon("code")}</button>`
               : ""
           }${
@@ -2721,7 +3049,7 @@
               : ""
           }`;
           p.head.querySelector(".flow-name").addEventListener("click", () => flowTo(lane.parent));
-          if (lane.code)
+          if (coded)
             p.head
               .querySelector(".flow-open")
               .addEventListener("click", (ev) =>
@@ -2731,9 +3059,17 @@
         }
         const call = p.head.querySelector(".flow-call");
         if (call) call.style.transform = `translateY(${Math.max(-34, push)}px)`;
-        p.head.style.width = `${lane.colW * t.k}px`;
-        p.head.style.transform = `translate(${lane.colX * t.k + t.x}px,${Math.min(0, y(lane.bottom) - 34)}px)`;
+        const clear = flowView.canvas.clientWidth - (phone.matches ? 40 : 210);
+        const { left, width } = flowHeadBox(lane.colX * t.k + t.x, lane.colW * t.k, clear);
+        p.head.style.width = `${width}px`;
+        p.head.style.transform = `translate(${left}px,${Math.min(0, y(lane.bottom) - 34)}px)`;
       }
+    }
+    /** A heading over the part of its column on screen, up to `clear`: moved sideways, it stays. */
+    function flowHeadBox(at, width, clear) {
+      const end = at + width;
+      const left = Math.max(at, Math.min(0, end - 120));
+      return { left, width: Math.max(120, Math.min(end, clear) - left) };
     }
     /** `"start"`: a readable zoom at the run's beginning; otherwise everything on screen. */
     function fitFlow(instant, mode) {
@@ -2845,6 +3181,7 @@
             ids: [st.from.id, st.to.id],
             label: st.via,
             no: st.no,
+            ends: [st.from, st.to],
           }));
           out.push({
             name: `${tr.name} · ${p.name}`,
@@ -3994,6 +4331,7 @@
      */
     function lightStep(t, i, reveal = true) {
       unlightStep();
+      if (asDiagram() && state.trajFocus === t.name) diagram.step(i, false);
       const edge = t.edges[i];
       const root = d3.select(el.map).classed("hop-hover", true);
       root
@@ -4096,7 +4434,10 @@
       const t = trajectoriesOf().find((x) => x.name === state.trajFocus);
       if (t?.edges[state.mapStep] && !state.nodeFocus && state.boundaryFocus === null)
         lightStep(t, state.mapStep, false);
-      else unlightStep();
+      else {
+        unlightStep();
+        if (asDiagram()) diagram.step(-1, false);
+      }
     }
 
     /**
@@ -4152,7 +4493,29 @@
           for (const p of at) p.y = keep(above ? top - p.h : foot, p.h, H);
         }
       }
+      clearSwitch(at, switchCorner(), GAP, H);
       for (const p of at) p.c.style.transform = `translate(${p.left}px, ${p.y}px)`;
+    }
+    /** Where the Map / Diagram switch lies over the map; null when it isn't in the way. */
+    function switchCorner() {
+      const sw = app.querySelector('[data-switch="map"]');
+      if (phone.matches || sw.hidden) return null;
+      const view = el.map.getBoundingClientRect();
+      const r = sw.getBoundingClientRect();
+      return { left: r.left - view.left, foot: r.bottom - view.top };
+    }
+    /**
+     * Keep a step's cards off the switch: left of it, one standing beside the other moving along,
+     * or below it on a map `max` high with no room at the left.
+     */
+    function clearSwitch(cards, corner, gap, max) {
+      const over = (p) => p.left + p.w > corner.left - gap && p.y < corner.foot + gap;
+      const under = corner ? cards.filter(over) : [];
+      if (!under.length) return;
+      const by = Math.max(...under.map((p) => p.left + p.w)) - (corner.left - gap);
+      const row = cards.filter((p) => under.some((u) => p.y < u.y + u.h && u.y < p.y + p.h));
+      if (Math.min(...row.map((p) => p.left)) - by >= gap) for (const p of row) p.left -= by;
+      else for (const p of under) p.y = Math.max(gap, Math.min(corner.foot + gap, max - p.h - gap));
     }
 
     function stepTip(t, no) {
@@ -4599,6 +4962,38 @@
       settleMap();
       restStep();
       if (!nf && state.boundaryFocus === null) mapBack();
+      syncDiagram();
+      mapPlay();
+    }
+
+    // ── a picked path as a diagram (diagram.js): it lies over the map, which stays as it was under
+    // it. The list at the right and the panel below drive both, so switching keeps path and step ──
+    const diagram = omkitDiagram({
+      root: el.diagram,
+      titleOf: (t) => words.pathLabel(t.trajectory, t.path),
+      boundaries: runMap ? runMap.boundaries || [] : [],
+      corner: () => (phone.matches ? 0 : 160),
+      onStep: (i) => goToStep(pickedPath(), i),
+    });
+    const pickedPath = () => trajectoriesOf().find((t) => t.name === state.trajFocus);
+    const asDiagram = () =>
+      state.view === "map" && state.mapMode === "diagram" && state.trajFocus !== null;
+    /** Show what the switch says; every path at once is only ever the map. */
+    function syncDiagram() {
+      const on = asDiagram();
+      app.querySelector('[data-switch="map"]').hidden =
+        state.view !== "map" || state.trajFocus === null;
+      markSwitch("map", state.mapMode);
+      el.map.classList.toggle("under", on);
+      el.diagram.hidden = !on;
+      if (!on) return;
+      hideTip();
+      diagram.draw(pickedPath());
+      diagram.step(state.mapStep);
+    }
+    function setMapMode(mode) {
+      state.mapMode = mode;
+      syncDiagram();
       mapPlay();
     }
 
@@ -4693,7 +5088,7 @@
       const me = playNo;
       const t = trajectoriesOf().find((x) => x.name === state.trajFocus);
       if (!t || !t.edges.length || still.matches || document.hidden || state.view !== "map") return;
-      if (state.nodeFocus || state.boundaryFocus !== null) return;
+      if (state.nodeFocus || state.boundaryFocus !== null || asDiagram()) return;
       const steps = state.mapStep < 0 ? t.edges.map((_, i) => i) : [state.mapStep];
       const packet = el.map.querySelector(".map-play-packet");
       packet.innerHTML = omkitShapes.packet();
@@ -4795,6 +5190,7 @@
     function fitPath(name) {
       const t = trajectoriesOf().find((x) => x.name === name);
       if (!t) return;
+      if (asDiagram()) diagram.fit();
       if (phone.matches) fitNodes(t.steps, 30, { top: 20, bottom: 20, side: 55 });
       else fitNodes(t.steps, 140);
     }
@@ -4894,27 +5290,21 @@
       const rest = unproven.length
         ? `<div class="map-rest"><div class="map-rest-h">Not proven in this run</div>${unproven.map(row).join("")}</div>`
         : "";
-      el.details.innerHTML = `<div class="dh">Trajectories<button class="map-all" title="Draw every path">All paths</button>${closeBtn}</div>
+      el.details.innerHTML = `<div class="dh">Trajectories${closeBtn}</div>
         <div class="scroll map-trajs">${ran.map(row).join("")}${rest}</div>`;
       el.details
         .querySelectorAll(".map-t")
         .forEach((b) => b.addEventListener("click", () => focusTrajectory(b.dataset.traj, trajs)));
-      el.details
-        .querySelector(".map-all")
-        .addEventListener("click", () => focusTrajectory(null, trajs));
       markPicked();
     }
 
     /** Mark the picked path in the list, in place: the row keeps its scroll and keyboard focus. */
     function markPicked() {
-      const mark = (b, on) => {
+      el.details.querySelectorAll(".map-t").forEach((b) => {
+        const on = b.dataset.traj === state.trajFocus;
         b.classList.toggle("active", on);
         b.setAttribute("aria-pressed", String(on));
-      };
-      el.details
-        .querySelectorAll(".map-t")
-        .forEach((b) => mark(b, b.dataset.traj === state.trajFocus));
-      mark(el.details.querySelector(".map-all"), !state.trajFocus);
+      });
     }
 
     function syncPathPanels(trajs) {
@@ -4954,7 +5344,7 @@
             <button class="btn solo" data-whole>Whole path</button>
             <button class="btn solo" data-all>Choose a path</button>
             <button class="btn solo map-back" data-nav="-1" aria-label="Back" title="Back">${svgIcon("chevron")}</button>
-            <button class="btn st-next map-next" data-nav="1"><span>Start</span>${svgIcon("chevron")}</button>
+            <button class="btn primary map-next" data-nav="1"><span>Start</span>${svgIcon("chevron")}</button>
           </span>
         </div>
         <div class="body map-path">${edgesHtml(t)}${proofsHtml(t)}</div>`;
@@ -4987,6 +5377,17 @@
           toggleEvidence(p, p.evidence[+b.dataset.e], ev);
         })
       );
+      el.lower.querySelectorAll("[data-checked]").forEach((b) =>
+        b.addEventListener("click", () => {
+          setView("flow");
+          flowTo(flowNode(b.dataset.checked));
+        })
+      );
+    }
+    /** The steps that checked a path in this run, each once. */
+    function checkedIn(t) {
+      const steps = t.proofs.map((p) => model.nodes.find((n) => n.v.path === p.node)?.parent);
+      return [...new Set(steps)].filter((n) => n && n.depth);
     }
 
     /** What proved a path in this run: each proof's records, and where both were written. */
@@ -5002,6 +5403,11 @@
         .map(
           (p, i) =>
             `<div class="map-proof" data-proof="${i}">${p.evidence.map(evidenceHtml).join("")}</div>`
+        )
+        .join("")}${checkedIn(t)
+        .map(
+          (n) =>
+            `<button class="linkish map-checked" data-checked="${esc(n.id)}" title="Go to this step in the flow">Checked in “${esc(words.title(n))}”</button>`
         )
         .join("")}</div>`;
     }
@@ -5083,12 +5489,15 @@
 
     // ── selection + details ──
     // On a narrow page the details panel is a sheet over the graph, opened by a selection or its
-    // button; on a wide one it is always there, and `open` means nothing.
+    // button. On a wide one it stands beside the graph: always, but in the flow, where the run's
+    // own text says the same, only once a step is picked.
     const narrow = window.matchMedia("(max-width: 1100px)");
     const phone = window.matchMedia("(max-width: 700px), (max-height: 560px)");
     function showDetails(open) {
       el.details.classList.toggle("open", open);
+      app.classList.toggle("with-details", open);
       if (open) hideTip();
+      else flowBack();
     }
     el.details.addEventListener("click", (ev) => {
       if (ev.target.closest("[data-close-details]")) showDetails(false);
@@ -5097,9 +5506,28 @@
     const closeBtn = `<button class="icon-btn details-close" data-close-details aria-label="Close">${svgIcon("close")}</button>`;
     /** Selects a step of the flow. An act has no details of its own: they are its action's. */
     function selectStep(n) {
-      if (!n.act) return select(n.id);
-      state.pin = n.start;
-      select(n.parent.id, n.act.op === "emit" ? "events" : "links", n.id);
+      if (!n.act) select(n.id);
+      else {
+        state.pin = n.start;
+        select(n.parent.id, n.act.op === "emit" ? "events" : "links", n.id);
+      }
+      // the panel that just opened may lie where its card was
+      const p = !narrow.matches && flowView.pos.get(n.id);
+      if (!p) return;
+      const t = d3.zoomTransform(flowView.svg.node());
+      const over = (p.x + FLOW.CW) * t.k + t.x - (flowView.canvas.clientWidth - 20);
+      if (over <= 0) return syncFlowHeads();
+      const to = clampFlow(t.x - over, t.y, t.k);
+      flowSlid = { from: flowSlid ? flowSlid.from : t.x, to: to.x, k: t.k };
+      glideFlow(to);
+    }
+    /** The panel is shut: back to where the flow stood before it, unless it was moved sideways since. */
+    function flowBack() {
+      if (!flowSlid) return;
+      const t = d3.zoomTransform(flowView.svg.node());
+      if (Math.abs(t.x - flowSlid.to) < 1 && t.k === flowSlid.k)
+        glideFlow(clampFlow(flowSlid.from, t.y, t.k));
+      flowSlid = null;
     }
     function select(id, tab, act) {
       state.selected = id;
@@ -5657,10 +6085,9 @@
     }
     function openErrors(highlight) {
       state.lowerTab = "errors";
-      // the Map tab's bottom panel holds its trajectories, and its scene has no errors to light;
-      // the Story, which a report opens on, has no bottom panel at all
-      if (state.view === "map" || state.view === "story") setView("timeline");
-      state.lowerShut.rest = false;
+      // the Map tab's bottom panel holds its trajectories, and its scene has no errors to light
+      if (state.view === "map") setView("timeline");
+      state.lowerShut[lowerKind()] = false;
       renderLower();
       if (highlight) setErrHl(true);
     }
@@ -5702,9 +6129,13 @@
 
     // ── lower panel ──
     const foldBtn = `<button class="icon-btn lower-fold" data-fold>${svgIcon("chevron")}</button>`;
-    /** Fold the bottom panel to its heading or open it; only a phone, short of room, shows it folded. */
+    const lowerKind = () => (state.view in state.lowerShut ? state.view : "rest");
+    /**
+     * Fold the bottom panel to its heading or open it. The flow shows it folded on any screen; the
+     * other tabs only on a phone, short of room.
+     */
     function foldLower(shut) {
-      const kind = state.view === "map" ? "map" : "rest";
+      const kind = lowerKind();
       if (shut !== undefined) state.lowerShut[kind] = shut;
       const now = state.lowerShut[kind];
       el.lower.classList.toggle("shut", now);
@@ -5754,7 +6185,7 @@
       el.lower.querySelectorAll(".tab").forEach((b) =>
         b.addEventListener("click", () => {
           state.lowerTab = b.dataset.tab;
-          state.lowerShut.rest = false;
+          state.lowerShut[lowerKind()] = false;
           try {
             localStorage.setItem("omkit-report-lower-tab", state.lowerTab);
           } catch {}
@@ -6577,7 +7008,6 @@
       if (state.view === "timeline") renderTimeline();
       if (state.view === "flow") renderFlow();
       if (state.view === "map") renderMap();
-      if (state.view === "story" && story) story.render();
     }
     function relayout() {
       const keep = state.zoom;
@@ -6652,8 +7082,7 @@
       }
       if (e.key === "Escape") showDetails(false);
       if (e.target.closest && e.target.closest("input")) return;
-      if (state.view === "story" && story && story.key(e)) return;
-      // the Map tab steps like the Story: →/↓ on, ←/↑ back, through the picked path
+      // the Map tab steps through the picked path: →/↓ on, ←/↑ back
       if (state.view === "map" && runMap && /^Arrow(Right|Left|Down|Up)$/.test(e.key)) {
         e.preventDefault();
         return mapGo(e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : -1);
@@ -6676,32 +7105,7 @@
       }
     });
 
-    // ── story view (story.js): opens first; a step can open its node in the timeline ──
-    const story = window.omkitStory
-      ? window.omkitStory({
-          model,
-          root: el.story,
-          esc,
-          fmtDur,
-          svgIcon,
-          iconOf,
-          iconPath: (name) => ICON[name],
-          promptOf,
-          propLabel,
-          openNode(id) {
-            const n = model.byId.get(id);
-            if (!n) return;
-            setView("timeline");
-            select(id);
-            revealRow(n, "center");
-          },
-          // a path, on the Map tab, across the whole product
-          openPath: runMap ? (trajectory, path) => showPathOnMap(`${trajectory} · ${path}`) : null,
-        })
-      : null;
-    if (!story) app.querySelector('[data-view="story"]').remove();
-
-    setView(story ? "story" : "timeline");
+    setView("flow");
     renderDetails();
     renderLower();
   }
@@ -6742,10 +7146,9 @@
           ${(model.data.banners || []).map((b) => `<div class="redaction-banner" role="note">${esc(b)}</div>`).join("")}
         </div>
         <div class="btn-group">
-          <button class="btn" data-view="story" title="The run as a story: what it did, and the product flows it proved">${svgIcon("chat")}<span class="lbl">Story</span></button>
-          <button class="btn active" data-view="timeline" title="Timeline">${svgIcon("timeline")}<span class="lbl">Timeline</span></button>
-          <button class="btn" data-view="flow" title="Flow">${svgIcon("flow")}<span class="lbl">Flow</span></button>
-          ${run.map ? `<button class="btn" data-view="map" title="The system map this run proved trajectories through">${svgIcon("map")}<span class="lbl">Map</span></button>` : ""}
+          <button class="btn active" data-view="flow" title="What the run did, step by step">${svgIcon("flow")}<span class="lbl">Flow</span></button>
+          ${run.map ? `<button class="btn" data-view="map" title="The product, and the paths through it this run proved">${svgIcon("map")}<span class="lbl">Map</span></button>` : ""}
+          <button class="btn" data-view="timeline" title="When each step ran">${svgIcon("timeline")}<span class="lbl">Timeline</span></button>
         </div>
         <div class="btn-group zoom-group">
           <button class="btn" id="zout" title="Zoom out (-)">${svgIcon("zoomOut")}</button>
@@ -6765,7 +7168,15 @@
           <div class="tl-body"><div class="tree"></div><div class="chart"></div></div>
           <div class="flow-view" hidden></div>
           <div class="map-view" hidden></div>
-          <div class="story-view" hidden></div>
+          <div class="diagram-view" hidden></div>
+          <div class="view-switch btn-group" data-switch="flow" role="group" aria-label="Show the flow" hidden>
+            <button class="btn" data-mode="read" title="What each step is for and what came of it, in words">Readable</button>
+            <button class="btn" data-mode="code" title="The same steps, beside the code that ran them">Code</button>
+          </div>
+          <div class="view-switch btn-group" data-switch="map" role="group" aria-label="Show the path" hidden>
+            <button class="btn" data-mode="map" title="The path across the whole product">Map</button>
+            <button class="btn" data-mode="diagram" title="The path alone: who hands what to whom">Diagram</button>
+          </div>
           <div class="tab-intro" id="tab-intro" role="note" hidden></div>
           <button class="info-btn legend-btn" id="legend-btn" aria-label="Legend" aria-expanded="false" title="Legend">${svgIcon("info")}</button>
           <button class="btn solo details-btn" id="details-btn">${svgIcon("info")}<span>Details</span></button>
@@ -6799,34 +7210,15 @@
     '<svg class="npm-logo" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="3" fill="#CB3837"/><path d="M5 5h14v14h-3.5V8.5H12V19H5z" fill="#fff"/></svg>';
   /** Each tab in a word, a line on what it shows, and how to read it. */
   const TAB_INFO = {
-    story: {
-      name: "Story",
-      kind: "the run, step by step",
-      short:
-        "What this run did, as boxes in the order it ran. “Paths it proved”, above, are the routes through the product its checks showed work.",
-      how: [
-        "Press Start, then Next (or the arrow keys), to go through it a task at a time. Or click any box.",
-        "A box with “steps inside” opens to show the smaller tasks it did.",
-        "“Paths it proved”, at the top, lists the routes through the product that this run's checks showed work. Open one to walk it, or see it on the Map.",
-      ],
-    },
-    timeline: {
-      name: "Timeline",
-      kind: "when each task ran",
-      short: "Every task on a clock: each bar runs from when the task started to when it finished.",
-      how: [
-        "Long bars took long; bars one above another ran at the same time.",
-        "Click a bar for its details, its logs and the checks it made.",
-        "Red marks a failure. Ctrl + wheel zooms, drag pans.",
-      ],
-    },
     flow: {
       name: "Flow",
-      kind: "the code, and what it ran",
+      kind: "the run, step by step",
       short:
-        "The script's code beside the tasks each line started, in order: for a developer, to see which code did what.",
+        "What this run did, step by step: what each step was for, and what came of it. “Code” shows the same steps beside the code that ran them.",
       how: [
-        "Each numbered box is a task; the line of code that started it sits on its left.",
+        "Read down the line: each numbered box is a step, in the order they started, with what it is for in words beside it.",
+        "“+3” on a box opens the 3 steps inside it.",
+        "Blue text leads somewhere: “Proves …” to that route through the product, a failure to the step that failed.",
         "Click a box for its details. Ctrl + wheel zooms, drag pans.",
       ],
     },
@@ -6837,23 +7229,32 @@
         "The product as a map: its people, programs and data, by where they run. A path is one route across it; Start walks it.",
       how: [
         "Press Start to walk the path a step at a time, then Next.",
+        "“Diagram” draws the path alone: who hands what to whom.",
         "“Choose a path” switches to another; each says whether this run proved it.",
         "Click a box on the map to see what it is.",
       ],
     },
+    timeline: {
+      name: "Timeline",
+      kind: "when each step ran",
+      short: "Every step on a clock: each bar runs from when the step started to when it finished.",
+      how: [
+        "Long bars took long; bars one above another ran at the same time.",
+        "Click a bar for its details, its logs and the checks it made.",
+        "Red marks a failure. Ctrl + wheel zooms, drag pans.",
+      ],
+    },
   };
   /** The ⓘ panel: what the page is, the tab you are on, the other tabs, and the words it uses. */
-  function aboutHtml(model, view, hasStory) {
+  function aboutHtml(model, view) {
     const d = model.root.v.description;
     const summary = d && d.summary ? String(d.summary).replace(/`/g, "") : "";
     const paths = (model.run.trajectories || []).length > 0;
     const tab = TAB_INFO[view];
-    const tabs = ["story", "timeline", "flow", "map"].filter(
-      (v) => v !== view && (v !== "story" || hasStory) && (v !== "map" || model.run.map)
-    );
+    const tabs = Object.keys(TAB_INFO).filter((v) => v !== view && (v !== "map" || model.run.map));
     const words = [
       ["Om", "a script of automated steps, run with omkit. This page is one run of one."],
-      ["Task", "one piece of work the run did. The code calls it an action."],
+      ["Step", "one piece of work the run did. The code calls it an action."],
       ["Check", "something the run verified, which passed or failed (an assertion)."],
       ...(paths
         ? [
@@ -7179,16 +7580,8 @@
     if (s) s.textContent = t;
   };
   async function boot() {
-    try {
-      const saved = localStorage.getItem("omkit-report-theme");
-      if (saved) document.documentElement.dataset.theme = saved;
-    } catch {
-      /* ignore */
-    }
-    await frame();
-    step("Parsing the run record…");
-    await frame();
-    const data = JSON.parse(document.getElementById("omkit-data").textContent);
+    const data = window.omkitData;
+    delete window.omkitData;
     step(`Building ${data.run ? "the timeline" : "the view"}…`);
     await frame();
     const model = buildModel(data);
