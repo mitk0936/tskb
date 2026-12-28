@@ -57,6 +57,18 @@ async function getRun(mcp: Client, run: string, more = {}): Promise<Seen> {
   return result.structuredContent as unknown as Seen;
 }
 
+/** `client` with one more om, whose import does not resolve: its process ends while loading. */
+async function clientWithBroken(): Promise<OmkitClient> {
+  const broken = {
+    name: "broken",
+    file: path.join(fixtureDir, "../run/broken.ts"),
+    folderName: "broken-00000000",
+    mcp: { mode: "settling" as const },
+  };
+  const set = await client.discoverRegistrations();
+  return { ...client, discoverRegistrations: async () => ({ ...set, oms: [...set.oms, broken] }) };
+}
+
 describe("start_om", () => {
   test("returns a handle immediately for a long-lived om", async () => {
     open = await connectServer(client, workdir);
@@ -133,6 +145,23 @@ describe("start_om", () => {
       up: false,
       folder: "/logs/waits/2026-01-01/10-00-00",
     });
+  }, 60_000);
+
+  test("refuses an upTimeoutMs longer than a timer can hold, before starting anything", async () => {
+    // Such a timer fires at once, so the call would answer `up: false` without having waited.
+    let forks = 0;
+    const run = () => {
+      forks += 1;
+      return fakeSession().session;
+    };
+    open = await connectServer({ ...client, run }, workdir);
+    const result = await open.callTool({
+      name: "start_om",
+      arguments: { name: "waits", waitUntilUp: true, upTimeoutMs: 2 ** 31 },
+    });
+    expect(result.isError, textOf(result)).toBe(true);
+    expect(textOf(result)).toMatch(/upTimeoutMs/);
+    expect(forks).toBe(0);
   }, 60_000);
 
   test("accepts a settling om too — 'start this and come back' is a valid use", async () => {
@@ -302,16 +331,7 @@ describe("get_run, for a run that died before its verdict", () => {
   }, 60_000);
 
   test("reports a failed run with no folder when the om never got to start", async () => {
-    // The om's file has an import that does not resolve, so its process ends while loading.
-    const broken = {
-      name: "broken",
-      file: path.join(fixtureDir, "../run/broken.ts"),
-      folderName: "broken-00000000",
-      mcp: { mode: "settling" as const },
-    };
-    const set = await client.discoverRegistrations();
-    const discoverRegistrations = async () => ({ ...set, oms: [...set.oms, broken] });
-    open = await connectServer({ ...client, discoverRegistrations }, workdir);
+    open = await connectServer(await clientWithBroken(), workdir);
     const { runId } = await start(open, "broken");
     await waitForSettled(open, runId);
 
@@ -410,6 +430,36 @@ describe("tail_run", () => {
     expect(seen.entries.length).toBeGreaterThan(0);
 
     await open.callTool({ name: "cancel_run", arguments: { runId: handle.runId } });
+  }, 60_000);
+
+  test("answers for a run whose om never got to start", async () => {
+    open = await connectServer(await clientWithBroken(), workdir);
+    const { runId } = await start(open, "broken");
+    await waitForSettled(open, runId);
+
+    const result = await open.callTool({ name: "tail_run", arguments: { run: runId } });
+    expect(result.isError, textOf(result)).toBeFalsy();
+    expect(result.structuredContent).toMatchObject({ status: "settled", entries: [] });
+  }, 60_000);
+
+  test("reads the live buffer of a settled run that never had a folder", async () => {
+    const { session, fire, settle } = fakeSession();
+    open = await connectServer({ ...client, run: () => session }, workdir);
+    const { runId } = await start(open, "waits");
+    const line = { ts: 0, nodeId: "main", path: "main", level: "info", source: "run" } as const;
+    fire("log", { ...line, sequence: 1, message: "one" });
+    fire("log", { ...line, sequence: 2, message: "two" });
+    settle({ ok: false, folder: "", summary: [] });
+    await waitForSettled(open, runId);
+
+    const result = await open.callTool({ name: "tail_run", arguments: { run: runId, cursor: 1 } });
+    expect(result.isError, textOf(result)).toBeFalsy();
+    expect(result.structuredContent).toEqual({
+      entries: [{ sequence: 2, ts: 0, path: "main", level: "info", source: "run", message: "two" }],
+      nextCursor: 2,
+      dropped: 0,
+      status: "settled",
+    });
   }, 60_000);
 
   test("an unknown handle is a tool error", async () => {
