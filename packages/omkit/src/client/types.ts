@@ -11,18 +11,24 @@ export const DEFAULT_TSCONFIG = "tsconfig.omkit.json";
 /** A run's terminal verdict, resolved when the child settles. */
 export interface Verdict {
   readonly ok: boolean;
-  /** The absolute run-folder path the child reported. */
+  /** The absolute run-folder path the child reported, or "" if it died before it had one. */
   readonly folder: string;
   /** The end-of-run recap lines (run folder + sibling log paths + assert tally), the same
    *  block a bare run prints to its terminal. Empty if the child closed without settling. */
   readonly summary: readonly string[];
 }
 
+/** The run has begun: its dated folder exists, and its body is about to run. */
+export interface RunStarted {
+  /** The absolute run-folder path. */
+  readonly folder: string;
+}
+
 /**
  * The run's body has returned. For a long-lived run this is "the stack is up": a caller
  * that wants to drive it (attach to its browser, hit its server) waits for this, not for
  * `settled`, which never comes on its own. `ok` is the verdict so far; `folder` is the
- * dated run folder, known from here on.
+ * dated run folder, the same one {@link RunStarted} named.
  */
 export interface RunUp {
   readonly ok: boolean;
@@ -64,6 +70,8 @@ export interface RunEvents {
   prompt: (request: PromptRequest) => void;
   /** A pending prompt was withdrawn by the child (timed out or torn down) — clear it from the UI. */
   promptDone: (id: string) => void;
+  /** The run has its folder — see {@link RunStarted}. Fires at most once, before `up`. */
+  started: (info: RunStarted) => void;
   /** The root body returned — see {@link RunUp}. Fires at most once, before `settled`. */
   up: (info: RunUp) => void;
   settled: (verdict: Verdict) => void;

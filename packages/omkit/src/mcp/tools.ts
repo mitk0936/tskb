@@ -14,7 +14,7 @@ import { attachElicitation, attachProgress } from "./progress.ts";
 import type { LiveRun, RunRegistry } from "./runs.ts";
 import type { OmkitClient } from "../client/index.ts";
 import type { RegistrationSet } from "../client/registry.ts";
-import type { RunSession, RunUp, Verdict } from "../client/types.ts";
+import type { RunSession, Verdict } from "../client/types.ts";
 
 /**
  * How long a "settling" run gets before the server gives up on it. Generous: a real smoke
@@ -36,16 +36,28 @@ const TEARDOWN_GRACE_MS = 10_000;
  */
 const UP_TIMEOUT_MS = 2 * 60 * 1000;
 
-/** `run.whenUp`, bounded: resolves undefined once `ms` have passed without an `up` report. */
-async function upWithin(run: LiveRun, ms: number): Promise<RunUp | undefined> {
-  let timer: NodeJS.Timeout | undefined;
-  const expired = new Promise<undefined>((resolve) => {
-    timer = setTimeout(() => resolve(undefined), ms);
-  });
+/** The longest delay `setTimeout` can hold; anything above it fires at once. */
+const MAX_WAIT_MS = 2_147_483_647;
+
+/**
+ * `promise`, but only for so long: resolves undefined once `ms` have passed, or as soon as
+ * `signal` aborts. Only the wait ends — whatever `promise` stands for goes on.
+ */
+export async function within<T>(
+  promise: Promise<T>,
+  ms: number,
+  signal?: AbortSignal
+): Promise<T | undefined> {
+  if (signal?.aborted) return undefined;
+  let giveUp!: () => void;
+  const gaveUp = new Promise<undefined>((resolve) => (giveUp = () => resolve(undefined)));
+  const timer = setTimeout(giveUp, ms);
+  signal?.addEventListener("abort", giveUp);
   try {
-    return await Promise.race([run.whenUp, expired]);
+    return await Promise.race([promise, gaveUp]);
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener("abort", giveUp);
   }
 }
 
@@ -184,15 +196,15 @@ export function toolError(message: string) {
 
 /**
  * What `get_run` says about a run that has not settled. The dated folder is stamped inside
- * the child on first access and reported with `up`; until then there is genuinely nothing
- * to name — not an empty string standing in for one.
+ * the child, which reports it just before the body runs; `folder` is empty only in the moment
+ * between the fork and that report.
  */
 function runningReport(live: LiveRun) {
   return {
     status: "running" as const,
     name: live.name,
     up: live.up !== undefined,
-    folder: live.up?.folder ?? "",
+    folder: live.folder ?? "",
   };
 }
 
@@ -206,8 +218,13 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
       description:
         "Lists everything this project exposes over MCP: its name, what it does, whether " +
         "it settles on its own, and the JSON Schema for its arguments. Call this before " +
-        "run_om or start_om — their `args` are not described by their own input schemas.",
+        "run_om or start_om — their `args` are not described by their own input schemas. The " +
+        "full list can be long; pass `match` to get only the entries you are looking for.",
       inputSchema: {
+        match: z
+          .string()
+          .optional()
+          .describe("Only entries whose name or summary contains this text, in any case."),
         refresh: z
           .boolean()
           .optional()
@@ -219,9 +236,13 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
       },
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    async ({ refresh }) => {
+    async ({ match, refresh }) => {
       const set = await registry(refresh);
-      return both({ entries: toEntries(set), warnings: set.warnings });
+      const wanted = match?.toLowerCase() ?? "";
+      const entries = toEntries(set).filter((e) =>
+        [e.name, e.summary ?? ""].some((text) => text.toLowerCase().includes(wanted))
+      );
+      return both({ entries, warnings: set.warnings });
     }
   );
 
@@ -309,8 +330,9 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
         "Runs a settling om (or an exposed action) to completion and returns whether it " +
         "passed, where its run folder is, its assert tally, any failures, and — as `value` — " +
         "what it returned (an action's result travels back here). Call list_oms first to " +
-        "learn what `args` to pass. A long-lived entry is refused — use start_om for those, " +
-        "and for anything that takes more than about a minute.",
+        "learn what `args` to pass. A long-lived entry is refused — use start_om for those. " +
+        "Use start_om too for anything that takes more than about a minute, or to run several " +
+        "oms at once (a client may queue run_om calls), then wait with get_run's `waitMs`.",
       inputSchema: {
         name: z.string().describe("The om or action name, as reported by list_oms."),
         args: z
@@ -371,7 +393,8 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
         "entry (a server, a watcher), or for a long suite you want to check on later. Pass " +
         "`waitUntilUp: true` to return only once the om's body has returned — for a dev " +
         "stack, once it is up and can be driven — rather than as soon as it is forked. " +
-        "Follow up with get_run, tail_run and cancel_run.",
+        "Follow up with get_run, tail_run and cancel_run. To wait for the run to finish, pass " +
+        "`waitMs` to get_run; for several oms at once, start each one, then wait for each.",
       inputSchema: {
         name: z.string().describe("The om or action name, as reported by list_oms."),
         args: z.record(z.string(), z.unknown()).optional(),
@@ -397,7 +420,9 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
         folderName: z.string(),
         mode: z.enum(["settling", "long-lived"]),
         up: z.boolean().describe("Whether the om's body had returned when this answered."),
-        folder: z.string().describe("The dated run folder — known once the run is up, else empty."),
+        folder: z
+          .string()
+          .describe("The dated run folder — empty if the run had not reported it yet."),
       },
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
     },
@@ -414,14 +439,14 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
       attachElicitation(server, run.session);
       // Optionally hold the answer until the body has returned. Bounded, and never an
       // error: the run is not at fault for a client that would not wait long enough.
-      const up = waitUntilUp ? await upWithin(run, upTimeoutMs ?? UP_TIMEOUT_MS) : undefined;
+      const up = waitUntilUp ? await within(run.whenUp, upTimeoutMs ?? UP_TIMEOUT_MS) : undefined;
       return both({
         runId: run.id,
         name: entry.name,
         folderName: run.folderName,
         mode: entry.mode,
         up: up !== undefined,
-        folder: up?.folder ?? "",
+        folder: run.folder ?? "",
       });
     }
   );
@@ -434,8 +459,22 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
         "Reports whether a run is still going — and, for one still going, whether its body " +
         "has returned yet (`up`, the moment a long-lived stack can be driven) — and, once it " +
         "has settled, its verdict and links to the files it produced. `run` is a runId from " +
-        "start_om, or a run folder path under logs/.",
-      inputSchema: { run: z.string() },
+        "start_om, or a run folder path under logs/. Pass `waitMs` to wait for the run to " +
+        "settle instead of polling. Your client may have its own limit for one call, so make a " +
+        "long wait several calls.",
+      inputSchema: {
+        run: z.string(),
+        waitMs: z
+          .number()
+          .int()
+          .positive()
+          .max(MAX_WAIT_MS)
+          .optional()
+          .describe(
+            "Answer when the run settles, or after this many milliseconds if it is still " +
+              "going — then with `running`, as without it. The run itself is never affected."
+          ),
+      },
       outputSchema: {
         status: z.enum(["running", "settled"]),
         name: z.string(),
@@ -452,13 +491,17 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
       },
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    async ({ run }) => {
+    async ({ run, waitMs }, extra) => {
       const live = ctx.runs.get(run);
+      // The signal ends the wait and nothing else: a client that drops this call has stopped
+      // asking about the run, not asked for it to stop.
+      if (live && waitMs !== undefined) await within(live.whenSettled, waitMs, extra.signal);
       if (live?.status === "running") return both(runningReport(live));
 
-      // A run this server started, or a folder already on disk — confined either way.
+      // A run this server started, or a folder already on disk — confined either way. A run
+      // that died before it had a folder is still a run: its folder is "", and it failed.
       const folder = live?.verdict?.folder ?? resolveRunFolder(ctx.root, run);
-      if (!folder) {
+      if (folder === undefined) {
         return toolError(`no run "${run}" — pass a runId from start_om, or a folder under logs/.`);
       }
       const name = live?.name ?? path.basename(path.resolve(folder, "../.."));
@@ -470,7 +513,7 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
       return {
         content: [
           { type: "text" as const, text: JSON.stringify(structuredContent, null, 2) },
-          ...runFileLinks(ctx.root, folder),
+          ...(folder ? runFileLinks(ctx.root, folder) : []),
         ],
         structuredContent,
       };

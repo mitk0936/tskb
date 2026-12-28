@@ -616,6 +616,8 @@ export class ExecutionTree {
     this.streaming = this.rawStream.run(this.store);
     const supervisor = activeSupervisor();
     if (supervisor) {
+      // First, so the folder is known even when the body takes the whole process down.
+      supervisor.started(this.folder.path());
       // Supervised: the supervisor owns the terminal. Forward every entry up the channel
       // instead of rendering, and tear down on its cancel request.
       supervisor.onCancel(() => this.cancel());

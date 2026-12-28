@@ -259,14 +259,14 @@ node packages/omkit/dist/cli/index.js mcp --tsconfig om/tsconfig.omkit.json
 
 The tools the assistant gets:
 
-| Tool         | Use                                                                                                             |
-| ------------ | --------------------------------------------------------------------------------------------------------------- |
-| `list_oms`   | What can run here, and with what arguments.                                                                     |
-| `run_om`     | Run a **settling** om or action to completion and get the verdict (e.g. `tskb:build`, `page:drive`).            |
-| `start_om`   | Start a **long-lived** om (`tskb:dev`) and get back a run id. `waitUntilUp: true` returns once the stack is up. |
-| `get_run`    | Status of a run.                                                                                                |
-| `tail_run`   | Read a run's log.                                                                                               |
-| `cancel_run` | Stop a run. This tears down everything it started.                                                              |
+| Tool         | Use                                                                                                                         |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| `list_oms`   | What can run here, and with what arguments. `match: "page"` keeps only the entries with that text in their name or summary. |
+| `run_om`     | Run a **settling** om or action to completion and get the verdict (e.g. `tskb:build`, `page:drive`).                        |
+| `start_om`   | Start a **long-lived** om (`tskb:dev`) and get back a run id. `waitUntilUp: true` returns once the stack is up.             |
+| `get_run`    | Status of a run and its run folder. `waitMs: 50000` waits up to that long for the run to finish.                            |
+| `tail_run`   | Read a run's log.                                                                                                           |
+| `cancel_run` | Stop a run. This tears down everything it started.                                                                          |
 
 A typical loop: `start_om("tskb:dev", { headless: true }, waitUntilUp)` → edit code → `run_om("page:drive", { js: "…" })` to check the live page → `cancel_run`.
 

@@ -18,6 +18,7 @@ export const fixtureFiles = [
   "oms/mislabelled.ts",
   "oms/waits.ts",
   "oms/stack.ts",
+  "oms/dies.ts",
   "oms/asks.ts",
   "oms/asks-secret.ts",
   "actions/seed.ts",
@@ -56,22 +57,20 @@ export const textOf = (result: { content?: unknown }): string =>
     .map((c) => c.text ?? "")
     .join("\n");
 
-/**
- * Poll `get_run` until the run settles. Polling rather than sleeping a fixed amount: how
- * long a run takes is not the assertion's business, and a fixed sleep is either flaky or
- * slow. Returns the settled payload, or throws if it never settles.
- */
+/** Wait for a run to settle. Returns the settled payload, or throws if it never settles. */
 export async function waitForSettled(
   mcp: Client,
   runId: string,
   timeoutMs = 30_000
 ): Promise<{ status: string; folder: string; ok?: boolean }> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    const seen = (await mcp.callTool({ name: "get_run", arguments: { run: runId } }))
-      .structuredContent as { status: string; folder: string; ok?: boolean };
-    if (seen.status === "settled") return seen;
-    await new Promise((resolve) => setTimeout(resolve, 250));
+  const result = await mcp.callTool({
+    name: "get_run",
+    arguments: { run: runId, waitMs: timeoutMs },
+  });
+  if (result.isError) throw new Error(textOf(result));
+  const seen = result.structuredContent as { status: string; folder: string; ok?: boolean };
+  if (seen.status !== "settled") {
+    throw new Error(`run ${runId} did not settle within ${timeoutMs}ms`);
   }
-  throw new Error(`run ${runId} did not settle within ${timeoutMs}ms`);
+  return seen;
 }

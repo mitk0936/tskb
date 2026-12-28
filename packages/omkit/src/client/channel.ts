@@ -23,11 +23,14 @@ export function createChannel(transport: Transport): RunSession {
     log: [],
     prompt: [],
     promptDone: [],
+    started: [],
     up: [],
     settled: [],
     rewrite: [],
   };
   let settled = false;
+  /** Where the run is being recorded, once the child has said so. */
+  let folder = "";
   let resolveResult!: (v: Verdict) => void;
   const result = new Promise<Verdict>((resolve) => (resolveResult = resolve));
 
@@ -45,6 +48,9 @@ export function createChannel(transport: Transport): RunSession {
       emit("prompt", { id: message.id, spec: message.spec });
     } else if (message.kind === "prompt-done") {
       emit("promptDone", message.id);
+    } else if (message.kind === "started") {
+      folder = message.folder;
+      emit("started", { folder });
     } else if (message.kind === "up") {
       emit("up", { ok: message.ok, folder: message.folder });
     } else if (message.kind === "settled") {
@@ -57,13 +63,14 @@ export function createChannel(transport: Transport): RunSession {
 
   transport.onClose(() => {
     if (settled) return;
-    // The child died before it could report: there is no run folder and no summary of its own.
-    // What it printed on its way out — a module that failed to load, a crash during import — is
-    // the only account of why, so it stands in as the summary. Without it the frontend shows a
-    // bare "✗ failed" and the reason is lost with the process.
+    // The child died before it could report: there is no summary of its own, and a run folder
+    // only if it got as far as `started`. What it printed on its way out — a module that failed
+    // to load, a crash during import — is the only account of why, so it stands in as the
+    // summary. Without it the frontend shows a bare "✗ failed" and the reason is lost with the
+    // process.
     const output = transport.diagnostics?.() ?? [];
     const summary = output.length ? ["the run ended before it could report:", ...output] : [];
-    resolveResult({ ok: false, folder: "", summary });
+    resolveResult({ ok: false, folder, summary });
   });
 
   return {

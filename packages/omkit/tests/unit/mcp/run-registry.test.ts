@@ -1,21 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { RunRegistry } from "../../../src/mcp/runs.ts";
-import type { RunEvents, RunSession } from "../../../src/client/types.ts";
+import { fakeSession } from "../../support/fake-session.ts";
 import type { LogEntry } from "../../../src/foundation/LogEntry.ts";
-
-function fakeSession() {
-  const handlers: { [K in keyof RunEvents]?: RunEvents[K][] } = {};
-  const session: RunSession = {
-    on: (event, handler) => void (handlers[event] ??= [] as never[]).push(handler as never),
-    answer: () => {},
-    cancel: () => {},
-    result: new Promise(() => {}),
-  };
-  const fire = <K extends keyof RunEvents>(event: K, ...args: Parameters<RunEvents[K]>): void => {
-    for (const h of handlers[event] ?? []) (h as (...a: unknown[]) => void)(...args);
-  };
-  return { session, fire };
-}
 
 const line = (sequence: number, message: string): LogEntry =>
   ({
@@ -37,5 +23,23 @@ describe("RunRegistry", () => {
     fire("log", line(3, "c"));
     fire("rewrite", [line(2, "got ‹secret:t›"), line(99, "never buffered")]);
     expect(run.entries.map((e) => e.message)).toEqual(["a", "got ‹secret:t›", "c"]);
+  });
+
+  test("knows a run's folder as soon as the run reports it, before it is up", () => {
+    const { session, fire } = fakeSession();
+    const run = new RunRegistry().start("dev", "dev-1", session);
+    expect(run.folder).toBeUndefined();
+    fire("started", { folder: "/runs/dev-1/2026-01-01/10-00-00" });
+    expect(run.folder).toBe("/runs/dev-1/2026-01-01/10-00-00");
+    expect(run.up).toBeUndefined();
+  });
+
+  test("whenSettled resolves once the run already reads as settled, with its verdict", async () => {
+    const { session, settle } = fakeSession();
+    const run = new RunRegistry().start("dev", "dev-1", session);
+    const verdict = { ok: true, folder: "/runs/dev-1", summary: [] };
+    const seen = run.whenSettled.then(() => ({ status: run.status, verdict: run.verdict }));
+    settle(verdict);
+    expect(await seen).toEqual({ status: "settled", verdict });
   });
 });

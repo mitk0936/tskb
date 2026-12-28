@@ -109,6 +109,12 @@ describe("interaction channel — child side", () => {
     ]);
   });
 
+  test("started names the run's folder", () => {
+    const ch = fakeChannel();
+    createSupervisor(ch.send, ch.onMessage).started("/runs/dev-abc");
+    expect(ch.sent).toEqual([{ kind: "started", folder: "/runs/dev-abc" }]);
+  });
+
   // Every IPC message is a separate read on the supervisor's side, and on Windows Node delivers
   // at most one per event-loop turn — so a message per entry makes the frontend pay a turn (and,
   // when its frames are slow, a frame) per entry. A burst must travel as one message.

@@ -206,7 +206,11 @@ export default (
       its tool list never churns because someone edited a file.
     </P>
     <List>
-      <Li>List the exposed entries, with their summaries, modes, and argument schemas.</Li>
+      <Li>
+        List the exposed entries, with their summaries, modes, and argument schemas. With{" "}
+        <code>match</code> the list keeps only the entries that have a given text in their name or
+        summary, because the full list of a large project is too long to read in one go.
+      </Li>
       <Li>
         Run one and wait for a verdict — accepted only for a {SettlingTerm}. The verdict carries
         what the body returned as <code>value</code>; for an action-backed tool that is the action's
@@ -221,7 +225,9 @@ export default (
       </Li>
       <Li>
         Check on a run, page through its log from a cursor, or cancel it. A running run reports{" "}
-        <code>up</code> and, once up, its dated folder.
+        <code>up</code> and its dated folder. With <code>waitMs</code> the check answers when the
+        run settles, or says it is still running once the time is up. The wait never affects the
+        run, so an assistant can start several runs and then wait for each.
       </Li>
       <Li>
         Prune old run folders from <code>logs/</code>, with the same choices as{" "}
@@ -240,8 +246,10 @@ export default (
     <P>
       {RunsModule} holds the runs the server started. Handles are server-assigned rather than run
       folders, because a run folder's dated path is stamped inside the child on first access — it
-      does not exist yet at the moment a start has to answer. {TailModule} pages a run's log by
-      cursor, from that live buffer while it runs and from the run's own record once it settles.
+      does not exist yet at the moment a start has to answer. The child reports it just before the
+      body runs, so from then on the server can name the folder, even for a run that dies before it
+      has a verdict. {TailModule} pages a run's log by cursor, from that live buffer while it runs
+      and from the run's own record once it settles.
     </P>
     <P>
       Two smaller pieces guard the ends of a call. {ValidateModule} checks a call's arguments before
