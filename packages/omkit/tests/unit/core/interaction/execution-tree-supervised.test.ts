@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
+import fs from "node:fs";
 import { om, action } from "../../../../src/index.ts";
 import { ExecutionTree } from "../../../../src/core/ExecutionTree.ts";
 import {
@@ -43,6 +44,24 @@ describe("ExecutionTree under a supervisor", () => {
       expect(settled[0].ok).toBe(true);
       expect(settled[0].folder).toBe(ExecutionTree.last!.folder.path());
     }
+  });
+
+  test("names its folder once, before the body runs", async () => {
+    const { sup, sent } = recordingSupervisor();
+    installSupervisor(sup);
+
+    let beforeBody: ChildMessage[] = [];
+    let existed = false;
+    await om("run-started").run(async () => {
+      beforeBody = [...sent];
+      existed = fs.existsSync(ExecutionTree.last!.folder.path());
+    });
+
+    const folder = ExecutionTree.last!.folder.path();
+    expect(beforeBody).toContainEqual({ kind: "started", folder });
+    expect(existed).toBe(true);
+    const kinds = sent.map((m) => m.kind).filter((kind) => kind !== "logs");
+    expect(kinds).toEqual(["started", "up", "settled"]);
   });
 
   test("a failed run reports ok:false in the verdict", async () => {

@@ -24,13 +24,18 @@ A run may ask for a secret, such as a password. An assistant can't answer it: th
 
 **MCP — if configured:** `run_om("<name>", { …args })` runs a settling workflow to
 completion and returns its verdict — with what it returned as `value` (an action's result
-comes back this way). `start_om` starts a long-lived one and returns a run id to poll with
+comes back this way). `start_om` starts a long-lived one and returns a run id to check with
 `get_run`, read with `tail_run`, and end with `cancel_run`; pass `waitUntilUp: true` to get
 the id back only once the workflow's body has returned — for a dev stack, once it is up.
 
+To run several workflows at once, start each with `start_om`, then wait for each with
+`get_run` and `waitMs`: it answers when the run settles, or `running` when the time is up.
+Your client may have its own limit for one call, so make a long wait several calls.
+
 To wire it up: `claude mcp add omkit -- npx omkit mcp --tsconfig om/tsconfig.omkit.json`
 
-At runtime `list_oms` is authoritative — this file is orientation, and can drift.
+At runtime `list_oms` is authoritative — this file is orientation, and can drift. Pass
+`match` to list only the entries with that text in their name or summary.
 
 ## Workflows
 

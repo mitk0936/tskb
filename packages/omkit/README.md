@@ -601,20 +601,32 @@ Point your client at the project:
 
 If the project sits in a subfolder, name its config: `["--no", "--", "omkit", "mcp", "--tsconfig", "om/tsconfig.omkit.json"]`. The server takes its project root from that config and resolves `logs/` under it, so runs started from the terminal and runs started by an assistant land in the same tree.
 
-| Tool                    | What it does                                                                    |
-| ----------------------- | ------------------------------------------------------------------------------- |
-| `list_oms`              | Exposed oms and actions: summary, mode, and the JSON Schema of their arguments. |
-| `run_om(name, args)`    | Run a settling entry to completion; returns its verdict and assertion tally.    |
-| `start_om(name, args)`  | Start anything and return a handle immediately.                                 |
-| `get_run(run)`          | Status, verdict once settled, and links to the files the run produced.          |
-| `tail_run(run, cursor)` | Log lines since `cursor`: live while running, from `raw.jsonl` once settled.    |
-| `cancel_run(runId)`     | Tear a run down; it still writes its run folder.                                |
-| `prune_runs(...)`       | Delete old run folders, with the same choices as `omkit prune`.                 |
+| Tool                    | What it does                                                                                                                                         |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `list_oms(match)`       | Exposed oms and actions: summary, mode, and the JSON Schema of their arguments. `match` keeps only the ones with that text in their name or summary. |
+| `run_om(name, args)`    | Run a settling entry to completion; returns its verdict and assertion tally.                                                                         |
+| `start_om(name, args)`  | Start anything and return a handle immediately.                                                                                                      |
+| `get_run(run, waitMs)`  | Status and run folder; once settled, the verdict and links to the files the run produced. `waitMs` waits for the run to settle.                      |
+| `tail_run(run, cursor)` | Log lines since `cursor`: live while running, from `raw.jsonl` once settled.                                                                         |
+| `cancel_run(runId)`     | Tear a run down; it still writes its run folder.                                                                                                     |
+| `prune_runs(...)`       | Delete old run folders, with the same choices as `omkit prune`.                                                                                      |
 
 The tool list stays at seven however many oms you have, so call `list_oms` first to get each entry's argument schema.
 
+To run several oms side by side, start each one, then wait for each. (A client may queue `run_om` calls, so those can end up running one after the other.)
+
+```text
+start_om({ name: "test:api" })               → { runId: "3f9c1a2b", … }
+start_om({ name: "test:web" })               → { runId: "8d04e7c5", … }
+
+get_run({ run: "3f9c1a2b", waitMs: 50000 })  → { status: "settled", ok: true, folder: "…", … }
+get_run({ run: "8d04e7c5", waitMs: 50000 })  → { status: "running", folder: "…", … }  time is up: ask again
+```
+
+`get_run` answers as soon as the run settles, or `running` when the time is up. It never stops the run, not even when the client drops the call. Your client may have its own limit for one call, so make a long wait several calls.
+
 - **Run folders are resources.** `omkit://runs/{run}/latest/{file}` reads from an om's newest run, and `omkit://runs/{run}/{date}/{time}/{file}` from a specific one. Reads are confined to the project's `logs/`, size-capped and read-only.
-- **While a run is going,** milestones arrive as progress notifications, cancelling the request tears the run down, and a `prompt` raised mid-run reaches the client as an elicitation.
+- **While a run is going,** milestones arrive as progress notifications, cancelling a `run_om` request tears its run down, and a `prompt` raised mid-run reaches the client as an elicitation.
 
 To exercise the tools by hand, use the [MCP Inspector](https://github.com/modelcontextprotocol/inspector): `npx -y @modelcontextprotocol/inspector npx --no -- omkit mcp`. On Windows, if it can't spawn the `npx` shim, point it at `node node_modules/omkit/dist/cli/index.js mcp`. Closing the Inspector tears down anything it started.
 

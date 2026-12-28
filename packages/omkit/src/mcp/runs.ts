@@ -18,6 +18,8 @@ export interface LiveRun {
   readonly session: RunSession;
   readonly startedAt: number;
   status: "running" | "settled";
+  /** The dated run folder. Set once the child has reported it, before the body runs. */
+  folder?: string;
   /** Set once the body has returned — for a long-lived run, once its stack is up. */
   up?: RunUp;
   /**
@@ -25,6 +27,8 @@ export interface LiveRun {
    * ever getting there — so a caller waiting to drive the stack is never left hanging.
    */
   readonly whenUp: Promise<RunUp | undefined>;
+  /** Resolves once the run is over — after `status` and `verdict` say so, never before. */
+  readonly whenSettled: Promise<void>;
   verdict?: Verdict;
   /** The tail buffer. Entries are appended in sequence order, oldest dropped first. */
   readonly entries: LogEntry[];
@@ -60,7 +64,15 @@ export class RunRegistry {
       entries: [],
       dropped: 0,
       whenUp,
+      whenSettled: session.result.then((verdict) => {
+        run.status = "settled";
+        run.verdict = verdict;
+        resolveUp(run.up); // no-op if `up` already resolved it; otherwise: never got there
+      }),
     };
+    session.on("started", (info) => {
+      run.folder = info.folder;
+    });
     session.on("up", (info) => {
       run.up = info;
       resolveUp(info);
@@ -79,11 +91,6 @@ export class RunRegistry {
         const clean = fresh.get(run.entries[i]!.sequence);
         if (clean) run.entries[i] = clean;
       }
-    });
-    void session.result.then((verdict) => {
-      run.status = "settled";
-      run.verdict = verdict;
-      resolveUp(run.up); // no-op if `up` already resolved it; otherwise: never got there
     });
     this.runs.set(run.id, run);
     return run;

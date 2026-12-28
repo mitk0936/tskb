@@ -30,9 +30,9 @@ export default (
       A supervised run is two processes with no shared memory, so everything the frontend needs from
       the om travels as typed messages over an IPC channel. The child side is {SupervisorExport} in{" "}
       {InteractionModule}; the supervisor side is {ChannelModule}. Both speak the same small
-      vocabulary, defined once in {InteractionModule}: the child sends <em>logs</em>,{" "}
-      <em>prompt</em>, <em>prompt-done</em>, <em>up</em>, and <em>settled</em>; the supervisor sends
-      back <em>answer</em> and <em>cancel</em>.
+      vocabulary, defined once in {InteractionModule}: the child sends <em>started</em>,{" "}
+      <em>logs</em>, <em>prompt</em>, <em>prompt-done</em>, <em>up</em>, and <em>settled</em>; the
+      supervisor sends back <em>answer</em> and <em>cancel</em>.
     </P>
 
     <H2>Logs travel in batches</H2>
@@ -58,7 +58,8 @@ export default (
       The supervisor side turns that message stream into a {RunSessionExport}: each batch fans out
       as one log event per entry, prompts go to the caller's listeners, and <em>settled</em>{" "}
       resolves the verdict. If the child closes before it settles, the session resolves a failed
-      verdict anyway, so a caller awaiting the result never hangs on a crashed child.
+      verdict anyway, so a caller awaiting the result never hangs on a crashed child. That verdict
+      names the run folder if the child had sent <em>started</em>.
     </P>
 
     <Flow

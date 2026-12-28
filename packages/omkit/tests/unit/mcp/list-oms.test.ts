@@ -161,4 +161,41 @@ describe("list_oms", () => {
     await open.callTool({ name: "list_oms", arguments: { refresh: true } });
     expect(calls).toBe(2);
   });
+
+  describe("with match", () => {
+    /** The names `list_oms` answers for one `match`, and its warnings. */
+    const listed = async (match: string) => {
+      open ??= await connect();
+      const result = await open.callTool({ name: "list_oms", arguments: { match } });
+      expect(result.isError).toBeFalsy();
+      const { entries, warnings } = result.structuredContent as Listed;
+      return { names: entries.map((e) => e.name), warnings };
+    };
+
+    test("keeps the entries whose name contains the text", async () => {
+      // `when` has no summary to look in, only its name.
+      expect((await listed("whe")).names).toEqual(["when"]);
+    });
+
+    test("keeps the entries whose summary contains the text, oms and actions alike", async () => {
+      expect((await listed("suite")).names).toEqual(["smoke"]);
+      expect((await listed("the ")).names).toEqual(["smoke", "seed"]);
+    });
+
+    test("does not care about upper and lower case", async () => {
+      expect((await listed("SMOKE")).names).toEqual(["smoke"]);
+      expect((await listed("seed the DATABASE")).names).toEqual(["seed"]);
+    });
+
+    test("answers with no entries when nothing matches, and keeps the warnings", async () => {
+      expect(await listed("nothing-like-this")).toEqual({
+        names: [],
+        warnings: ["oms/broken.ts: boom"],
+      });
+    });
+
+    test("never lists an entry that is not exposed", async () => {
+      expect((await listed("hidden")).names).toEqual([]);
+    });
+  });
 });

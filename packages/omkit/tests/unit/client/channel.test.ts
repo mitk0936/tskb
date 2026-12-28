@@ -53,6 +53,16 @@ describe("createChannel", () => {
     });
   });
 
+  test("a started message fires `started` with the run's folder", () => {
+    const f = fakeTransport();
+    const session = createChannel(f.transport);
+    const started: unknown[] = [];
+    session.on("started", (info) => started.push(info));
+
+    f.emit({ kind: "started", folder: "/runs/dev-abc/2026-01-01/10-00-00" });
+    expect(started).toEqual([{ folder: "/runs/dev-abc/2026-01-01/10-00-00" }]);
+  });
+
   test("an up message fires `up` with the run's folder before it settles", async () => {
     const f = fakeTransport();
     const session = createChannel(f.transport);
@@ -100,6 +110,14 @@ describe("createChannel", () => {
     const session = createChannel(f.transport);
     f.close(1);
     await expect(session.result).resolves.toEqual({ ok: false, folder: "", summary: [] });
+  });
+
+  test("a close after `started` still names the folder the run was writing", async () => {
+    const f = fakeTransport();
+    const session = createChannel(f.transport);
+    f.emit({ kind: "started", folder: "/runs/dev-abc" });
+    f.close(1);
+    await expect(session.result).resolves.toMatchObject({ ok: false, folder: "/runs/dev-abc" });
   });
 
   test("a close before settle carries the child's own output as the summary", async () => {

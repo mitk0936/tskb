@@ -12,7 +12,7 @@ import type { Verdict } from "../client/types.ts";
  */
 export type RunVerdict = {
   readonly ok: boolean;
-  /** Absolute path of the run folder, or "" when the child died before settling. */
+  /** Absolute path of the run folder, or "" when the child died before it had one. */
   readonly folder: string;
   readonly assertions: { readonly passed: number; readonly failed: number };
   readonly failures: ReadonlyArray<{ action: string; error: string }>;
@@ -53,7 +53,8 @@ export async function readVerdict(verdict: Verdict): Promise<RunVerdict> {
     // writing one, which `result.json` by definition cannot report.
     ok: verdict.ok,
     folder: verdict.folder,
-    summary: verdict.summary,
+    // Only a child that died without a word has no summary: a run that settles always has one.
+    summary: verdict.summary.length ? verdict.summary : ["the run ended before it could report"],
     assertions: { passed: 0, failed: 0 },
     failures: [] as ReadonlyArray<{ action: string; error: string }>,
   };

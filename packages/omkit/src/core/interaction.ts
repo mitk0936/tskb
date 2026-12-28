@@ -31,9 +31,13 @@ export type ChildMessage =
    */
   | { kind: "rewrite"; entries: LogEntry[] }
   /**
+   * The run has its dated folder and its body is about to run. The first message of a run, so
+   * whoever started it can say where it is being recorded even if nothing else ever arrives.
+   */
+  | { kind: "started"; folder: string }
+  /**
    * The root body has returned. For a long-lived run this is the moment its stack is up
    * and can be reached from outside; the run itself goes on until it is torn down.
-   * Carries the dated folder, which exists by now — the body ran inside it.
    */
   | { kind: "up"; ok: boolean; folder: string }
   | { kind: "settled"; ok: boolean; folder: string; summary: string[] };
@@ -149,6 +153,10 @@ export class Supervisor {
       else if (entry.sequence <= this.lastSent) resend.push(entry);
     }
     if (resend.length > 0) this.send({ kind: "rewrite", entries: resend });
+  }
+
+  started(folder: string): void {
+    this.send({ kind: "started", folder });
   }
 
   up(ok: boolean, folder: string): void {
