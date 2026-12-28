@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.15.0](https://github.com/mitk0936/tskb/compare/omkit-v0.14.0...omkit-v0.15.0) (2026-12-28)
+
+
+### Features
+
+* **omkit:** wait for a started run over MCP ([#98](https://github.com/mitk0936/tskb/issues/98)) ([1770ffe](https://github.com/mitk0936/tskb/commit/1770ffeeeef0f97052abea6b3d08eebef4271113))
+
 ## [0.14.0](https://github.com/mitk0936/tskb/compare/omkit-v0.13.1...omkit-v0.14.0) (2026-12-26)
 
 
