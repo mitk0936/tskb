@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.15.1](https://github.com/mitk0936/tskb/compare/omkit-v0.15.0...omkit-v0.15.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **omkit:** handle a run without a folder, long timeouts and two live runs ([#100](https://github.com/mitk0936/tskb/issues/100)) ([1ce8864](https://github.com/mitk0936/tskb/commit/1ce88642d4413954678cc4ffc6aec4c5b321b299))
+
 ## [0.15.0](https://github.com/mitk0936/tskb/compare/omkit-v0.14.0...omkit-v0.15.0) (2026-12-28)
 
 
