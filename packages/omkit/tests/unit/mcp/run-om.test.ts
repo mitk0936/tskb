@@ -9,6 +9,8 @@ import { createMcpServer } from "../../../src/mcp/server.ts";
 import { createOmkitClient, readRegistrations } from "../../../src/client/index.ts";
 import type { OmkitClient } from "../../../src/client/index.ts";
 import type { RegistrationSet } from "../../../src/client/registry.ts";
+import { connectServer } from "../../support/mcp-harness.ts";
+import { fakeSession } from "../../support/fake-session.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const fixtures = path.join(here, "../../fixtures/registrations");
@@ -169,4 +171,26 @@ describe("the settling backstop", () => {
     expect(textOf(result)).toMatch(/did not settle/);
     expect(textOf(result)).toMatch(/long-lived/);
   }, 120_000);
+
+  test("refuses a settleTimeoutMs longer than a timer can hold, before running anything", async () => {
+    // Such a timer fires at once, so asking for a very long wait would cancel the run right away.
+    const { session, settle } = fakeSession();
+    let forks = 0;
+    const client: OmkitClient = {
+      ...createOmkitClient({ tsconfig: path.join(fixtures, "tsconfig.omkit.json") }),
+      discoverRegistrations: async () => set,
+      run: () => {
+        forks += 1;
+        return { ...session, cancel: () => settle({ ok: false, folder: "", summary: [] }) };
+      },
+    };
+    open = await connectServer(client, workdir);
+    const result = await open.callTool({
+      name: "run_om",
+      arguments: { name: "settles", args: { rows: 1 }, settleTimeoutMs: 2 ** 31 },
+    });
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toMatch(/settleTimeoutMs/);
+    expect(forks).toBe(0);
+  }, 60_000);
 });

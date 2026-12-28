@@ -343,6 +343,7 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
           .number()
           .int()
           .positive()
+          .max(MAX_WAIT_MS)
           .optional()
           .describe("How long to wait for the run to settle before giving up. Default 10 minutes."),
       },
@@ -410,6 +411,7 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
           .number()
           .int()
           .positive()
+          .max(MAX_WAIT_MS)
           .optional()
           .describe("How long waitUntilUp waits. Default 2 minutes."),
       },
@@ -574,16 +576,13 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
     },
     async ({ run, cursor = 0, limit = 200 }) => {
       const live = ctx.runs.get(run);
-      if (live?.status === "running") {
+      // Still going, or over without ever having had a folder: the buffer is all there is.
+      if (live && !live.verdict?.folder) {
         const tail = tailLive(live, cursor, limit);
-        return both({
-          ...tail,
-          entries: tail.entries.map(publicEntry),
-          status: "running" as const,
-        });
+        return both({ ...tail, entries: tail.entries.map(publicEntry), status: live.status });
       }
       const folder = live?.verdict?.folder ?? resolveRunFolder(ctx.root, run);
-      if (!folder) {
+      if (folder === undefined) {
         return toolError(`no run "${run}" — pass a runId from start_om, or a folder under logs/.`);
       }
       const tail = tailFile(folder, cursor, limit);
@@ -623,11 +622,12 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
         if (olderThanMs === undefined)
           return toolError(`olderThan takes an age like 7d, 12h, 2w or 30m, not "${olderThan}".`);
       }
-      // a run this server started and is still going: its newest folder is the one it writes
+      // A run this server started and is still going. Until it reports its folder, the om's
+      // newest one is the best guess at where it writes.
       const protect = ctx.runs
         .all()
         .filter((r) => r.status === "running")
-        .map((r) => latestRun(ctx.root, r.folderName))
+        .map((r) => r.folder ?? latestRun(ctx.root, r.folderName))
         .filter((d): d is string => d !== undefined);
       const result = pruneRuns(ctx.root, {
         ...(olderThanMs === undefined ? {} : { olderThanMs }),
