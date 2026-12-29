@@ -1,6 +1,6 @@
 {
   "name": "omkit",
-  "version": "0.15.1",
+  "version": "0.15.2",
   "description": "Run your software for real, check that it works, and keep the record: re-runnable TypeScript tasks that start your app, use it, check the outcome, and leave a report of every run. With an MCP server for AI assistants.",
   "type": "module",
   "main": "./dist/index.js",
