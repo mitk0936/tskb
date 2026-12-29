@@ -3,11 +3,11 @@
 [![npm version](https://badge.fury.io/js/omkit.svg)](https://www.npmjs.com/package/omkit)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 
-**Prove that your software works, with a real run.**
+**Run your software for real, check that it works, and keep the record.**
 
-omkit is a TypeScript runtime for the workflows around your code: start the servers, wait until they answer, drive the product, check the outcome, and shut everything down. Every run is recorded in a folder with logs, a structured result and a self-contained HTML report that shows which product flows were proven, which broke, and on what evidence.
+omkit is a TypeScript runtime for the tasks you run again and again against a real system: start the servers, wait until they answer, use the product, check the outcome, and shut everything down. Write a task once, then run it after every change, from the terminal, in CI or through an AI assistant. Every run leaves a folder with logs, a structured result and a self-contained HTML report that shows what ran, what was checked, and what failed.
 
-![An omkit run report: the path "Checkout: card accepted", stamped Proven, drawn as a customer paying by card, the checkout storing the paid order, and the customer being told it is paid](https://raw.githubusercontent.com/mitk0936/tskb/main/references/omkit/report-proven.png)
+![An omkit run report: the run "checkout" passed with all 4 checks, drawn as numbered steps that start the shop, wait until it answers, buy with a valid card and buy with an expired card](https://raw.githubusercontent.com/mitk0936/tskb/main/references/omkit/report-checkout.png)
 
 ## Contents
 
@@ -22,13 +22,13 @@ omkit is a TypeScript runtime for the workflows around your code: start the serv
 **Guides**
 
 - [Concepts](#concepts)
-- [Maps, trajectories and proofs (beta)](#maps-trajectories-and-proofs-beta)
-- [What a proof establishes](#what-a-proof-establishes)
+- [What a passing run tells you](#what-a-passing-run-tells-you)
 - [The run report](#the-run-report)
 - [The run folder](#the-run-folder)
 - [Supervision and teardown](#supervision-and-teardown)
 - [Recipes](#recipes)
 - [Using omkit with AI assistants](#using-omkit-with-ai-assistants): [MCP server](#mcp-server) · [Skill file](#skill-file)
+- [Maps, trajectories and proofs (beta)](#maps-trajectories-and-proofs-beta)
 
 **Reference**
 
@@ -40,13 +40,13 @@ omkit is a TypeScript runtime for the workflows around your code: start the serv
 
 ## Overview
 
-An omkit workflow is called an **om**. It is a TypeScript file that takes your system through one scenario from start to finish, and it has up to three parts:
+An omkit workflow is called an **om**. It is a TypeScript file that takes your system through one task from start to finish, and you run it as often as you need. Each run gives you:
 
-1. **The flow.** A description of what should happen. A checkout, for example, involves a customer, an API and the stored orders, and it can go two ways: the card is accepted, or it is declined. Each way is a **path**.
-2. **The run.** Code that starts the system, uses it, and stops it again.
-3. **The proof.** The checks the run makes, tied to the path they are evidence for.
+1. **The real system, running.** The om starts your servers and processes, waits until they answer, uses them, and stops them again.
+2. **Checks made while it runs.** `assert` records whether something held, and `snapshot` keeps the state you saw. One failed check fails the run.
+3. **A record.** Passed or failed, every run writes a folder of its own, so you can see later what happened and compare one run with another.
 
-Only the run is required. Typical uses:
+Typical uses:
 
 - **Verifying critical flows**, the ones a team would otherwise check by hand after a change.
 - **Running a development stack** of several servers, with real readiness checks between them.
@@ -55,23 +55,33 @@ Only the run is required. Typical uses:
 
 ## Features
 
-**Evidence**
+**Runtime verification**
 
-- **Paths and proofs (beta).** Describe a product flow once, and let runs prove it with the checks they already make.
-- **A report for every reader.** It opens on a plain-language account of the run. The code, a map of the system and a timeline are one click away.
-- **A complete record.** Logs, structured results, snapshots and artifacts are written to one folder per run, with [secrets masked](#keeping-secrets-out-of-the-record).
-
-**Execution**
-
-- **Plain TypeScript.** Workflows use `await`, `if` and loops. There is no YAML and no DSL.
-- **Typed handoffs.** An action can publish a live value, such as a port, a client or a Playwright `Page`, and the next one receives it, typed.
+- **Checks on the running system.** Assertions count towards the run's verdict, and a failed run exits with code 1.
+- **Real readiness.** Wait until a URL answers, a port is free or a line appears in a log, instead of sleeping for a fixed time.
 - **Waits that fail instead of hanging.** Waiting on an action rejects when that action fails or is cancelled.
 - **Supervision.** An unhandled failure stops the whole run and everything it started.
 
-**Integration**
+**Re-runnable tasks**
+
+- **Plain TypeScript.** Workflows use `await`, `if` and loops. There is no YAML and no DSL.
+- **Typed handoffs.** An action can publish a live value, such as a port, a client or a Playwright `Page`, and the next one receives it, typed.
+- **Typed arguments.** Declare what a run needs [as a schema](#run-arguments). omkit asks for whatever is missing.
+- **No repeated work.** A step can [skip itself](#skip-work-that-is-already-done) when its inputs haven't changed since the last success.
+
+**Run records**
+
+- **One folder per run.** Logs, structured results, snapshots and artifacts are kept together, with [secrets masked](#keeping-secrets-out-of-the-record).
+- **A report for every reader.** It opens on a plain-language account of the run. The code and a timeline are one click away.
+
+**AI assistants**
 
 - **An MCP server**, so Claude and other MCP clients can discover your oms, run them and read the results.
 - **A generated skill file** that tells an assistant what it can run in your project.
+
+**In beta**
+
+- **Maps, trajectories and proofs.** Describe the paths a product flow can take, and let runs show [which ones they proved](#maps-trajectories-and-proofs-beta) with the checks they already make.
 
 omkit is the companion of [tskb](https://www.npmjs.com/package/tskb): tskb documents what a system **is**, and omkit shows whether it **works**. Each is useful without the other.
 
@@ -85,7 +95,7 @@ omkit requires Node.js 20.11 or later and is published as ESM only. The browser 
 
 ## Quick start
 
-This example proves that a small shop takes an order, then breaks the shop to show what a failure looks like. Start in an empty folder:
+This example starts a small shop, buys from it, and checks what happened. Then it breaks the shop to show what a failure looks like. Start in an empty folder:
 
 ```sh
 npm init -y
@@ -123,63 +133,44 @@ createServer((req, res) => {
 
 ### 2. The om
 
-It describes the ways a checkout can go, runs the shop, and proves one of them:
+It starts the shop, buys with a valid card and with an expired one, and checks the outcome of each:
 
 ```ts
 // om/oms/checkout.ts
-import path from "node:path";
-import { om } from "omkit";
+import { intent, om } from "omkit";
 import { command, healthcheck } from "omkit/actions";
-import { Boundary, Code, Concept, Map } from "omkit/maps";
-import type { placeOrder } from "shop/server.js";
 
-// Where things run, and what is there.
-const Shop = Map(
-  Boundary("browser", { type: "application" }),
-  Boundary("api", { type: "service" })
-);
-const { customer } = Shop.at("browser", { customer: Concept("Customer", { type: "actor" }) });
-const { checkout, orders } = Shop.at("api", {
-  checkout: Code<typeof placeOrder>("Checkout"), // tied to the real function
-  orders: Concept("Orders", { type: "storage" }),
-});
+const get = (route: string) => fetch(`http://localhost:4000${route}`).then((r) => r.json());
 
-// The ways a checkout can go.
-const Checkout = Shop.trajectory("Checkout", { desc: "A customer pays for their cart." })
-  .path("card accepted", (p) =>
-    p
-      .from(customer)
-      .to(checkout, "pays by card")
-      .to(orders, "stores the paid order")
-      .from(checkout)
-      .to(customer, "says it is paid")
-  )
-  .path("card declined", (p) =>
-    p.from(customer).to(checkout, "pays by card").to(customer, "says it is declined")
-  );
-
-const root = path.join(import.meta.dirname, "../.."); // the project's folder, above om/
-
-// Run the real thing, and prove a path with what you saw.
 om("checkout")
   .describe({ summary: "Start the shop, buy something, and check what it stored." })
-  .trajectories(Checkout)
-  .run(async ({ assert, snapshot }) => {
-    const shop = command("npx tsx shop/server.ts", { cwd: root }).tag("shop");
-    await healthcheck({ url: "http://localhost:4000" }).result; // waits until it really answers
+  .run(async () => {
+    // Start the real server, and wait until it really answers.
+    const shop = command("npx tsx server.ts", { cwd: "../../shop" }).tag("shop");
+    await healthcheck({ url: "http://localhost:4000" }).result;
 
-    const get = (path: string) => fetch(`http://localhost:4000${path}`).then((r) => r.json());
-    const answer = await get("/checkout?card=valid");
-    const stored = await get("/orders");
+    // Use it as a customer would, and check what happened.
+    await intent("Buy with a valid card", async ({ assert, snapshot }) => {
+      const answer = await get("/checkout?card=valid");
+      const stored = await get("/orders");
+      await snapshot("orders", stored); // kept with the run, to look at later
+      assert(answer.status === "paid", "the customer is told it is paid");
+      assert(stored.length === 1, "the order is stored");
+    });
 
-    Checkout.proof("card accepted", [
-      assert(answer.status === "paid", "the customer is told it is paid"),
-      assert(stored.length === 1, "the order is stored"),
-      await snapshot("orders", stored),
-    ]);
+    await intent("Buy with an expired card", async ({ assert }) => {
+      const before = await get("/orders");
+      const answer = await get("/checkout?card=expired");
+      const after = await get("/orders");
+      assert(answer.status === "declined", "the customer is told it is declined");
+      assert(after.length === before.length, "no order is added");
+    });
+
     shop.cancel(); // nothing is left running, so the run ends
   });
 ```
+
+`intent` names a group of calls by what they are for, so the log and the report read as steps.
 
 ### 3. Run it
 
@@ -189,129 +180,83 @@ From inside `om/`:
 npx omkit run checkout
 ```
 
-```
-  main · ⊨ pass · the customer is told it is paid
-  main · ⊨ pass · the order is stored
-```
-
-The last line of the output is the path of `report.html`. Open it in a browser: the first page tells you what the run did, step by step. Select **Map**, then **Diagram**, to see the path as it is drawn at the top of this page.
-
-### 4. See a failure
-
-Delete the `orders.push(…)` line from the shop and run the om again. The customer is still told "paid", but nothing is stored:
+Among the output are the four checks:
 
 ```
-  main · ⊨ pass · the customer is told it is paid
-  main · ⊭ FAIL · the order is stored
+  main/Buy-with-a-valid-card_76d7b9b2 · ⊨ pass · the customer is told it is paid
+  main/Buy-with-a-valid-card_76d7b9b2 · ⊨ pass · the order is stored
+  main/Buy-with-an-expired-card_43c9c55d · ⊨ pass · the customer is told it is declined
+  main/Buy-with-an-expired-card_43c9c55d · ⊨ pass · no order is added
 ```
 
-The command exits with code 1, and the report shows which path broke and which check failed:
+### 4. Look at the record
 
-![The same path stamped Broken, with the check that failed below it: "the order is stored"](https://raw.githubusercontent.com/mitk0936/tskb/main/references/omkit/report-broken.png)
+The run left a folder of its own under `om/logs/`:
 
-The list beside the diagram also has "card declined", under **Not proven in this run**. To prove it, pay with `card=expired` and check that no order was added.
+```
+om/logs/checkout-a5784dd2/2026-12-29/16-10-26/
+├── report.html    the run as one page, to read or to share
+├── result.json    the verdict, every step and its timing, for scripts and assistants
+├── snapshots/     the orders, as they were when the checks ran
+├── main.log       what happened, in order
+└── …              a log for each step, and one for each kind of entry
+```
 
-For a larger example, see how omkit [maps and proves its own runtime](https://github.com/mitk0936/tskb/tree/main/om/models/omkit-runtime).
+The last line of the output is the path of `report.html`. Open it in a browser to see the page at the top of this README. [The run folder](#the-run-folder) lists every file.
+
+### 5. Break it, and run it again
+
+Delete the `orders.push(…)` line from the shop and run the same command. The customer is still told "paid", but nothing is stored:
+
+```
+  main/Buy-with-a-valid-card_428991aa · ⊨ pass · the customer is told it is paid
+  main/Buy-with-a-valid-card_428991aa · ⊭ FAIL · the order is stored
+```
+
+The command exits with code 1, and the report says which step failed and on which check:
+
+![The same run, failed: "1 of 4 checks failed", with the step "Buy with a valid card" marked and its failed check, "the order is stored", in red](https://raw.githubusercontent.com/mitk0936/tskb/main/references/omkit/report-checkout-failed.png)
+
+Put the line back and run it once more. Each run has its own folder, so the failed run is still there to compare with the one that passed.
+
+From here:
+
+- [Start a development stack](#start-a-development-stack) with the same building blocks, and open it in a browser.
+- [Let an AI assistant run your oms](#using-omkit-with-ai-assistants) and read the results.
+- [Describe the paths of a flow](#maps-trajectories-and-proofs-beta) and see which ones a run proved (beta).
 
 ## Project setup
 
 - **Keep omkit in a folder of its own**, such as `om/`, next to your code. `omkit init` configures it so that imports resolve from the folder above.
-- **An om starts in the folder its file is in**, from the terminal and over MCP, so relative paths start there. The `root` constant in the quick start says the same thing in a way that also works when you run the file directly with `npx tsx`.
+- **An om starts in the folder its file is in**, from the terminal and over MCP, so relative paths start there, like `../../shop` in the quick start. The `root` constant in the [recipes](#recipes) says the same thing in a way that also works when you run the file directly with `npx tsx`.
 - **In a CommonJS project**, leave its `package.json` as it is and add `om/package.json` with `{ "type": "module" }`.
 - **Run `npx omkit` with no arguments** for an interactive shell where you can search for an om, run it, and follow its progress.
 
 ## Concepts
 
-| Term           | What it is                                                                                                                     |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| **om**         | One runnable workflow, `om(name).run(body)`. Its body is the root of a run.                                                    |
-| **action**     | A named, typed unit of work, `action(name).run(exec)`. Defining it doesn't run it.                                             |
-| **Activity**   | What you get by **calling** an action: the live, running instance you observe and configure.                                   |
-| **intent**     | `intent(name, fn)`: groups one-off calls under the purpose they serve, with no reusable definition.                            |
-| **ref**        | A value an action publishes with `attach(...)` (a port, a client, a page). Others receive it from `.ref`.                      |
-| **event**      | A typed signal an action emits (`healthy`, `ready`). Observe it with `.on` or wait for it with `.once`.                        |
-| **tag**        | A label on an activity (`api`, `web:ready`), shown in logs, the report and the skill file.                                     |
-| **run folder** | The on-disk record of one run, keyed by the om's name and the file that defines it.                                            |
-| **trajectory** | A product flow, such as checkout, drawn on your system's map as named **paths** of numbered steps (beta).                      |
-| **proof**      | Inside a run: ties one path to the asserts and snapshots that showed it works. See [Maps](#maps-trajectories-and-proofs-beta). |
+| Term           | What it is                                                                                                                                      |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| **om**         | One runnable workflow, `om(name).run(body)`. Its body is the root of a run.                                                                     |
+| **action**     | A named, typed unit of work, `action(name).run(exec)`. Defining it doesn't run it.                                                              |
+| **Activity**   | What you get by **calling** an action: the live, running instance you observe and configure.                                                    |
+| **intent**     | `intent(name, fn)`: groups one-off calls under the purpose they serve, with no reusable definition.                                             |
+| **assertion**  | `assert(cond, message)`: a check recorded in the run. One that fails, fails the run, and the steps after it still run.                          |
+| **snapshot**   | `snapshot(name, value)`: a value kept as JSON in the run folder, such as the state a check was made on.                                         |
+| **run folder** | The on-disk record of one run, keyed by the om's name and the file that defines it.                                                             |
+| **ref**        | A value an action publishes with `attach(...)` (a port, a client, a page). Others receive it from `.ref`.                                       |
+| **event**      | A typed signal an action emits (`healthy`, `ready`). Observe it with `.on` or wait for it with `.once`.                                         |
+| **tag**        | A label on an activity (`api`, `web:ready`), shown in logs, the report and the skill file.                                                      |
+| **trajectory** | A product flow, such as checkout, drawn on your system's map as named **paths** of numbered steps ([beta](#maps-trajectories-and-proofs-beta)). |
+| **proof**      | Inside a run: ties one path to the asserts and snapshots that showed it works ([beta](#maps-trajectories-and-proofs-beta)).                     |
 
 Activities run in parallel. The om body stays in flight while you `await`, so the run never idles shut between steps.
 
-## Maps, trajectories and proofs (beta)
+## What a passing run tells you
 
-A run's log says what happened. A **map** says where it happened, and a **trajectory** says how a product flow moves through your code. The [quick start](#quick-start) keeps them in the om's own file. In a larger project, give each a file of its own:
+That in this run, on the real system, these checks held. Its limits are worth knowing:
 
-- **The map** says once where things run, as nested boundaries.
-- **Each use case is its own trajectory**, with a named path for each way it can go (where the code branches). A path is a list of numbered steps, anchored to your real code by type.
-- **Runs prove the paths** with the asserts and snapshots they already make.
-
-```ts
-// om/map.ts
-import { Boundary, Map } from "omkit/maps";
-
-export const ShopMap = Map(
-  Boundary("browser", { type: "application", desc: "The storefront web app" }),
-  Boundary("cloud", { type: "environment" }, [
-    Boundary("api", { type: "service", desc: "The shop's HTTP API" }),
-    Boundary("database", { type: "database" }),
-  ])
-);
-```
-
-```ts
-// om/actions/checkout/trajectory/checkout.trajectory.ts
-import type { submitCheckout } from "web/src/checkout/submit.js";
-import type { OrderService } from "api/src/orders/service.js";
-import { Code, Concept } from "omkit/maps";
-import { ShopMap } from "../../../map.js";
-
-const browser = ShopMap.at("browser", {
-  customer: Concept("Customer", { type: "actor" }),
-  submit: Code<typeof submitCheckout>("Submit checkout"),
-});
-const api = ShopMap.at("api", { place: Code<OrderService["place"]>("Place order") });
-const db = ShopMap.at("database", { orders: Concept("orders table", { type: "storage" }) });
-
-// one trajectory per use case; its paths are where the code branches (accepted or declined)
-export const Checkout = ShopMap.trajectory("Checkout", { desc: "A customer pays for their cart" })
-  .path("card accepted", (p) =>
-    p
-      .from(browser.customer)
-      .to(browser.submit)
-      .to(api.place, "POST /api/checkout")
-      .to(db.orders, "INSERT")
-      .from(api.place)
-      .to(browser.submit, "201 Created")
-  )
-  .path("card declined", (p) =>
-    p
-      .from(browser.customer)
-      .to(browser.submit)
-      .to(api.place, "POST /api/checkout")
-      .to(browser.submit, "402 Payment Required")
-  );
-```
-
-```ts
-// in a run, where the evidence is
-Checkout.proof("card accepted", [
-  ctx.assert(row?.status === "paid", "the order was stored as paid"),
-  await ctx.snapshot("order", row),
-]);
-```
-
-Code is named by type only (`import type`), so it is never loaded, and omkit finds each declaration in your source when the run finishes. `omkit init` sets the tsconfig up so imports resolve from your repository root. Each proof is a node in the run's log and timeline, and the report's [Map tab](#map) lists every path as proven, failed or not proven.
-
-The full guide covers the map, landmarks, trajectories, proofs, importing your code, the run record, the report, and how to write trajectories that explain: **[Maps, trajectories and proofs](https://github.com/mitk0936/tskb/blob/main/packages/omkit/MAPS.md)** (also shipped as `MAPS.md` in the package).
-
-## What a proof establishes
-
-A proof states that in this run, these checks held for this path. Its limits are worth knowing:
-
-- **It is as strong as its checks.** omkit doesn't judge whether you checked enough. The report shows the evidence beside each path so that a reviewer can.
-- **The steps are your description.** Code that a path names has to exist, or `omkit check` reports an error. omkit doesn't trace whether the code really makes those calls.
+- **It is as strong as its checks.** omkit doesn't judge whether you checked enough. The report shows every check, so that a reviewer can.
 - **It covers one run**, on that machine, with that data. After a change, run it again.
-- **Gaps stay visible.** List a trajectory on an om with `.trajectories(…)`, and the paths the run didn't prove are shown as not proven.
 
 ### Relation to end-to-end tests
 
@@ -321,11 +266,11 @@ omkit overlaps with end-to-end tests and doesn't replace them. A test reports pa
 
 Every run writes a `report.html`: one file that opens straight from disk, needs no server, and can be zipped or attached to a pull request. It is meant for everyone who has to understand the run, whether or not they read its code.
 
-| Tab          | Answers                                                             |
-| ------------ | ------------------------------------------------------------------- |
-| **Flow**     | What was this run for, what did it do, and did it work?             |
-| **Map**      | Which paths through the product did it prove, and on what evidence? |
-| **Timeline** | When did each action run, and what did it do to the others?         |
+| Tab            | Answers                                                             |
+| -------------- | ------------------------------------------------------------------- |
+| **Flow**       | What was this run for, what did it do, and did it work?             |
+| **Timeline**   | When did each action run, and what did it do to the others?         |
+| **Map** (beta) | Which paths through the product did it prove, and on what evidence? |
 
 The ⓘ beside the title explains the page to a new reader: what a run is, what this om checks, how to read the current tab, and the terms the report uses.
 
@@ -361,9 +306,19 @@ Both views share these conventions:
 - **Marks on the line** are the snapshots, assertions and artifacts of the step they sit on. A step that kept running while later ones started is marked where it ended.
 - **Grey cards** did no work: a call that returned at once without starting any step, while another call of the same action did start some, or one that `.withCache(...)` skipped. They still count as passed. In the code view, hover one for the last line it printed.
 
+### Timeline
+
+![The Timeline tab: each action as a bar, its call site, tags and duration at the left, and the selected action's details at the right](https://raw.githubusercontent.com/mitk0936/tskb/main/references/omkit/report-timeline.png)
+
+Every action is a bar on a clock. Each row shows how the code called it (`shop = api(…)`), its tags, status and duration, and marks for its events, snapshots, assertions and errors.
+
+- **Links between actions** show who waited on whose event (`once`), who cancelled whom, and the method calls made on another action's `.ref`: a mark on the caller's row, with a dashed line to the target.
+- **Details** lists what the selected action did, in order: the arguments it started with, the actions it called, its events, its errors, and what it returned.
+- **The bottom panel** holds Errors, Assertions, Logs, Events and Snapshots, each with a filter. Log files and artifacts open in a new tab.
+
 ### Map
 
-The Map tab is present when the run has a [map](#maps-trajectories-and-proofs-beta). It lists every trajectory and path as proven, failed or not proven, and opens on the first path. A **Map / Diagram** switch shows the picked path in two ways, and keeps the path and the step you are on.
+The Map tab is in beta, and is there only when the run has a [map](#maps-trajectories-and-proofs-beta). It lists every trajectory and path as proven, failed or not proven, and opens on the first path. A **Map / Diagram** switch shows the picked path in two ways, and keeps the path and the step you are on.
 
 **Map** shows where the path runs in the system:
 
@@ -379,16 +334,6 @@ The Map tab is present when the run has a [map](#maps-trajectories-and-proofs-be
 - **Below the map** are the path's steps and its evidence. Click an assertion to see it in its code, or a snapshot to see the state it recorded. **Checked in "…"** opens the step that made the checks, in Flow.
 
 [MAPS.md](https://github.com/mitk0936/tskb/blob/main/packages/omkit/MAPS.md#in-the-report) describes the map in full.
-
-### Timeline
-
-![The Timeline tab: each action as a bar, its call site, tags and duration at the left, and the selected action's details at the right](https://raw.githubusercontent.com/mitk0936/tskb/main/references/omkit/report-timeline.png)
-
-Every action is a bar on a clock. Each row shows how the code called it (`shop = api(…)`), its tags, status and duration, and marks for its events, snapshots, assertions and errors.
-
-- **Links between actions** show who waited on whose event (`once`), who cancelled whom, and the method calls made on another action's `.ref`: a mark on the caller's row, with a dashed line to the target.
-- **Details** lists what the selected action did, in order: the arguments it started with, the actions it called, its events, its errors, and what it returned.
-- **The bottom panel** holds Errors, Assertions, Logs, Events and Snapshots, each with a filter. Log files and artifacts open in a new tab.
 
 ### File format and size
 
@@ -561,9 +506,9 @@ A coding agent works in a loop: change something, run it, look at what happened,
 ```
         ┌──────────── change the code ◀────────────┐
         ▼                                           │
-  run an om (run_om)  ──▶  read the record  ──▶  checks pass and paths proven?
+  run an om (run_om)  ──▶  read the record  ──▶  did every check pass?
                            result.json, logs,       no: fix what the evidence points at
-                           snapshots                yes: done, with the run folder as proof
+                           snapshots                yes: done, with the run folder to show for it
 ```
 
 - **Discovery.** The [skill file](#skill-file) lists every workflow you expose, its arguments and what it calls.
@@ -652,6 +597,155 @@ Rebuild the tskb knowledge graph from this repo's .tskb.tsx docs.
 ```
 
 Generating it runs nothing. Commit it, and put `--check` in a pre-commit hook or CI. Its `registry-hash` covers your declarations rather than the rendered markdown, so reformatting doesn't trip the check. The one field to edit by hand is the frontmatter `description`, which decides when an assistant loads the file; regeneration keeps it.
+
+## Maps, trajectories and proofs (beta)
+
+> **Beta.** `omkit/maps` works on top of everything above, and no om needs it. Its API may change between minor releases.
+
+A run's log says what happened. A **map** says where it happened, and a **trajectory** says how a product flow moves through your code. With both, a run can show which paths of a flow it proved, which broke, and which it didn't try.
+
+### Prove a path
+
+This adds a map to the om from the [quick start](#quick-start). It describes the two ways a checkout can go, and proves the first with the checks the om already made. The expired card is left out here, to show how the report treats a path that nothing proved:
+
+```ts
+// om/oms/checkout.ts
+import { intent, om } from "omkit";
+import { command, healthcheck } from "omkit/actions";
+import { Boundary, Code, Concept, Map } from "omkit/maps";
+import type { placeOrder } from "shop/server.js";
+
+// Where things run, and what is there.
+const Shop = Map(
+  Boundary("browser", { type: "application" }),
+  Boundary("api", { type: "service" })
+);
+const { customer } = Shop.at("browser", { customer: Concept("Customer", { type: "actor" }) });
+const { checkout, orders } = Shop.at("api", {
+  checkout: Code<typeof placeOrder>("Checkout"), // tied to the real function
+  orders: Concept("Orders", { type: "storage" }),
+});
+
+// The ways a checkout can go.
+const Checkout = Shop.trajectory("Checkout", { desc: "A customer pays for their cart." })
+  .path("card accepted", (p) =>
+    p
+      .from(customer)
+      .to(checkout, "pays by card")
+      .to(orders, "stores the paid order")
+      .from(checkout)
+      .to(customer, "says it is paid")
+  )
+  .path("card declined", (p) =>
+    p.from(customer).to(checkout, "pays by card").to(customer, "says it is declined")
+  );
+
+const get = (route: string) => fetch(`http://localhost:4000${route}`).then((r) => r.json());
+
+om("checkout")
+  .describe({ summary: "Start the shop, buy something, and check what it stored." })
+  .trajectories(Checkout)
+  .run(async () => {
+    const shop = command("npx tsx server.ts", { cwd: "../../shop" }).tag("shop");
+    await healthcheck({ url: "http://localhost:4000" }).result;
+
+    await intent("Buy with a valid card", async ({ assert, snapshot }) => {
+      const answer = await get("/checkout?card=valid");
+      const stored = await get("/orders");
+      Checkout.proof("card accepted", [
+        assert(answer.status === "paid", "the customer is told it is paid"),
+        assert(stored.length === 1, "the order is stored"),
+        await snapshot("orders", stored),
+      ]);
+    });
+
+    shop.cancel();
+  });
+```
+
+The report now has a **Map** tab. Its **Diagram** view draws the path with its verdict:
+
+![The path "Checkout: card accepted", stamped Proven, drawn as a customer paying by card, the checkout storing the paid order, and the customer being told it is paid](https://raw.githubusercontent.com/mitk0936/tskb/main/references/omkit/report-proven.png)
+
+When a check behind a path fails, the path is stamped Broken, with that check below it:
+
+![The same path stamped Broken, with the check that failed below it: "the order is stored"](https://raw.githubusercontent.com/mitk0936/tskb/main/references/omkit/report-broken.png)
+
+The list beside the diagram also has "card declined", under **Not proven in this run**. To prove it, pay with `card=expired` as the quick start does, and pass those checks to `Checkout.proof("card declined", […])`.
+
+### In a larger project
+
+Give the map and each trajectory a file of its own:
+
+- **The map** says once where things run, as nested boundaries.
+- **Each use case is its own trajectory**, with a named path for each way it can go (where the code branches). A path is a list of numbered steps, anchored to your real code by type.
+- **Runs prove the paths** with the asserts and snapshots they already make.
+
+```ts
+// om/map.ts
+import { Boundary, Map } from "omkit/maps";
+
+export const ShopMap = Map(
+  Boundary("browser", { type: "application", desc: "The storefront web app" }),
+  Boundary("cloud", { type: "environment" }, [
+    Boundary("api", { type: "service", desc: "The shop's HTTP API" }),
+    Boundary("database", { type: "database" }),
+  ])
+);
+```
+
+```ts
+// om/actions/checkout/trajectory/checkout.trajectory.ts
+import type { submitCheckout } from "web/src/checkout/submit.js";
+import type { OrderService } from "api/src/orders/service.js";
+import { Code, Concept } from "omkit/maps";
+import { ShopMap } from "../../../map.js";
+
+const browser = ShopMap.at("browser", {
+  customer: Concept("Customer", { type: "actor" }),
+  submit: Code<typeof submitCheckout>("Submit checkout"),
+});
+const api = ShopMap.at("api", { place: Code<OrderService["place"]>("Place order") });
+const db = ShopMap.at("database", { orders: Concept("orders table", { type: "storage" }) });
+
+// one trajectory per use case; its paths are where the code branches (accepted or declined)
+export const Checkout = ShopMap.trajectory("Checkout", { desc: "A customer pays for their cart" })
+  .path("card accepted", (p) =>
+    p
+      .from(browser.customer)
+      .to(browser.submit)
+      .to(api.place, "POST /api/checkout")
+      .to(db.orders, "INSERT")
+      .from(api.place)
+      .to(browser.submit, "201 Created")
+  )
+  .path("card declined", (p) =>
+    p
+      .from(browser.customer)
+      .to(browser.submit)
+      .to(api.place, "POST /api/checkout")
+      .to(browser.submit, "402 Payment Required")
+  );
+```
+
+```ts
+// in a run, where the evidence is
+Checkout.proof("card accepted", [
+  ctx.assert(row?.status === "paid", "the order was stored as paid"),
+  await ctx.snapshot("order", row),
+]);
+```
+
+Code is named by type only (`import type`), so it is never loaded, and omkit finds each declaration in your source when the run finishes. `omkit init` sets the tsconfig up so imports resolve from your repository root. Each proof is a node in the run's log and timeline, and the report's [Map tab](#map) lists every path as proven, failed or not proven.
+
+The full guide covers the map, landmarks, trajectories, proofs, importing your code, the run record, the report, and how to write trajectories that explain: **[Maps, trajectories and proofs](https://github.com/mitk0936/tskb/blob/main/packages/omkit/MAPS.md)** (also shipped as `MAPS.md` in the package). For a real example, see how omkit [maps and proves its own runtime](https://github.com/mitk0936/tskb/tree/main/om/models/omkit-runtime).
+
+### What a proof establishes
+
+A proof states that in this run, these checks held for this path. The limits of [any run](#what-a-passing-run-tells-you) apply, and two more:
+
+- **The steps are your description.** Code that a path names has to exist, or `omkit check` reports an error. omkit doesn't trace whether the code really makes those calls.
+- **Gaps stay visible.** List a trajectory on an om with `.trajectories(…)`, and the paths the run didn't prove are shown as not proven.
 
 ## CLI
 

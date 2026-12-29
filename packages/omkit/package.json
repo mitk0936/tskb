@@ -1,7 +1,7 @@
 {
   "name": "omkit",
   "version": "0.15.1",
-  "description": "Prove that your software works, with a real run: start your app, use it the way a customer would, and get a report of which flows worked. In TypeScript, with an MCP server for AI assistants.",
+  "description": "Run your software for real, check that it works, and keep the record: re-runnable TypeScript tasks that start your app, use it, check the outcome, and leave a report of every run. With an MCP server for AI assistants.",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

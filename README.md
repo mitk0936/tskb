@@ -56,34 +56,32 @@ npx --no -- tskb explore    # open the visual explorer
 
 [![npm version](https://badge.fury.io/js/omkit.svg)](https://www.npmjs.com/package/omkit)
 
-> **Prove that your software works, with a real run.**
+> **Run your software for real, check that it works, and keep the record.**
 
-![An omkit run report: the path "Checkout: card accepted", stamped Proven, drawn as a customer paying by card, the checkout storing the paid order, and the customer being told it is paid](./references/omkit/report-proven.png)
+![An omkit run report: the run "checkout" passed with all 4 checks, drawn as numbered steps that start the shop, wait until it answers, buy with a valid card and buy with an expired card](./references/omkit/report-checkout.png)
 
-- **Prove the flows that matter (beta).** Describe how a checkout can go, then let a run prove each path with the checks it makes. The report shows which paths were proven, which broke, and what was checked.
 - **It runs the real thing.** A workflow, called an **om**, starts your servers, waits until they answer, drives a browser if you need one, and stops it all again. You can use it for just that, as a dev stack.
-- **It is plain TypeScript.** You write `await`, `if` and loops, not YAML. Steps hand each other typed values, such as a live browser page or a port.
+- **It checks while it runs.** Assertions and snapshots are made on the running system, and one failed check fails the run.
+- **You run it again after every change.** It is plain TypeScript, with `await`, `if` and loops instead of YAML, and you start it with one command.
 - **Every run is recorded.** Each one leaves a folder with a report you open in a browser, a machine-readable result, and logs. A person or an assistant can check what happened instead of guessing.
 - **It works over MCP.** An assistant can list your workflows, run them, and read the results.
+- **It can show which paths of a flow were proven (beta).** Describe the ways a checkout can go, and the report marks each one as proven, broken or not tried.
 
 ```ts
 om("checkout").run(async ({ assert, snapshot }) => {
-  const shop = command("npm start", { cwd: "../../shop" }).tag("shop");
+  const shop = command("npx tsx server.ts", { cwd: "../../shop" }).tag("shop");
   await healthcheck({ url: "http://localhost:4000" }).result; // waits until it really answers
 
   await fetch("http://localhost:4000/checkout?card=valid");
   const stored = await fetch("http://localhost:4000/orders").then((r) => r.json());
 
-  // `Checkout` describes the ways a checkout can go; this run proves one of them
-  Checkout.proof("card accepted", [
-    assert(stored.length === 1, "the order is stored"),
-    await snapshot("orders", stored),
-  ]);
+  await snapshot("orders", stored); // kept with the run, to look at later
+  assert(stored.length === 1, "the order is stored"); // a failed check fails the run
   shop.cancel(); // nothing is left running, so the run ends
 });
 ```
 
-The [quick start](./packages/omkit/README.md#quick-start) builds this example from an empty folder.
+The [quick start](./packages/omkit/README.md#quick-start) builds a fuller version of this example from an empty folder.
 
 👉 **Concepts and API:** [packages/omkit/README.md](./packages/omkit/README.md)
 👉 **How this repo uses it (dev stack, arguments, logs, MCP):** [om/README.md](./om/README.md)
