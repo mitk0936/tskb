@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.15.2](https://github.com/mitk0936/tskb/compare/omkit-v0.15.1...omkit-v0.15.2) (2026-12-29)
+
+
+### Documentation
+
+* **omkit:** lead the README with real runs, checks and records ([#102](https://github.com/mitk0936/tskb/issues/102)) ([eb1337f](https://github.com/mitk0936/tskb/commit/eb1337ff8c8d6c72f08aabcc3790548ff7ba3047))
+
 ## [0.15.1](https://github.com/mitk0936/tskb/compare/omkit-v0.15.0...omkit-v0.15.1) (2026-12-28)
 
 
