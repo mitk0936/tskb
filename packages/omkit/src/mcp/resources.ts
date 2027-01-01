@@ -165,32 +165,50 @@ export interface ResourceLink {
  * only what it needs — `raw.jsonl` on a long run is megabytes. Curated artifacts come
  * first, carrying the name and description the om gave them; the rest of the folder
  * follows, unlabelled. Curation raises signal; it does not gate access.
+ *
+ * Only the folder's top level is listed, so a run that writes a large tree does not flood the
+ * answer. A curated artifact is linked wherever it sits in the folder, and any other nested
+ * file can still be read by its path. An artifact outside the folder gets no link, because this
+ * run's URIs cannot reach it.
  */
 export function runFileLinks(root: string, folder: string): ResourceLink[] {
   const resolved = resolveRunFolder(root, folder);
   if (!resolved) return [];
   const logs = fs.realpathSync.native(path.resolve(root, "logs"));
   const rel = path.relative(logs, resolved).split(path.sep);
-  const uriFor = (file: string): string => `omkit://runs/${[...rel, file].join("/")}`;
+  // Encoded per segment, so a space, `%` or `#` in a file name survives the URI.
+  const uriFor = (...file: string[]): string =>
+    `omkit://runs/${[...rel, ...file].map(encodeURIComponent).join("/")}`;
 
   let curated: ArtifactRecordLike[] = [];
+  // Where the run was recorded, which is not always where it is now: `result.json` holds
+  // absolute paths, and they keep pointing at the old place once a project has moved.
+  let recordedAt = folder;
   try {
     const result = JSON.parse(fs.readFileSync(path.join(resolved, "result.json"), "utf8")) as {
+      rawStream?: string;
       artifacts?: ArtifactRecordLike[];
     };
     curated = result.artifacts ?? [];
+    if (result.rawStream) recordedAt = path.dirname(result.rawStream);
   } catch {
     curated = [];
   }
 
-  const links: ResourceLink[] = curated.map((a) => ({
-    type: "resource_link" as const,
-    uri: uriFor(path.basename(a.file)),
-    name: a.name,
-    ...(a.description ? { description: a.description } : {}),
-    mimeType: a.mime,
-  }));
-  const named = new Set(curated.map((a) => path.basename(a.file)));
+  const links: ResourceLink[] = [];
+  const named = new Set<string>();
+  for (const a of curated) {
+    if (!inside(recordedAt, a.file)) continue;
+    const file = path.relative(recordedAt, a.file);
+    named.add(file);
+    links.push({
+      type: "resource_link" as const,
+      uri: uriFor(...file.split(path.sep)),
+      name: a.name,
+      ...(a.description ? { description: a.description } : {}),
+      mimeType: a.mime,
+    });
+  }
 
   for (const item of fs.readdirSync(resolved, { withFileTypes: true })) {
     if (!item.isFile() || named.has(item.name)) continue;
@@ -211,6 +229,11 @@ export function runFileLinks(root: string, folder: string): ResourceLink[] {
  * `list` is `undefined` deliberately — enumerating every file of every historical run
  * would be a large, mostly-useless listing. `get_run` returns resource links for the run a
  * client actually asked about, which is the path that matters.
+ *
+ * `{+file}` rather than `{file}`, because only the `+` form matches a path with slashes in it
+ * (`snapshots/1-state.json`). The SDK hands variables over still percent-encoded, so the file
+ * is decoded here, before the confinement check in {@link resolveUnderLogs} sees it. The other
+ * variables need no decoding: run folders are named with URI-safe characters only.
  */
 export function registerResources(server: McpServer, opts: { root: string }): void {
   const respond = (uri: URL, read: RunFileRead | undefined) => {
@@ -229,7 +252,7 @@ export function registerResources(server: McpServer, opts: { root: string }): vo
 
   server.registerResource(
     "run-latest",
-    new ResourceTemplate("omkit://runs/{run}/latest/{file}", { list: undefined }),
+    new ResourceTemplate("omkit://runs/{run}/latest/{+file}", { list: undefined }),
     {
       title: "The newest run of one om",
       description:
@@ -241,15 +264,18 @@ export function registerResources(server: McpServer, opts: { root: string }): vo
       if (!folder) throw new Error(`no runs recorded for ${String(run)}`);
       const logs = fs.realpathSync.native(path.resolve(opts.root, "logs"));
       const rel = path.relative(logs, folder).split(path.sep);
-      return respond(uri, readRunFile(opts.root, [...rel, String(file)]));
+      return respond(uri, readRunFile(opts.root, [...rel, decodeURIComponent(String(file))]));
     }
   );
 
   server.registerResource(
     "run-at",
-    new ResourceTemplate("omkit://runs/{run}/{date}/{time}/{file}", { list: undefined }),
+    new ResourceTemplate("omkit://runs/{run}/{date}/{time}/{+file}", { list: undefined }),
     { title: "A file from one specific run" },
     async (uri, { run, date, time, file }) =>
-      respond(uri, readRunFile(opts.root, [run, date, time, file].map(String)))
+      respond(
+        uri,
+        readRunFile(opts.root, [...[run, date, time].map(String), decodeURIComponent(String(file))])
+      )
   );
 }
