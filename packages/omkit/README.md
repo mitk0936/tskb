@@ -570,7 +570,7 @@ get_run({ run: "8d04e7c5", waitMs: 50000 })  â†’ { status: "running", folder: "â
 
 `get_run` answers as soon as the run settles, or `running` when the time is up. It never stops the run, not even when the client drops the call. Your client may have its own limit for one call, so make a long wait several calls.
 
-- **Run folders are resources.** `omkit://runs/{run}/latest/{file}` reads from an om's newest run, and `omkit://runs/{run}/{date}/{time}/{file}` from a specific one. Reads are confined to the project's `logs/`, size-capped and read-only.
+- **Run folders are resources.** `omkit://runs/{run}/latest/{file}` reads from an om's newest run, and `omkit://runs/{run}/{date}/{time}/{file}` from a specific one. `{file}` can be in a subfolder, like `snapshots/1-state.json`. Reads are confined to the project's `logs/`, size-capped and read-only.
 - **While a run is going,** milestones arrive as progress notifications, cancelling a `run_om` request tears its run down, and a `prompt` raised mid-run reaches the client as an elicitation.
 
 To exercise the tools by hand, use the [MCP Inspector](https://github.com/modelcontextprotocol/inspector): `npx -y @modelcontextprotocol/inspector npx --no -- omkit mcp`. On Windows, if it can't spawn the `npx` shim, point it at `node node_modules/omkit/dist/cli/index.js mcp`. Closing the Inspector tears down anything it started.

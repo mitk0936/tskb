@@ -1,11 +1,15 @@
-import { beforeAll, describe, expect, test } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import {
   latestRun,
   mimeOf,
   readRunFile,
+  registerResources,
   resolveRunFolder,
   runFileLinks,
 } from "../../../src/mcp/resources.ts";
@@ -154,6 +158,96 @@ describe("runFileLinks", () => {
 
   test("a folder outside logs/ yields nothing rather than leaking a listing", () => {
     expect(runFileLinks(root, root)).toEqual([]);
+  });
+});
+
+describe("reading a run's files over MCP", () => {
+  const NESTED = "nested-22222222";
+  const DATE = "2026-08-06";
+  const TIME = "13-00-00";
+  let dir: string;
+  let mcp: Client;
+
+  beforeEach(async () => {
+    dir = path.join(root, "logs", NESTED, DATE, TIME);
+    fs.mkdirSync(path.join(dir, "snapshots"), { recursive: true });
+    fs.writeFileSync(path.join(dir, "snapshots", "state.json"), '{"from":"snapshots"}', "utf8");
+
+    const server = new McpServer({ name: "test", version: "0" });
+    registerResources(server, { root });
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    mcp = new Client({ name: "test", version: "0" });
+    await Promise.all([mcp.connect(clientSide), server.connect(serverSide)]);
+  });
+
+  afterEach(async () => {
+    await mcp.close();
+    fs.rmSync(path.join(root, "logs", NESTED), { recursive: true, force: true });
+  });
+
+  const read = async (uri: string): Promise<string | undefined> =>
+    ((await mcp.readResource({ uri })).contents[0] as { text?: string }).text;
+
+  /** `result.json` as a run leaves it: absolute paths, from wherever the run was recorded. */
+  const recordArtifact = (recordedAt: string, name: string, file: string): void =>
+    fs.writeFileSync(
+      path.join(dir, "result.json"),
+      JSON.stringify({
+        rawStream: path.join(recordedAt, "raw.jsonl"),
+        artifacts: [{ name, file, mime: mimeOf(file) }],
+      }),
+      "utf8"
+    );
+
+  const linkNamed = (name: string) => runFileLinks(root, dir).find((l) => l.name === name);
+
+  test("a file in a subfolder is read from a specific run", async () => {
+    const uri = `omkit://runs/${NESTED}/${DATE}/${TIME}/snapshots/state.json`;
+    expect(await read(uri)).toBe('{"from":"snapshots"}');
+  });
+
+  test("a file in a subfolder is read from the latest run", async () => {
+    const uri = `omkit://runs/${NESTED}/latest/snapshots/state.json`;
+    expect(await read(uri)).toBe('{"from":"snapshots"}');
+  });
+
+  test("the link to an artifact in a subfolder opens that artifact", async () => {
+    recordArtifact(dir, "State", path.join(dir, "snapshots", "state.json"));
+    expect(await read(linkNamed("State")!.uri)).toBe('{"from":"snapshots"}');
+  });
+
+  test("an artifact in a subfolder does not hide a top-level file of the same name", () => {
+    fs.writeFileSync(path.join(dir, "state.json"), '{"from":"top"}', "utf8");
+    recordArtifact(dir, "State", path.join(dir, "snapshots", "state.json"));
+    expect(linkNamed("state.json")).toBeDefined();
+  });
+
+  test("an artifact's link still opens after the project folder has moved", async () => {
+    const before = path.join(root, "old-place", "logs", NESTED, DATE, TIME);
+    recordArtifact(before, "State", path.join(before, "snapshots", "state.json"));
+    expect(await read(linkNamed("State")!.uri)).toBe('{"from":"snapshots"}');
+  });
+
+  test("an artifact outside the run folder gets no link, since it could not be read", () => {
+    recordArtifact(dir, "Elsewhere", path.join(root, "secret.txt"));
+    expect(linkNamed("Elsewhere")).toBeUndefined();
+  });
+
+  test.each(["my shot.txt", "50% #1.txt", "снимка.txt"])(
+    "the link to a file named %j opens it",
+    async (name) => {
+      fs.writeFileSync(path.join(dir, name), "found it", "utf8");
+      expect(await read(linkNamed(name)!.uri)).toBe("found it");
+    }
+  );
+
+  test("an encoded traversal in the file part is still refused", async () => {
+    // Four levels up from the run folder is the project root, where secret.txt is.
+    const up = "..%2F".repeat(4);
+    expect(fs.existsSync(path.join(dir, "../../../..", "secret.txt"))).toBe(true);
+    await expect(read(`omkit://runs/${NESTED}/latest/${up}secret.txt`)).rejects.toThrow(
+      /outside this project's logs/
+    );
   });
 });
 

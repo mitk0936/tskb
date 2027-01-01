@@ -370,8 +370,8 @@ describe("resources", () => {
     open = await connectServer(client, workdir);
     const { resourceTemplates } = await open.listResourceTemplates();
     expect(resourceTemplates.map((t) => t.uriTemplate).sort()).toEqual([
-      "omkit://runs/{run}/latest/{file}",
-      "omkit://runs/{run}/{date}/{time}/{file}",
+      "omkit://runs/{run}/latest/{+file}",
+      "omkit://runs/{run}/{date}/{time}/{+file}",
     ]);
   }, 60_000);
 
