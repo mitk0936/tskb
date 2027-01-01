@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.15.3](https://github.com/mitk0936/tskb/compare/omkit-v0.15.2...omkit-v0.15.3) (2027-01-01)
+
+
+### Bug Fixes
+
+* **omkit:** open run files in subfolders and with special characters over MCP ([#109](https://github.com/mitk0936/tskb/issues/109)) ([f745682](https://github.com/mitk0936/tskb/commit/f745682346be683a97d2aae3f242b67be4dbd60c))
+
 ## [0.15.2](https://github.com/mitk0936/tskb/compare/omkit-v0.15.1...omkit-v0.15.2) (2026-12-29)
 
 
